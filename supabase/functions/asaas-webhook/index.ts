@@ -14,8 +14,8 @@ function safeEqual(a: string, b: string): boolean {
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method Not Allowed', { status: 405 })
 
-  const expectedToken = Deno.env.get('ASAAS_WEBHOOK_TOKEN') || ''
-  const receivedToken = req.headers.get('asaas-access-token') || ''
+  const expectedToken = (Deno.env.get('ASAAS_WEBHOOK_TOKEN') || '').trim()
+  const receivedToken = (req.headers.get('asaas-access-token') || '').trim()
   if (!expectedToken || !safeEqual(receivedToken, expectedToken)) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
