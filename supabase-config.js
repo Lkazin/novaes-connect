@@ -198,19 +198,31 @@ const supabaseAdapter = (() => {
   }
 
   const recoveryKey = 'novaes.recoveryToken'
+  const recoveryTypeKey = 'novaes.recoveryType'
   function getRecoveryToken() {
     try { return sessionStorage.getItem(recoveryKey) || '' } catch { return '' }
   }
+  function getRecoveryType() {
+    try { return sessionStorage.getItem(recoveryTypeKey) || '' } catch { return '' }
+  }
   function clearRecoveryToken() {
-    try { sessionStorage.removeItem(recoveryKey) } catch {}
+    try {
+      sessionStorage.removeItem(recoveryKey)
+      sessionStorage.removeItem(recoveryTypeKey)
+    } catch {}
   }
   function captureRecoveryFromHash() {
     const hash = location.hash || ''
-    if (!hash.includes('access_token=') || !hash.includes('type=recovery')) return false
-    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    if (!hash.includes('access_token=')) return false
+    const clean = hash.replace(/^#/, '')
+    const params = new URLSearchParams(clean)
     const token = params.get('access_token')
-    if (token) {
-      try { sessionStorage.setItem(recoveryKey, token) } catch {}
+    const type = (params.get('type') || '').toLowerCase()
+    if (token && ['recovery', 'invite', 'magiclink'].includes(type)) {
+      try {
+        sessionStorage.setItem(recoveryKey, token)
+        sessionStorage.setItem(recoveryTypeKey, type)
+      } catch {}
       history.replaceState(null, '', '#nova-senha')
       return true
     }
@@ -255,6 +267,7 @@ const supabaseAdapter = (() => {
     isConfigured,
     getAuthSession,
     getRecoveryToken,
+    getRecoveryType,
     clearRecoveryToken,
     captureRecoveryFromHash,
     request,

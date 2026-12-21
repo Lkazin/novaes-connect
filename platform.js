@@ -602,25 +602,27 @@ const panelScreens = (() => {
 
   function newPasswordScreen() {
     const hasToken = typeof supabaseAdapter !== 'undefined' && Boolean(supabaseAdapter.getRecoveryToken?.() || supabaseAdapter.getAuthSession?.()?.access_token)
+    const isInvite = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getRecoveryType?.() === 'invite'
     return `<div class="pnAuthWrap">
       <section class="pnAuthCard pnAuthBiz">
         <div class="pnAuthBrand">
           <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
-          <span class="pnAuthBadge">NOVA SENHA SEGURA</span>
-          <h1>Crie sua senha</h1>
-          <p>Escolha uma senha forte com pelo menos 6 caracteres para acessar o Novaes Connect com segurança.</p>
+          <span class="pnAuthBadge">${isInvite?'CONVITE BUSINESS · BEM-VINDO':'NOVA SENHA SEGURA'}</span>
+          <h1>${isInvite?'Ative sua conta da loja':'Crie sua senha'}</h1>
+          <p>${isInvite
+            ? 'Sua loja foi convidada para o Novaes Connect Business. Crie uma senha pessoal abaixo para acessar seu painel exclusivo de promoções.'
+            : 'Escolha uma senha forte com pelo menos 6 caracteres para acessar o Novaes Connect com segurança.'}</p>
         </div>
         <form class="pnAuthForm" id="newPasswordForm" autocomplete="new-password">
           ${!hasToken?'<p class="pnAuthNote">Abra esta página diretamente pelo link recebido no seu e-mail do Supabase ou solicite um novo link.</p>':''}
-          <label>Nova senha *
+          <label>Crie sua senha *
             <input type="password" name="password" required minlength="6" placeholder="Mínimo de 6 caracteres">
           </label>
-          <label>Confirmar nova senha *
-            <input type="password" name="confirmPassword" required minlength="6" placeholder="Repita a nova senha">
+          <label>Confirmar senha *
+            <input type="password" name="confirmPassword" required minlength="6" placeholder="Repita a senha">
           </label>
-          <button type="submit" class="pnBtn pnAuthSubmit" ${!hasToken?'disabled':''}>Salvar nova senha</button>
+          <button type="submit" class="pnBtn pnAuthSubmit" ${!hasToken?'disabled':''}>${isInvite?'Salvar senha e ir para o Business':'Salvar nova senha'}</button>
           <a class="pnAuthBack" href="#login-business">Ir para login Business</a>
-          <a class="pnAuthBack" href="#login">Ir para login de cliente</a>
         </form>
       </section>
     </div>`
@@ -1852,11 +1854,15 @@ const panelScreens = (() => {
         return
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando nova senha…')
+      const isInvite = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getRecoveryType?.() === 'invite'
       supabaseAdapter.updateOwnPassword(p1)
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
-          notice('Senha atualizada!', '<p>Sua nova senha foi salva com sucesso. Você já pode entrar na sua conta.</p>')
+          notice(isInvite ? 'Conta ativada!' : 'Senha atualizada!',
+            isInvite
+              ? '<p>Sua senha foi criada com sucesso! Entre agora no <strong>Painel do Lojista (Business)</strong> com seu e-mail e a senha que você acabou de definir.</p>'
+              : '<p>Sua nova senha foi salva com sucesso. Você já pode entrar na sua conta.</p>')
           navigate('#login-business')
         })
         .catch(err => {
