@@ -69,11 +69,11 @@ const supabaseAdapter = (() => {
     return data
   }
 
-  async function signOut() {
+  async function signOut(scope = 'global') {
     const auth = getAuthSession()
     if (auth?.access_token) {
       try {
-        await request('/auth/v1/logout', { method: 'POST' })
+        await request(`/auth/v1/logout?scope=${encodeURIComponent(scope)}`, { method: 'POST' })
       } catch {}
     }
     setAuthSession(null)
@@ -247,7 +247,16 @@ const supabaseAdapter = (() => {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ password })
     })
+    // Encerra todas as sessões antigas após troca de senha
+    try {
+      await request('/auth/v1/logout?scope=global', {
+        method: 'POST',
+        useUserToken: false,
+        headers: { Authorization: `Bearer ${token}` }
+      })
+    } catch {}
     clearRecoveryToken()
+    setAuthSession(null)
     return res
   }
 
@@ -263,10 +272,35 @@ const supabaseAdapter = (() => {
     return request('/rest/v1/partner_rule_acceptances?select=user_id,store_name,version,accepted_at')
   }
 
+  async function hasAcceptedPartnerRules(userId, version = '1.0') {
+    if (!userId) return false
+    const rows = await request(`/rest/v1/partner_rule_acceptances?select=version&user_id=eq.${encodeURIComponent(userId)}&version=eq.${encodeURIComponent(version)}&limit=1`)
+    return Array.isArray(rows) && rows.length > 0
+  }
+
   async function getMyBusinessLink(userId) {
     if (!userId) return null
     const rows = await request(`/rest/v1/business_account_links?select=store_name,active&user_id=eq.${encodeURIComponent(userId)}&limit=1`)
     return Array.isArray(rows) ? rows[0] || null : null
+  }
+
+  function getDeviceId() {
+    const key = 'novaes.deviceId'
+    try {
+      let id = localStorage.getItem(key)
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : 'dev-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10))
+        localStorage.setItem(key, id)
+      }
+      return id
+    } catch { return '' }
+  }
+
+  async function checkFreeCouponEligibility(phone) {
+    return request('/rest/v1/rpc/check_free_coupon_eligibility', {
+      method: 'POST',
+      body: JSON.stringify({ target_phone: phone || '', target_device: getDeviceId() })
+    })
   }
 
   return {
@@ -276,6 +310,8 @@ const supabaseAdapter = (() => {
     getRecoveryType,
     clearRecoveryToken,
     captureRecoveryFromHash,
+    getDeviceId,
+    checkFreeCouponEligibility,
     request,
     signIn,
     signUp,
@@ -298,6 +334,7 @@ const supabaseAdapter = (() => {
     updateOwnPassword,
     acceptPartnerRules,
     listRuleAcceptances,
+    hasAcceptedPartnerRules,
     getMyBusinessLink
   }
 })()

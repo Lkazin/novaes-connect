@@ -21,6 +21,16 @@ const accountScreens = (() => {
   let selected = '', expires = 0, confirmed = null
   let ledger = [], timer
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
+  let deletionScheduledFor = ''
+  try { deletionScheduledFor = localStorage.getItem('novaes.deletionScheduledFor') || '' } catch {}
+  const saveDeletionDate = iso => {
+    deletionScheduledFor = iso || ''
+    try {
+      if (iso) localStorage.setItem('novaes.deletionScheduledFor', iso)
+      else localStorage.removeItem('novaes.deletionScheduledFor')
+    } catch {}
+  }
+  const planEndDate = () => new Date(Date.now() + (plan === 'Anual' ? 365 : 30) * 86400000)
   const initialsOf = name => name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase() || 'NC'
   // Restaura sessão real do Supabase Auth ao recarregar a página
   function syncAuthFromStorage() {
@@ -66,6 +76,11 @@ const accountScreens = (() => {
     const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
     return wrap('Meu perfil',`
       ${identity()}
+      ${signed && deletionScheduledFor?`<section class="acPanel acWarn">
+        <strong>Exclusão de conta agendada</strong>
+        <p>Sua conta continuará funcionando até o fim do plano em <strong>${new Date(deletionScheduledFor).toLocaleDateString('pt-BR')}</strong> e será excluída automaticamente após essa data.</p>
+        ${action('cancelDelete','Cancelar exclusão')}
+      </section>`:''}
       ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
       <div class="acPanel acList">
         <button data-action="city">${icon('pin')}<span>Onde moro: ${escapeHTML(city)}${district?' · '+escapeHTML(district):''}</span>${icon('right')}</button>
@@ -75,6 +90,7 @@ const accountScreens = (() => {
         ${row('#avisos','Notificações','bell')}
         ${row('invite',`Indicar amigos (${ref.count} ${ref.count===1?'indicado':'indicados'})`,'users')}
         ${signed?row('logout','Sair da conta','back'):''}
+        ${signed && !deletionScheduledFor?row('delete','Excluir minha conta','tag'):''}
       </div>
       <div class="acPanel acPartnerCta">
         <div>
@@ -90,13 +106,24 @@ const accountScreens = (() => {
     security:['Segurança','As permissões e sessões são validadas diretamente pelo Supabase Auth.'],
     support:['Ajuda e suporte','Escolha uma oferta, gere seu QR Code e apresente no caixa do estabelecimento parceiro.'],
     terms:['Termos de Uso', () => typeof legalDocs!=='undefined' ? legalDocs.termsHtml : 'Ao criar uma conta, você concorda com os Termos de Uso.'],
-    delete:['Exclusão de conta','Entre em contato com o suporte NovaesWeb para solicitar a exclusão definitiva dos seus dados (LGPD).'],
+    delete:['Excluir minha conta', () => {
+      if (hasActivePaidPlan()) {
+        const end = planEndDate().toLocaleDateString('pt-BR')
+        return `<p>Você possui o plano <strong>Individual ${escapeHTML(plan)}</strong> ativo até <strong>${end}</strong>.</p>
+          <p>Para você não perder o período já pago, sua conta <strong>não será apagada agora</strong>: ela será <strong>excluída automaticamente assim que o plano terminar</strong> (sem renovação).</p>
+          <button type="button" class="acMain" data-account="scheduleDelete">Agendar exclusão após ${end}</button>`
+      }
+      return `<p>Você não possui um plano pago ativo no momento.</p>
+        <p>Ao confirmar, sua sessão será encerrada e sua solicitação de exclusão definitiva (LGPD) será registrada.</p>
+        <button type="button" class="acMain" data-account="confirmDeleteNow">Confirmar exclusão agora</button>`
+    }],
     invite:['Indicar amigos',() => {
       const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
       const nextGoal = Math.max(0, 3 - (ref.count % 3))
       return `<p><strong>Indique 3 amigos e ganhe 1 mês grátis!</strong></p>
         <p>Seu código exclusivo: <strong>${escapeHTML(ref.code)}</strong></p>
         <p>Pessoas indicadas pela sua conta: <strong class="acGreen">${ref.count}</strong> (faltam ${nextGoal===3?3:nextGoal} para o próximo mês grátis).</p>
+        <p><small>Valem apenas amigos com assinatura paga confirmada (sem contas duplicadas). <a href="#termos" style="color:#7900ff;text-decoration:underline">Ver regras completas</a>.</small></p>
         <button type="button" class="acMain" data-account="simRef">Simular 1 nova indicação (teste)</button>`
     }]
   }
@@ -141,8 +168,8 @@ const accountScreens = (() => {
         ${action('cancelPending','Escolher outro plano')}
       </section>`:`
       <section class="acPanel">
-        <strong>Individual · Mensal — ${money(planConfig.monthlyCents/100)}/mês</strong>
-        <p>Acesso a todos os cupons do clube após confirmação do pagamento.</p>
+        <strong>Individual · Mensal — ${planConfig.firstMonthPromoCents>0?`${money(planConfig.firstMonthPromoCents/100)} no 1º mês`:`${money(planConfig.monthlyCents/100)}/mês`}</strong>
+        <p>${planConfig.firstMonthPromoCents>0?`Após o 1º mês promocional, ${money(planConfig.monthlyCents/100)}/mês. `:''}Acesso a todos os cupons do clube após confirmação do pagamento.</p>
         ${action('Mensal','Selecionar plano mensal',true)}
       </section>
       <section class="acPanel">
@@ -249,7 +276,7 @@ const accountScreens = (() => {
       if(typeof pageLoader!=='undefined') pageLoader.show('Enviando link de recuperação…')
       supabaseAdapter.request('/auth/v1/recover',{method:'POST',useUserToken:false,body:JSON.stringify({email:emailVal})})
         .then(()=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); form.reset(); go('login'); notice('E-mail enviado','<p>Se este e-mail estiver cadastrado, enviamos um link para redefinir sua senha.</p>') })
-        .catch(err=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); notice('Erro ao recuperar',`<p>${escapeHTML(err.message)}</p>`) })
+        .catch(()=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); form.reset(); go('login'); notice('Solicitação recebida','<p>Se este e-mail estiver cadastrado, enviamos um link para redefinir sua senha.</p>') })
       return
     }
     if(hasSb) {
@@ -270,9 +297,13 @@ const accountScreens = (() => {
         signed = true
         form.reset()
         go(selected ? 'qr' : 'carteira')
-      }).catch(err => {
+      }).catch(() => {
         if(typeof pageLoader!=='undefined') pageLoader.hide()
-        notice('Não foi possível acessar', `<p>${escapeHTML(err.message)}</p>`)
+        // Mensagem genérica para não revelar se o e-mail existe ou detalhes internos do banco
+        const msg = mode==='cadastro'
+          ? 'Não foi possível criar a conta. Confira seus dados ou tente recuperar a senha.'
+          : 'E-mail ou senha inválidos.'
+        notice('Não foi possível acessar', `<p>${msg}</p>`)
       })
       return
     }
@@ -298,6 +329,52 @@ const accountScreens = (() => {
       return notice(title, typeof body === 'function' ? body() : body)
     }
     switch(key) {
+      case 'scheduleDelete': {
+        const endIso = planEndDate().toISOString()
+        saveDeletionDate(endIso)
+        if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.user?.id) {
+          const uid = supabaseAdapter.getAuthSession().user.id
+          supabaseAdapter.request(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ deletion_scheduled_for: endIso })
+          }).catch(() => {})
+        }
+        dialog.close()
+        notice('Exclusão agendada', `<p>Sua conta continuará ativa até <strong>${new Date(endIso).toLocaleDateString('pt-BR')}</strong> e será excluída automaticamente quando o plano terminar.</p>`)
+        render()
+        break
+      }
+      case 'cancelDelete': {
+        saveDeletionDate('')
+        if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.user?.id) {
+          const uid = supabaseAdapter.getAuthSession().user.id
+          supabaseAdapter.request(`/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ deletion_scheduled_for: null })
+          }).catch(() => {})
+        }
+        render()
+        break
+      }
+      case 'confirmDeleteNow': {
+        const sb = typeof supabaseAdapter !== 'undefined' ? supabaseAdapter.getAuthSession?.() : null
+        if (sb?.user?.id) {
+          supabaseAdapter.request(`/rest/v1/profiles?id=eq.${encodeURIComponent(sb.user.id)}`, {
+            method: 'PATCH',
+            headers: { Prefer: 'return=minimal' },
+            body: JSON.stringify({ deletion_scheduled_for: new Date().toISOString() })
+          }).catch(() => {})
+          supabaseAdapter.signOut()
+        }
+        saveDeletionDate('')
+        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail=''
+        dialog.close()
+        notice('Solicitação registrada', '<p>Sua conta foi encerrada e marcada para exclusão definitiva conforme a LGPD.</p>')
+        go('inicio')
+        break
+      }
       case 'logout':
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
         signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break

@@ -11,6 +11,7 @@ const platformConfig = (() => {
   const defaults = {
     monthlyCents: 1200,
     annualCents: 12000,
+    firstMonthPromoCents: 0,
     freeCouponsLimit: 1,
     heroTitle: 'Descubra vantagens\nperto de você.',
     heroSubtitle: 'Até 50% de desconto no comércio local. Teste o 1º cupom grátis e depois R$ 12,00/mês (valor de referência).',
@@ -104,9 +105,10 @@ const platformConfig = (() => {
     if (photo !== undefined) state.heroPhoto = photo
     save()
   }
-  function updatePlans({ monthlyCents, annualCents, freeCouponsLimit }) {
+  function updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit }) {
     if (Number.isFinite(monthlyCents) && monthlyCents >= 0) state.monthlyCents = Math.round(monthlyCents)
     if (Number.isFinite(annualCents) && annualCents >= 0) state.annualCents = Math.round(annualCents)
+    if (Number.isFinite(firstMonthPromoCents) && firstMonthPromoCents >= 0) state.firstMonthPromoCents = Math.round(firstMonthPromoCents)
     if (Number.isFinite(freeCouponsLimit) && freeCouponsLimit >= 0) state.freeCouponsLimit = Math.floor(freeCouponsLimit)
     save()
   }
@@ -497,34 +499,191 @@ const panelScreens = (() => {
     } catch {}
   }
 
+  // Efeitos sonoros e visuais sutis para os portais de login (Web Audio API, sem arquivos externos)
+  const soundPrefKey = 'novaes.loginSound'
+  const authFx = (() => {
+    let ctx = null
+    function enabled() {
+      try { return localStorage.getItem(soundPrefKey) !== 'off' } catch { return true }
+    }
+    function setEnabled(on) {
+      try { localStorage.setItem(soundPrefKey, on ? 'on' : 'off') } catch {}
+    }
+    function ensureCtx() {
+      if (!enabled()) return null
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext
+        if (!AC) return null
+        if (!ctx) ctx = new AC()
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+        return ctx
+      } catch { return null }
+    }
+    function tone(freq, endFreq, dur, vol, type = 'sine', delay = 0) {
+      const ac = ensureCtx()
+      if (!ac) return
+      const now = ac.currentTime + delay
+      const osc = ac.createOscillator()
+      const gain = ac.createGain()
+      osc.type = type
+      osc.frequency.setValueAtTime(freq, now)
+      if (endFreq && endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur)
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.linearRampToValueAtTime(vol, now + Math.min(0.015, dur * 0.25))
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur)
+      osc.connect(gain)
+      gain.connect(ac.destination)
+      osc.start(now)
+      osc.stop(now + dur + 0.02)
+    }
+    function play(kind) {
+      if (!enabled()) return
+      if (kind === 'eyeShow') tone(520, 690, 0.08, 0.045, 'sine')
+      else if (kind === 'eyeHide') tone(560, 390, 0.08, 0.04, 'sine')
+      else if (kind === 'tick') tone(740, 620, 0.045, 0.032, 'triangle')
+      else if (kind === 'submit') tone(370, 520, 0.11, 0.05, 'sine')
+      else if (kind === 'success') {
+        tone(523.25, 523.25, 0.22, 0.055, 'sine', 0)
+        tone(659.25, 659.25, 0.24, 0.055, 'sine', 0.08)
+        tone(783.99, 783.99, 0.34, 0.06, 'sine', 0.16)
+      } else if (kind === 'error') {
+        tone(220, 185, 0.12, 0.055, 'sine', 0)
+        tone(180, 150, 0.15, 0.048, 'sine', 0.11)
+      }
+    }
+    function icon(on) {
+      return on
+        ? '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+        : '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>'
+    }
+    function flashCard(form, cls) {
+      const card = form?.closest('.bzAuthCard')
+      if (!card) return
+      card.classList.remove('isShake', 'isSuccess')
+      void card.offsetWidth
+      card.classList.add(cls)
+      if (cls === 'isShake') setTimeout(() => card.classList.remove('isShake'), 520)
+    }
+    return { enabled, setEnabled, play, icon, flashCard }
+  })()
+
+  function particlesHtml() {
+    return '<div class="bzParticles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>'
+  }
+  function soundBtnHtml() {
+    const on = authFx.enabled()
+    return `<button type="button" class="bzSoundBtn" data-sound-toggle aria-pressed="${on}" aria-label="${on ? 'Silenciar sons' : 'Ativar sons'}" title="${on ? 'Sons ativados (clique para silenciar)' : 'Sons desativados (clique para ativar)'}">${authFx.icon(on)}</button>`
+  }
+
   function roleLogin(role) {
     const isAdmin = role === 'admin'
-    const companies = platformConfig.getCompanies()
-    const ready = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
-    return `<div class="pnAuthWrap">
-      <section class="pnAuthCard ${isAdmin?'pnAuthAdmin':'pnAuthBiz'}">
-        <div class="pnAuthBrand">
-          <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
-          <span class="pnAuthBadge">${isAdmin?'ACESSO RESTRITO · NOVAESWEB':'PORTAL DO PARCEIRO · BUSINESS'}</span>
-          <h1>${isAdmin?'Painel Administrativo':'Painel do Lojista'}</h1>
-          <p>${isAdmin
-            ? 'Área exclusiva da administração NovaesWeb para gerenciar lojas, imagens, planos, categorias e indicações.'
-            : 'Gerencie as promoções, imagens e validações de cupom da sua própria loja.'}</p>
+    if (!isAdmin) {
+      let rememberedEmail = ''
+      try { rememberedEmail = localStorage.getItem('novaes.rememberBizEmail') || '' } catch {}
+      return `<div class="bzAuthWrap">
+        <section class="bzAuthCard">
+          <div class="bzAuthLeft">
+            ${particlesHtml()}
+            <div class="bzLogoStage">
+              <img src="assets/logo-novaes-slogan.png" alt="Novaes Connect — Conectando negócios ao futuro.">
+            </div>
+            <span class="bzEyebrow">CONNECT CLUB • ÁREA DO PARCEIRO</span>
+            <h1 class="bzHeroTitle">Cupons que aproximam sua loja de novos clientes</h1>
+            <p class="bzHeroSub">Cadastre ofertas, defina descontos e acompanhe os benefícios da sua empresa no Novaes Connect Club.</p>
+          </div>
+          <div class="bzAuthRight">
+            ${soundBtnHtml()}
+            <form class="bzForm" data-role-login="business" autocomplete="on">
+              <header class="bzFormHead">
+                <h2>Acesse sua conta</h2>
+                <p>Entre para gerenciar os cupons da sua empresa.</p>
+              </header>
+              <div class="bzField">
+                <label for="bzEmailInput">E-mail corporativo</label>
+                <div class="bzInputBox">
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+                  <input type="email" name="email" id="bzEmailInput" required placeholder="seuemail@loja.com.br" value="${escapeHTML(rememberedEmail)}">
+                </div>
+              </div>
+              <div class="bzField">
+                <label for="bzPassInput">Senha</label>
+                <div class="bzInputBox">
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                  <input type="password" name="password" id="bzPassInput" required minlength="6" placeholder="Digite sua senha">
+                  <button type="button" class="bzEyeBtn" data-toggle-pass="bzPassInput" aria-label="Mostrar senha" aria-pressed="false">
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="bzRow">
+                <label class="bzRemember"><input type="checkbox" name="remember" ${rememberedEmail?'checked':''}> Lembrar acesso</label>
+                <a class="bzForgot" href="#recuperar-business">Esqueci minha senha</a>
+              </div>
+              <button type="submit" class="bzSubmit">Entrar no portal <span aria-hidden="true">→</span></button>
+              <div class="bzSecurity">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z"/></svg>
+                <span>Acesso exclusivo para parceiros autorizados.</span>
+              </div>
+              <div class="bzDivider">
+                <p>Sua empresa ainda não participa?<br><a href="#seja-parceiro">Quero cadastrar minha loja</a></p>
+              </div>
+              <a class="bzBack" href="#inicio">Voltar para o site</a>
+            </form>
+          </div>
+        </section>
+      </div>`
+    }
+    let rememberedAdmin = ''
+    try { rememberedAdmin = localStorage.getItem('novaes.rememberAdminEmail') || '' } catch {}
+    return `<div class="bzAuthWrap">
+      <section class="bzAuthCard admAuthCard">
+        <div class="admAuthLeft">
+          ${particlesHtml()}
+          <div class="admLogoRow">
+            <img src="assets/logo-pin.png" alt="">
+            <span><b>Novaes</b> <em>Connect</em></span>
+          </div>
+          <span class="admEyebrow">ADMINISTRAÇÃO • NOVAESWEB</span>
+          <h1 class="admHeroTitle">Controle o Connect Club em um só lugar</h1>
+          <p class="admHeroSub">Gerencie empresas parceiras, ofertas, categorias e associados com segurança.</p>
         </div>
-        <form class="pnAuthForm" data-role-login="${role}" autocomplete="off">
-          <label>E-mail corporativo
-            <input type="email" name="email" required placeholder="${isAdmin?'admin@novaesweb.com.br':'lojista@sualoja.com.br'}">
-          </label>
-          <label>Senha
-            <input type="password" name="password" required minlength="6" placeholder="Digite sua senha">
-          </label>
-          <button type="submit" class="pnBtn pnAuthSubmit">${isAdmin?'Entrar no Admin':'Entrar no Business'}</button>
-          <a class="pnAuthBack" href="#${isAdmin?'recuperar-admin':'recuperar-business'}">Esqueci minha senha</a>
-          <p class="pnAuthNote">${isAdmin
-            ? 'Acesso restrito validado pelo Supabase Auth (permissão admin).'
-            : 'Acesso exclusivo para parceiros com permissão business no Supabase.'}</p>
-          <a class="pnAuthBack" href="#inicio">← Voltar para o site</a>
-        </form>
+        <div class="bzAuthRight">
+          ${soundBtnHtml()}
+          <form class="bzForm" data-role-login="admin" autocomplete="on">
+            <header class="bzFormHead">
+              <h2>Acesso administrativo</h2>
+              <p>Entre com sua conta autorizada da NovaesWeb.</p>
+            </header>
+            <div class="bzField">
+              <label for="admEmailInput">E-mail administrativo</label>
+              <div class="bzInputBox admInputBox">
+                <input type="email" name="email" id="admEmailInput" required placeholder="seuemail@novaesweb.com.br" value="${escapeHTML(rememberedAdmin)}">
+              </div>
+            </div>
+            <div class="bzField">
+              <label for="admPassInput">Senha</label>
+              <div class="bzInputBox">
+                <input type="password" name="password" id="admPassInput" required minlength="6" placeholder="Digite sua senha">
+                <button type="button" class="bzEyeBtn" data-toggle-pass="admPassInput" aria-label="Mostrar senha" aria-pressed="false">
+                  <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="bzRow">
+              <label class="bzRemember"><input type="checkbox" name="remember" ${rememberedAdmin?'checked':''}> Lembrar acesso</label>
+              <a class="bzForgot" href="#recuperar-admin">Esqueci minha senha</a>
+            </div>
+            <button type="submit" class="bzSubmit">Entrar no Admin</button>
+            <div class="bzSecurity admSecurity">
+              <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#7900ff" stroke-width="2"><path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>Acesso exclusivo para administradores autorizados.</span>
+            </div>
+            <div class="bzDivider">
+              <p class="admSupportLine">Problemas para acessar? <button type="button" class="admSupportBtn" data-admin-support>Fale com o suporte NovaesWeb</button></p>
+            </div>
+            <a class="admBack" href="#inicio">← Voltar para o site</a>
+          </form>
+        </div>
       </section>
     </div>`
   }
@@ -1220,18 +1379,22 @@ const panelScreens = (() => {
       const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
       body = `<div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminPlansForm">
-          <div class="pnCardHead"><h2>Planos e 1º cupom grátis</h2><span class="pnPill pnActive">Ativo</span></div>
-          <p>Altere os valores e a regra de entrada do clube.</p>
+          <div class="pnCardHead"><h2>Planos e entrada antifraude</h2><span class="pnPill pnActive">Protegido</span></div>
+          <p>Defina os valores e escolha como novos clientes entram no clube (sem CPF).</p>
           <div class="pnGrid2">
             <label>Mensalidade (R$)<input type="number" name="monthly" min="0" step="0.01" value="${(st.monthlyCents/100).toFixed(2)}"></label>
             <label>Plano anual (R$)<input type="number" name="annual" min="0" step="0.01" value="${(st.annualCents/100).toFixed(2)}"></label>
           </div>
+          <label>1º mês promocional (R$ — opcional, 0 = desativado)
+            <input type="number" name="firstMonthPromo" min="0" step="0.01" value="${((st.firstMonthPromoCents||0)/100).toFixed(2)}" placeholder="Ex.: 4,90">
+          </label>
           <label>Cupons grátis antes de cobrar
             <select name="freeLimit">
               <option value="0" ${st.freeCouponsLimit===0?'selected':''}>0 — Somente após pagamento confirmado</option>
-              <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — Liberar 1º cupom grátis para testar</option>
+              <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — 1º cupom grátis (trava WhatsApp + e-mail + aparelho)</option>
             </select>
           </label>
+          <p class="pnHint" style="margin-top:10px">Antifraude: <strong>WhatsApp único</strong> + <strong>e-mail normalizado</strong> (bloqueia <code>+1</code> e pontos no Gmail) + <strong>limite por aparelho</strong>.</p>
           <button class="pnBtn pnBtnWide" type="submit">Salvar regras dos planos</button>
         </form>
         <form class="pnCard pnForm pnNoMargin" id="adminHeroForm">
@@ -1287,6 +1450,22 @@ const panelScreens = (() => {
     </div>`
   }
 
+  let bizRuleCheckedUid = ''
+  function ensureRulesChecked(sess) {
+    if (!sess?.supabaseUid || bizRuleCheckedUid === sess.supabaseUid) return
+    if (hasAcceptedRules(sess.email)) { bizRuleCheckedUid = sess.supabaseUid; return }
+    bizRuleCheckedUid = sess.supabaseUid
+    if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.hasAcceptedPartnerRules) {
+      supabaseAdapter.hasAcceptedPartnerRules(sess.supabaseUid, rulesVer())
+        .then(accepted => {
+          if (accepted) {
+            markRulesAccepted(sess.email)
+            if (main.matches('.business')) render()
+          }
+        })
+        .catch(() => {})
+    }
+  }
   function business() {
     const sess = getSession()
     if (!sess || sess.role !== 'business') return roleLogin('business')
@@ -1294,6 +1473,7 @@ const panelScreens = (() => {
     if (sess.store && companies.some(c => c.name === sess.store)) bizStore = sess.store
     if (!bizStore || !companies.some(c => c.name === bizStore)) bizStore = companies[0]?.name || ''
     if (!hasAcceptedRules(sess.email)) {
+      ensureRulesChecked(sess)
       const rulesHtml = typeof legalDocs !== 'undefined' ? legalDocs.partnerRulesHtml : ''
       return `<div class="pnPartnerPage legalPage">
         <div class="pnHead">
@@ -1563,7 +1743,68 @@ const panelScreens = (() => {
     }
   })
 
+  document.addEventListener('pointermove', e => {
+    const panel = e.target.closest?.('.bzAuthLeft, .admAuthLeft')
+    if (!panel) return
+    const rect = panel.getBoundingClientRect()
+    panel.style.setProperty('--mx', `${((e.clientX - rect.left) / rect.width * 100).toFixed(1)}%`)
+    panel.style.setProperty('--my', `${((e.clientY - rect.top) / rect.height * 100).toFixed(1)}%`)
+  })
+
+  document.addEventListener('change', e => {
+    if (e.target.matches?.('.bzRemember input[type=checkbox]')) authFx.play('tick')
+  })
+
   document.addEventListener('click', e => {
+    const soundBtn = e.target.closest('[data-sound-toggle]')
+    if (soundBtn) {
+      const next = !authFx.enabled()
+      authFx.setEnabled(next)
+      soundBtn.setAttribute('aria-pressed', String(next))
+      soundBtn.setAttribute('aria-label', next ? 'Silenciar sons' : 'Ativar sons')
+      soundBtn.title = next ? 'Sons ativados (clique para silenciar)' : 'Sons desativados (clique para ativar)'
+      soundBtn.innerHTML = authFx.icon(next)
+      soundBtn.classList.remove('isPop')
+      void soundBtn.offsetWidth
+      soundBtn.classList.add('isPop')
+      if (next) authFx.play('tick')
+      return
+    }
+    const rippleBtn = e.target.closest('.bzSubmit')
+    if (rippleBtn) {
+      const rect = rippleBtn.getBoundingClientRect()
+      const wave = document.createElement('span')
+      wave.className = 'bzRipple'
+      const size = Math.max(rect.width, rect.height)
+      wave.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - rect.left - size/2}px;top:${e.clientY - rect.top - size/2}px`
+      rippleBtn.appendChild(wave)
+      setTimeout(() => wave.remove(), 620)
+    }
+    if (e.target.closest('[data-admin-support]')) {
+      notice('Suporte NovaesWeb', '<p>Se você perdeu o acesso administrativo, use a opção <strong>Esqueci minha senha</strong> ou verifique suas permissões diretamente no painel do <strong>Supabase (Authentication → Users)</strong>.</p>')
+      return
+    }
+    const eyeBtn = e.target.closest('[data-toggle-pass]')
+    if (eyeBtn) {
+      e.preventDefault()
+      e.stopPropagation()
+      const inp = document.getElementById(eyeBtn.dataset.togglePass)
+      if (inp) {
+        const show = inp.type === 'password'
+        inp.type = show ? 'text' : 'password'
+        eyeBtn.setAttribute('aria-pressed', String(show))
+        eyeBtn.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha')
+        eyeBtn.innerHTML = show
+          ? '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><line x1="2" y1="2" x2="22" y2="22"/></svg>'
+          : '<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'
+        eyeBtn.classList.remove('isPop')
+        void eyeBtn.offsetWidth
+        eyeBtn.classList.add('isPop')
+        authFx.play(show ? 'eyeShow' : 'eyeHide')
+        inp.focus()
+      }
+      return
+    }
     const logoutTo = e.target.closest('[data-panel-logout]')?.dataset.panelLogout
     if (logoutTo) {
       if (typeof supabaseAdapter !== 'undefined') supabaseAdapter.signOut()
@@ -1820,7 +2061,6 @@ const panelScreens = (() => {
       if (sess.supabaseUid && typeof supabaseAdapter !== 'undefined') {
         supabaseAdapter.acceptPartnerRules(sess.supabaseUid, bizStore, rulesVer()).catch(() => {})
       }
-      notice('Bem-vindo ao Business!', '<p>Seu aceite das Regras da Parceria foi registrado com sucesso.</p>')
       render()
       return
     }
@@ -1836,9 +2076,11 @@ const panelScreens = (() => {
           notice('E-mail enviado!', `<p>Se <strong>${escapeHTML(email)}</strong> estiver cadastrado, o Supabase enviou um link para criar sua nova senha.</p>`)
           navigate(role === 'admin' ? '#login-admin' : '#login-business')
         })
-        .catch(err => {
+        .catch(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao enviar', `<p>${escapeHTML(err.message)}</p>`)
+          form.reset()
+          notice('Solicitação recebida', '<p>Se este e-mail estiver cadastrado, enviaremos um link para criar uma nova senha.</p>')
+          navigate(role === 'admin' ? '#login-admin' : '#login-business')
         })
       return
     }
@@ -1995,7 +2237,19 @@ const panelScreens = (() => {
       const email = form.elements.email.value.trim()
       const password = form.elements.password.value
       const store = form.elements.store?.value || ''
+      if (role === 'business') {
+        try {
+          if (form.elements.remember?.checked) localStorage.setItem('novaes.rememberBizEmail', email)
+          else localStorage.removeItem('novaes.rememberBizEmail')
+        } catch {}
+      } else if (role === 'admin') {
+        try {
+          if (form.elements.remember?.checked) localStorage.setItem('novaes.rememberAdminEmail', email)
+          else localStorage.removeItem('novaes.rememberAdminEmail')
+        } catch {}
+      }
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        authFx.play('submit')
         if (typeof pageLoader !== 'undefined') pageLoader.show('Validando acesso no Supabase…')
         supabaseAdapter.signIn(email, password)
           .then(async auth => {
@@ -2003,36 +2257,49 @@ const panelScreens = (() => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
             if (!roles.includes(role)) {
               await supabaseAdapter.signOut()
+              authFx.play('error')
+              authFx.flashCard(form, 'isShake')
               notice('Acesso negado', `<p>Esta conta não possui permissão de <strong>${role}</strong> na tabela <code>user_roles</code>.</p>`)
               return
             }
             let resolvedStore = store || auth?.user?.user_metadata?.store_name || ''
             if (role === 'business' && auth?.user?.id) {
-              const link = await supabaseAdapter.getMyBusinessLink?.(auth.user.id).catch(() => null)
+              const [link, accepted] = await Promise.all([
+                supabaseAdapter.getMyBusinessLink?.(auth.user.id).catch(() => null),
+                supabaseAdapter.hasAcceptedPartnerRules?.(auth.user.id, rulesVer()).catch(() => false)
+              ])
               if (link?.store_name) resolvedStore = link.store_name
+              if (accepted) markRulesAccepted(email)
             }
             setSession({ role, email, store: resolvedStore, supabaseUid: auth?.user?.id || '' })
             if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
+            authFx.play('success')
+            authFx.flashCard(form, 'isSuccess')
             form.reset()
-            navigate(role === 'admin' ? '#admin' : '#business')
+            setTimeout(() => navigate(role === 'admin' ? '#admin' : '#business'), 260)
           })
-          .catch(err => {
+          .catch(() => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
-            notice('Não foi possível entrar', `<p>${escapeHTML(err.message)}</p><small>Confira se o usuário existe no Supabase Auth e se o schema.sql já foi executado.</small>`)
+            authFx.play('error')
+            authFx.flashCard(form, 'isShake')
+            notice('Não foi possível entrar', '<p>E-mail ou senha inválidos.</p>')
           })
         return
       }
+      authFx.play('success')
+      authFx.flashCard(form, 'isSuccess')
       setSession({ role, email, store })
       form.reset()
-      navigate(role === 'admin' ? '#admin' : '#business')
+      setTimeout(() => navigate(role === 'admin' ? '#admin' : '#business'), 220)
       return
     }
     if (form.id === 'adminPlansForm') {
       e.preventDefault()
       const monthlyCents = Math.round(Number(form.elements.monthly.value) * 100)
       const annualCents = Math.round(Number(form.elements.annual.value) * 100)
+      const firstMonthPromoCents = Math.round((Number(form.elements.firstMonthPromo?.value) || 0) * 100)
       const freeCouponsLimit = Number(form.elements.freeLimit.value)
-      platformConfig.updatePlans({ monthlyCents, annualCents, freeCouponsLimit })
+      platformConfig.updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit })
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
         Promise.all([
           supabaseAdapter.updatePlanPrice('individual_monthly', monthlyCents),

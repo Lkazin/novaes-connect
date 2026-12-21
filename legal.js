@@ -11,26 +11,36 @@ const legalDocs = (() => {
       <p>O Novaes Connect conecta consumidores a estabelecimentos comerciais parceiros que oferecem descontos e benefícios exclusivos. A navegação pública por lojas e ofertas é gratuita e não exige cadastro.</p>
       <h3>3. Conta e segurança</h3>
       <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança via <strong>Supabase Auth</strong> e você é responsável por manter sua senha protegida.</p>
-      <h3>4. Benefícios, planos e pagamentos</h3>
+      <h3>4. Benefícios, planos, arrependimento e exclusão</h3>
       <ul>
-        <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas antes da contratação do plano.</li>
+        <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas ou oferta de 1º mês promocional antes da cobrança integral. <strong>Antifraude:</strong> limitado a <strong>1 uso por pessoa, WhatsApp, e-mail normalizado e aparelho</strong> (contas duplicadas são bloqueadas automaticamente).</li>
         <li>O acesso contínuo aos demais benefícios depende de assinatura ativa (ex.: plano individual de <strong>R$ 12,00/mês</strong>, ou valor vigente na plataforma) com pagamento confirmado pelo provedor autorizado.</li>
+        <li><strong>Direito de arrependimento (CDC, Art. 49):</strong> em contratações online, o consumidor pode solicitar cancelamento em até <strong>7 (sete) dias corridos</strong> após o pagamento da primeira assinatura.</li>
+        <li><strong>Exclusão de conta com plano ativo:</strong> ao solicitar exclusão em <em>Meu Perfil → Excluir minha conta</em>, quem possui plano ativo não perde os dias já pagos — a conta continua funcionando até o fim do período e é <strong>excluída automaticamente após o vencimento</strong>, sem renovação.</li>
         <li>Os valores e regras de planos podem ser atualizados pela NovaesWeb, respeitando sempre os ciclos já contratados.</li>
       </ul>
-      <h3>5. Regras de uso do QR Code e uso em grupo</h3>
+      <h3>5. Programa “Indique e Ganhe” (Regras de Indicação)</h3>
+      <ul>
+        <li>Cada associado recebe um código exclusivo para convidar amigos.</li>
+        <li>A cada <strong>3 (três) amigos indicados</strong> que criarem conta e <strong>confirmarem assinatura paga</strong>, o associado indicador ganha <strong>1 (um) mês grátis</strong> de assinatura.</li>
+        <li><strong>Antifraude:</strong> não valem indicações para si mesmo, contas duplicadas (mesmo e-mail/telefone) ou assinaturas canceladas/reembolsadas nos primeiros 7 dias.</li>
+        <li>O mês grátis é pessoal, intransferível e não pode ser convertido em dinheiro.</li>
+        <li>A NovaesWeb pode auditar indicações e recusar ou cancelar créditos em caso de indício de fraude.</li>
+      </ul>
+      <h3>6. Regras de uso do QR Code e uso em grupo</h3>
       <ul>
         <li>Cada QR Code ou código numérico é <strong>individual, temporário e de uso único</strong>.</li>
         <li><strong>Várias pessoas na mesa (ex.: 5 amigos):</strong> todas podem aproveitar o desconto, <strong>desde que cada pessoa apresente e valide o seu próprio QR Code individual</strong> no seu celular (não é permitido usar 1 código para a mesa inteira).</li>
         <li>Cada oferta exibe claramente seu <strong>limite por cliente</strong> (uso único, diário, semanal ou mensal), <strong>dias permitidos</strong> e <strong>horário de utilização</strong>.</li>
         <li>É proibido tentar reutilizar, fraudar ou compartilhar códigos de benefício.</li>
       </ul>
-      <h3>6. Responsabilidade das lojas parceiras</h3>
-      <p>Cada estabelecimento parceiro define, ativa e mantém suas próprias promoções, preços e qualidade dos produtos/serviços oferecidos. A NovaesWeb atua na administração da plataforma e pode pausar empresas ou promoções em caso de descumprimento das regras.</p>
-      <h3>7. Contas de lojistas (Business)</h3>
+      <h3>7. Responsabilidade das lojas parceiras</h3>
+      <p>Cada estabelecimento parceiro define, ativa e mantém suas próprias promoções, preços, nota fiscal e qualidade dos produtos/serviços oferecidos. A NovaesWeb atua como plataforma de divulgação e gestão do clube, podendo pausar empresas ou promoções em caso de descumprimento das regras ou reclamações recorrentes.</p>
+      <h3>8. Contas de lojistas (Business)</h3>
       <p>O acesso ao painel Business é criado exclusivamente pela administração da NovaesWeb. O lojista compromete-se a honrar os benefícios ativos publicados e validar corretamente os cupons no caixa.</p>
-      <h3>8. Alterações e encerramento</h3>
-      <p>Estes termos podem ser atualizados para refletir melhorias legais ou operacionais. Contas que violarem estas regras poderão ser suspensas ou encerradas.</p>
-      <h3>9. Contato</h3>
+      <h3>9. Alterações, encerramento e lei aplicável</h3>
+      <p>Estes termos são regidos pelas leis brasileiras (incluindo o <strong>Código de Defesa do Consumidor — Lei nº 8.078/1990</strong>, o <strong>Marco Civil da Internet — Lei nº 12.965/2014</strong> e a <strong>LGPD — Lei nº 13.709/2018</strong>). Atualizações serão informadas na plataforma. Contas que violarem estas regras poderão ser suspensas ou encerradas.</p>
+      <h3>10. Contato</h3>
       <p>Dúvidas ou solicitações relacionadas a estes termos podem ser enviadas pelos canais oficiais da <strong>NovaesWeb</strong>.</p>
     </div>`
 
@@ -55,8 +65,8 @@ const legalDocs = (() => {
       <p><strong>Não vendemos seus dados.</strong> Compartilhamos apenas o estritamente necessário com serviços essenciais de infraestrutura (como o <strong>Supabase</strong> para banco de dados e autenticação) e, durante a validação de um cupom, o mínimo necessário para o funcionário da loja confirmar o benefício.</p>
       <h3>4. Armazenamento e segurança</h3>
       <p>Utilizamos comunicação criptografada (HTTPS), políticas de isolamento por usuário no banco de dados (Row Level Security — RLS) e armazenamento seguro de senhas. Nunca expomos chaves administrativas no navegador.</p>
-      <h3>5. Seus direitos (LGPD)</h3>
-      <p>A qualquer momento você pode solicitar: acesso aos seus dados, correção de informações incompletas, revogação de consentimento e exclusão definitiva da sua conta e dados pessoais (salvo registros que precisem ser mantidos por obrigação legal).</p>
+      <h3>5. Seus direitos e exclusão da conta (LGPD)</h3>
+      <p>A qualquer momento você pode solicitar acesso, correção ou exclusão da sua conta direto em <strong>Meu Perfil → Excluir minha conta</strong>. Se você possuir um plano pago ativo, sua conta continua disponível até o último dia do período já pago e é <strong>excluída automaticamente após o vencimento</strong>, sem nova cobrança. Registros estritamente exigidos por obrigação legal/fiscal são mantidos apenas pelo prazo determinado em lei.</p>
       <h3>6. Cookies e armazenamento local</h3>
       <p>Usamos armazenamento local do navegador apenas para manter suas preferências de cidade, favoritos e sessão autenticada de forma rápida e segura.</p>
       <h3>7. Contato do responsável</h3>

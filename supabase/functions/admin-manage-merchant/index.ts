@@ -5,14 +5,31 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+const allowedOrigins = [
+  'https://novaes-connect.vercel.app',
+  'http://127.0.0.1:4173',
+  'http://localhost:4173'
+]
+
+function buildCors(req: Request) {
+  const origin = req.headers.get('Origin') || ''
+  return {
+    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin'
+  }
+}
+
+let activeCors: Record<string, string> = {
+  'Access-Control-Allow-Origin': allowedOrigins[0],
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 }
 
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  activeCors = buildCors(req)
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: activeCors })
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!
@@ -143,6 +160,6 @@ Deno.serve(async (req) => {
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+    headers: { ...activeCors, 'Content-Type': 'application/json' }
   })
 }

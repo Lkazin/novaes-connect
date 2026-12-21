@@ -245,6 +245,230 @@ main:is(.admin,.business){max-width:1320px;padding-bottom:32px}
 .pnHourRange{display:flex;align-items:center;gap:8px;margin-top:6px}
 .pnHourRange input{margin-top:0!important;flex:1;min-width:0}
 .pnHourRange span{font-size:13px;color:#6a5f7a;font-weight:600}
+/* Pixel-faithful Business Partner Login (#login-business) */
+.bzAuthWrap{min-height:calc(100dvh - 36px);display:grid;place-items:center;padding:24px 0}
+.bzAuthCard{
+  width:100%;max-width:960px;background:#fff;border-radius:26px;overflow:hidden;
+  display:grid;grid-template-columns:1fr 1fr;
+  box-shadow:0 24px 60px rgba(42,10,88,.12);border:1px solid #ece7f4
+}
+.bzAuthLeft{
+  position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;
+  padding:28px 30px 210px;min-height:610px;color:#fff;overflow:hidden;
+  background:
+    radial-gradient(ellipse 84% 38% at 50% 17%,rgba(255,255,255,.94) 0%,rgba(255,255,255,.52) 40%,transparent 76%),
+    url(assets/biz-login-bg.jpg) center bottom / cover no-repeat,
+    linear-gradient(135deg,#6600f5 0%,#b800c4 52%,#ff3d6f 100%)
+}
+.bzLogoStage{position:relative;z-index:1;width:100%;display:grid;place-items:center;padding:2px 0 8px}
+.bzLogoStage img{width:min(64%,205px);height:auto;display:block;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(255,255,255,.45))}
+.bzEyebrow{
+  position:relative;z-index:1;display:inline-block;margin:6px 0 18px;padding:6px 16px;border-radius:999px;
+  background:rgba(255,255,255,.9);color:#3a1066;font-size:11px;font-weight:800;letter-spacing:.08em;
+  box-shadow:0 4px 12px rgba(42,0,88,.14)
+}
+.bzHeroTitle{
+  position:relative;z-index:1;margin:0 0 10px;padding:0 0 0 14px;width:100%;text-align:left;
+  border-left:4px solid #ff7cb4;font-size:clamp(22px,2.5vw,29px);line-height:1.14;font-weight:850;color:#fff;letter-spacing:-.03em;
+  text-shadow:0 2px 10px rgba(46,0,90,.28)
+}
+.bzHeroSub{
+  position:relative;z-index:1;margin:0;width:100%;text-align:left;
+  font-size:13.5px;line-height:1.5;color:rgba(255,255,255,.96);max-width:410px;
+  text-shadow:0 1px 6px rgba(46,0,90,.24)
+}
+.bzAuthRight{position:relative;display:flex;align-items:center;justify-content:center;padding:38px 40px;background:#fff}
+.bzForm{width:100%;max-width:390px;display:flex;flex-direction:column;gap:14px}
+.bzFormHead h2{margin:0;font-size:clamp(26px,3vw,32px);font-weight:900;color:#17102a;letter-spacing:-.035em}
+.bzFormHead p{margin:6px 0 6px;font-size:14.5px;color:#5f5570}
+.bzField{display:grid;gap:6px;font-size:13.5px;font-weight:750;color:#1d1430}
+.bzInputBox{
+  display:flex;align-items:center;gap:10px;height:48px;padding:0 12px 0 14px;
+  border:1.5px solid #e0d9eb;border-radius:12px;background:#fff;color:#7a6f8c;transition:.16s
+}
+.bzInputBox:focus-within{border-color:#7900ff;box-shadow:0 0 0 3px rgba(121,0,255,.12);color:#7900ff}
+.bzInputBox input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#17102a;font:inherit;font-size:15px}
+.bzInputBox input::placeholder{color:#8c829d}
+.bzEyeBtn{width:34px;height:34px;border-radius:8px;color:#7a6f8c;display:grid;place-items:center;flex:none;background:transparent}
+.bzEyeBtn:hover{color:#5c0099;background:#f4edff}
+.bzEyeBtn[aria-pressed=true]{color:#7900ff}
+.bzRow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px}
+.bzRemember{display:inline-flex;align-items:center;gap:8px;color:#3d3252;font-weight:600;cursor:pointer}
+.bzRemember input{width:17px;height:17px;accent-color:#7900ff}
+.bzForgot{color:#6a28d9;font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.bzSubmit{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:50px;margin-top:4px;
+  border-radius:12px;border:0;background:linear-gradient(95deg,#5a00ff,#b400b5 52%,#ff2c5d);
+  color:#fff;font-size:16px;font-weight:800;box-shadow:0 10px 22px rgba(121,0,255,.26);transition:.18s
+}
+.bzSubmit:hover{filter:brightness(1.05);transform:translateY(-1px)}
+.bzSecurity{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:11px 14px;border-radius:12px;background:#f6f3fb;border:1px solid #ece5f6;
+  color:#3c3150;font-size:13px;font-weight:600
+}
+.bzSecurity svg{color:#463566;flex:none}
+.bzDivider{margin-top:6px;padding-top:18px;border-top:1px solid #ece6f5;text-align:center}
+.bzDivider p{margin:0;font-size:14px;color:#2b2140;font-weight:700;line-height:1.6}
+.bzDivider a{color:#6a28d9;font-weight:800;text-decoration:underline;text-underline-offset:2px}
+.bzBack{text-align:center;font-size:13.5px;color:#5f5570;text-decoration:underline;text-underline-offset:2px;margin-top:2px;font-weight:600}
+@media(max-width:860px){
+  .bzAuthCard{grid-template-columns:1fr;max-width:520px}
+  .bzAuthLeft{padding:24px 22px 200px;min-height:480px}
+  .bzAuthRight{padding:28px 22px 32px}
+}
+/* Subtle living motion & ambient effects for BOTH login portals (#login-business & #login-admin) */
+.bzAuthWrap{position:relative;overflow:visible;background:transparent}
+.bzAuthWrap:before,.bzAuthWrap:after{
+  content:'';position:fixed;border-radius:50%;pointer-events:none;z-index:0;filter:blur(70px);opacity:.45
+}
+.bzAuthWrap:before{width:340px;height:340px;top:-80px;left:-60px;background:#a855f7;animation:orbDriftA 11s ease-in-out infinite alternate}
+.bzAuthWrap:after{width:360px;height:360px;bottom:-90px;right:-60px;background:#ff3d8b;animation:orbDriftB 13s ease-in-out infinite alternate}
+@keyframes orbDriftA{from{transform:translate(0,0) scale(1)}to{transform:translate(48px,36px) scale(1.12)}}
+@keyframes orbDriftB{from{transform:translate(0,0) scale(1)}to{transform:translate(-44px,-32px) scale(1.1)}}
+.bzAuthCard{position:relative;z-index:1;animation:authCardIn .52s cubic-bezier(.22,.8,.36,1) both;transition:transform .35s ease,box-shadow .35s ease}
+.bzAuthCard:hover{transform:translateY(-3px);box-shadow:0 30px 72px rgba(42,10,88,.17)}
+@keyframes authCardIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:none}}
+/* Gentle animated light sweep across left panel artwork */
+.bzAuthLeft:after,.admAuthLeft:after{
+  content:'';position:absolute;inset:-40% -60%;pointer-events:none;z-index:0;
+  background:radial-gradient(circle at 30% 30%,rgba(255,255,255,.16),transparent 46%);
+  animation:panelGlow 9s ease-in-out infinite alternate
+}
+@keyframes panelGlow{from{transform:translate(-4%,-2%) scale(1)}to{transform:translate(8%,6%) scale(1.12)}}
+/* Staggered silky entrance for form fields */
+.bzForm>*{animation:fieldRise .45s cubic-bezier(.22,.8,.36,1) both}
+.bzForm>*:nth-child(1){animation-delay:.06s}
+.bzForm>*:nth-child(2){animation-delay:.12s}
+.bzForm>*:nth-child(3){animation-delay:.18s}
+.bzForm>*:nth-child(4){animation-delay:.24s}
+.bzForm>*:nth-child(5){animation-delay:.30s}
+.bzForm>*:nth-child(6){animation-delay:.35s}
+.bzForm>*:nth-child(7){animation-delay:.40s}
+.bzForm>*:nth-child(8){animation-delay:.44s}
+@keyframes fieldRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* Animated gradient shift & sheen on primary button */
+.bzSubmit{position:relative;overflow:hidden;background-size:200% 100%;background-position:0% 50%;transition:transform .2s ease,box-shadow .25s ease,background-position .5s ease}
+.bzSubmit:hover{background-position:100% 50%;transform:translateY(-2px);box-shadow:0 14px 28px rgba(121,0,255,.32)}
+.bzSubmit:active{transform:translateY(0) scale(.985)}
+.bzSubmit:before{
+  content:'';position:absolute;inset:0;width:45%;
+  background:linear-gradient(110deg,transparent,rgba(255,255,255,.36),transparent);
+  transform:translateX(-160%) skewX(-18deg);transition:transform .7s ease
+}
+.bzSubmit:hover:before{transform:translateX(330%) skewX(-18deg)}
+/* Logo subtle breathing float & badge glow */
+.bzLogoStage img,.admLogoRow img{animation:logoFloat 4.2s ease-in-out infinite}
+@keyframes logoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.bzEyebrow,.admEyebrow{animation:badgeBreath 3.8s ease-in-out infinite}
+@keyframes badgeBreath{0%,100%{box-shadow:0 4px 12px rgba(42,0,88,.14)}50%{box-shadow:0 6px 20px rgba(255,42,133,.34)}}
+/* Live pulsing status indicator on security note */
+.bzSecurity{position:relative}
+.bzSecurity:after{
+  content:'';width:7px;height:7px;border-radius:50%;background:#10b981;margin-left:auto;flex:none;
+  box-shadow:0 0 0 0 rgba(16,185,129,.55);animation:liveDot 2.2s ease-out infinite
+}
+@keyframes liveDot{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}70%{box-shadow:0 0 0 7px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+/* Focus transition on inputs */
+.bzInputBox{transition:border-color .2s ease,box-shadow .22s ease,transform .2s ease}
+.bzInputBox:focus-within{transform:translateY(-1px)}
+/* Respect reduced motion */
+@media(prefers-reduced-motion:reduce){
+  .bzAuthWrap:before,.bzAuthWrap:after,.bzAuthCard,.bzAuthLeft:after,.admAuthLeft:after,.bzForm>*,.bzLogoStage img,.admLogoRow img,.bzEyebrow,.admEyebrow,.bzSecurity:after,.bzParticles i{animation:none!important}
+  .bzSubmit:before,.bzRipple{display:none}
+}
+/* Sound toggle button, interactive spotlight, floating particles, ripple, error shake & success pulse */
+.bzSoundBtn{
+  position:absolute;top:16px;right:16px;width:36px;height:36px;border-radius:50%;
+  display:grid;place-items:center;color:#6a28d9;background:#f5efff;border:1px solid #e4d7fa;
+  transition:transform .2s ease,background .2s ease,color .2s ease,box-shadow .2s ease;z-index:2
+}
+.bzSoundBtn:hover{background:#ebe0ff;transform:scale(1.06);box-shadow:0 6px 14px rgba(121,0,255,.16)}
+.bzSoundBtn[aria-pressed=false]{color:#8c829d;background:#f6f4fa;border-color:#e6e0ef}
+.bzSoundBtn.isPop,.bzEyeBtn.isPop{animation:iconPop .28s cubic-bezier(.22,.9,.34,1)}
+@keyframes iconPop{0%{transform:scale(.82)}55%{transform:scale(1.16)}100%{transform:scale(1)}}
+/* Cursor-tracking spotlight on left artwork panels */
+.bzAuthLeft:before,.admAuthLeft:before{
+  content:'';position:absolute;inset:0;pointer-events:none;z-index:0;opacity:0;transition:opacity .35s ease;
+  background:radial-gradient(280px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.22),transparent 70%)
+}
+.bzAuthLeft:hover:before,.admAuthLeft:hover:before{opacity:1}
+/* Gentle rising ambient bokeh particles */
+.bzParticles{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.bzParticles i{
+  position:absolute;bottom:-18px;border-radius:50%;
+  background:rgba(255,255,255,.28);box-shadow:0 0 12px rgba(255,255,255,.35);
+  animation:partRise 12s linear infinite
+}
+.bzParticles i:nth-child(1){width:7px;height:7px;left:12%;animation-duration:11s;animation-delay:-1s}
+.bzParticles i:nth-child(2){width:5px;height:5px;left:28%;animation-duration:14s;animation-delay:-5s}
+.bzParticles i:nth-child(3){width:9px;height:9px;left:48%;animation-duration:13s;animation-delay:-3s}
+.bzParticles i:nth-child(4){width:6px;height:6px;left:67%;animation-duration:15s;animation-delay:-7s}
+.bzParticles i:nth-child(5){width:4px;height:4px;left:82%;animation-duration:10s;animation-delay:-2s}
+.bzParticles i:nth-child(6){width:8px;height:8px;left:90%;animation-duration:16s;animation-delay:-9s}
+@keyframes partRise{
+  0%{transform:translateY(0) translateX(0) scale(.8);opacity:0}
+  18%{opacity:.75}
+  80%{opacity:.55}
+  100%{transform:translateY(-620px) translateX(18px) scale(1.1);opacity:0}
+}
+/* Primary button click ripple */
+.bzRipple{
+  position:absolute;border-radius:50%;pointer-events:none;
+  background:rgba(255,255,255,.42);transform:scale(0);
+  animation:bzRippleAnim .6s ease-out forwards
+}
+@keyframes bzRippleAnim{to{transform:scale(2.4);opacity:0}}
+/* Error shake & success glow on login card */
+.bzAuthCard.isShake{animation:authShake .48s cubic-bezier(.36,.07,.19,.97) both;box-shadow:0 24px 60px rgba(255,23,68,.24)}
+@keyframes authShake{
+  0%,100%{transform:translateX(0)}
+  18%{transform:translateX(-9px)}
+  36%{transform:translateX(8px)}
+  54%{transform:translateX(-6px)}
+  72%{transform:translateX(4px)}
+  88%{transform:translateX(-2px)}
+}
+.bzAuthCard.isSuccess{animation:authSuccessPulse .42s ease-out both;box-shadow:0 0 0 3px rgba(16,185,129,.4),0 28px 72px rgba(16,185,129,.22)}
+@keyframes authSuccessPulse{0%{transform:scale(1)}50%{transform:scale(1.015)}100%{transform:scale(1)}}
+/* Dark-violet Admin Login Portal (#login-admin) */
+.admAuthLeft{
+  position:relative;display:flex;flex-direction:column;align-items:flex-start;text-align:left;
+  padding:34px 34px 235px;min-height:600px;color:#fff;overflow:hidden;
+  background:
+    url(assets/biz-admin-bg.jpg) center bottom / cover no-repeat,
+    radial-gradient(circle at 86% 18%,rgba(225,0,140,.55),transparent 46%),
+    linear-gradient(145deg,#170533 0%,#3e087a 58%,#7e008e 100%)
+}
+.admLogoRow{display:flex;align-items:center;gap:12px;margin-bottom:26px;position:relative;z-index:1}
+.admLogoRow img{width:46px;height:46px;object-fit:contain;filter:drop-shadow(0 6px 14px rgba(180,0,255,.35))}
+.admLogoRow span{font-size:22px;letter-spacing:-.035em;font-weight:900;white-space:nowrap}
+.admLogoRow b{color:#fff}
+.admLogoRow em{font-style:normal;background:linear-gradient(95deg,#e44aff,#ff2a85);-webkit-background-clip:text;background-clip:text;color:transparent}
+.admEyebrow{
+  position:relative;z-index:1;display:inline-block;margin-bottom:16px;padding:6px 15px;border-radius:999px;
+  background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(6px);
+  color:#f5ebff;font-size:11px;font-weight:800;letter-spacing:.09em
+}
+.admHeroTitle{
+  position:relative;z-index:1;margin:0 0 12px;font-size:clamp(26px,2.9vw,34px);line-height:1.12;
+  font-weight:900;color:#fff;letter-spacing:-.03em;max-width:380px;text-shadow:0 2px 12px rgba(10,0,28,.35)
+}
+.admHeroSub{
+  position:relative;z-index:1;margin:0;font-size:14.5px;line-height:1.5;
+  color:rgba(244,235,255,.9);max-width:370px;text-shadow:0 1px 8px rgba(10,0,28,.28)
+}
+.admInputBox{background:#f7f5fb}
+.admSecurity{justify-content:flex-start;padding:12px 14px;gap:12px;text-align:left}
+.admSecurity svg{padding-right:10px;border-right:1px solid #dfd7ee;width:30px;height:20px;box-sizing:content-box}
+.admSupportLine{font-size:13.5px!important;font-weight:500!important;color:#4a3f5c!important}
+.admSupportBtn{display:inline;color:#6a28d9;font-weight:800;font-size:13.5px;padding:0;background:none;border:0;text-decoration:none}
+.admSupportBtn:hover{text-decoration:underline}
+.admBack{text-align:center;font-size:14px;color:#6a28d9;font-weight:750;margin-top:4px;text-decoration:none}
+.admBack:hover{text-decoration:underline}
+@media(max-width:860px){
+  .admAuthLeft{padding:28px 24px 210px;min-height:480px}
+}
 .legalBody{display:grid;gap:8px;color:#3d3152;font-size:14px;line-height:1.6}
 .legalBody h3{margin:14px 0 2px;font-size:16px;color:#191129}
 .legalBody p{margin:0}

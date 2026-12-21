@@ -15,6 +15,7 @@ create table if not exists public.profiles (
   neighborhood text,
   referral_code text unique default ('NC-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,6))),
   referred_by uuid references public.profiles(id) on delete set null,
+  deletion_scheduled_for timestamptz,
   created_at timestamptz not null default now()
 );
 
