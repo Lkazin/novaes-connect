@@ -417,6 +417,33 @@ const supabaseAdapter = (() => {
     return request('/rest/v1/privacy_requests?select=*&order=created_at.desc&limit=100')
   }
 
+  async function fetchPushBroadcasts(limit = 20) {
+    try {
+      const rows = await request(`/rest/v1/push_broadcasts?select=id,title,body,target_url,kind,created_at&order=created_at.desc&limit=${limit}`)
+      return Array.isArray(rows) ? rows : []
+    } catch {
+      return []
+    }
+  }
+
+  async function sendAdminPush({ title, body, target_url = '#avisos', kind = 'offers' }) {
+    const cfg = getConfig()
+    const auth = getAuthSession()
+    if (!cfg || !auth?.access_token) throw new Error('Faça login no Admin para enviar avisos.')
+    const res = await fetch(`${baseUrl()}/functions/v1/send-push`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ title, body, target_url, kind })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Falha ao enviar aviso.')
+    return data
+  }
+
   async function updatePrivacyRequest(id, patch) {
     return request(`/rest/v1/privacy_requests?id=eq.${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -640,6 +667,8 @@ const supabaseAdapter = (() => {
     getAdminMembers,
     cancelMySubscription,
     manageSubscription,
+    fetchPushBroadcasts,
+    sendAdminPush,
     request,
     signIn,
     signUp,

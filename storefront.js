@@ -61,6 +61,7 @@ function storefront(o) {
     <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${storeHours(o)}</div>
     <div class="nc-controls">
       <button data-store="address">${icon('pin')} Localização</button>
+      <button class="nc-waInline" data-store="whatsapp">WhatsApp</button>
       <button data-store="share"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8 11l7-5M8 13l7 5"/></svg>Compartilhar</button>
     </div>
     <h2>Benefícios disponíveis</h2>
@@ -92,6 +93,7 @@ function detail(o) {
         <p>${icon('users')} 1º cupom grátis para testar · Depois R$ 12,00/mês</p>
       </section>
       ${storeUse(o)}
+      <a class="nc-waBtn" href="https://wa.me/?text=${encodeURIComponent(`Olha essa oferta no Novaes Connect! ${o.name}${typeof getStoreCode==='function'?` (#${getStoreCode(o.name)})`:''}: ${deal(o)} — https://novaes-connect.vercel.app/#oferta/${o.id}`)}" target="_blank" rel="noopener noreferrer">Chamar amigos no WhatsApp</a>
       <h2>Regras da oferta</h2>
       <section class="nc-box">
         <p>${o.rule} Não cumulativo com outras promoções.</p>
@@ -135,9 +137,15 @@ document.addEventListener('input', event => {
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-store]')
   if (!button) return
-  const o = offers.find(item => location.hash === '#empresa/' + item.id)
+  const o = offers.find(item => location.hash === '#empresa/' + item.id || location.hash === '#oferta/' + item.id)
   if (!o) return
   switch(button.dataset.store) {
+    case 'whatsapp': {
+      const code = typeof getStoreCode === 'function' ? ` (#${getStoreCode(o.name)})` : ''
+      const msg = `Olha esse desconto no Novaes Connect! ${o.name}${code}: ${deal(o)} — https://novaes-connect.vercel.app/#empresa/${o.id}`
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer')
+      break
+    }
     case 'address':
       notice('Localização demonstrativa', `<p>${storeAddress(o)}</p><p>Distância ilustrativa de ${o.km} km. Este endereço fictício não possui rota real.</p>`)
       break

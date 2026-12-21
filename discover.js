@@ -189,10 +189,12 @@ function results(){
   const near=(a,b)=>km(a)-km(b)
   if(listing||term){
     companies.sort(!listing||order==='discount'?rank:order==='distance'?near:(a,b)=>a.name.localeCompare(b.name,'pt-BR'))
-    output.innerHTML=(listing&&options.map?demoMap(companies):'')+
+    const useRealMap = listing && options.map && typeof novaesMap !== 'undefined'
+    output.innerHTML=(useRealMap?novaesMap.renderHtml(companies,city):(listing&&options.map?demoMap(companies):''))+
       (!listing?'<h2>Resultados da busca</h2>':'')+
       `<div class="grid">${companies.slice(0,pageSize).map(o=>card(o,listing)).join('')}</div>`+
       (companies.length>pageSize?'<button class="more" data-more>Mostrar mais</button>':'')
+    if(useRealMap) novaesMap.mount(companies,city)
     return
   }
   const shelf=(title,list,extra='',idAttr='')=>list.length?`<section><div class="sectionTitle"><h2>${title}</h2><div style="display:flex;align-items:center;gap:8px">${extra}<a href="#explorar">Explorar ${icon('right')}</a></div></div>

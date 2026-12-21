@@ -525,8 +525,38 @@ const novaesNotify = (() => {
       }
     })
 
-    // Atualiza o sininho após cada renderização
+    // Atualiza o sininho após cada renderização e sincroniza avisos do Admin
     setTimeout(updateBellBadges, 120)
+    if (typeof supabaseAdapter !== 'undefined' && typeof supabaseAdapter.fetchPushBroadcasts === 'function') {
+      setTimeout(() => {
+        supabaseAdapter.fetchPushBroadcasts(10).then(rows => {
+          if (!Array.isArray(rows) || !rows.length) return
+          const seenKey = 'novaes.seenBroadcastIds'
+          let seen = []
+          try { seen = JSON.parse(localStorage.getItem(seenKey) || '[]') } catch {}
+          const seenSet = new Set(seen)
+          let changed = false
+          rows.slice().reverse().forEach(r => {
+            const bid = 'bc-' + r.id
+            if (!seenSet.has(bid)) {
+              seenSet.add(bid)
+              changed = true
+              push({
+                id: bid,
+                title: r.title,
+                body: r.body,
+                url: r.target_url || '#avisos',
+                kind: r.kind || 'offers',
+                silentToast: seen.length === 0
+              })
+            }
+          })
+          if (changed) {
+            try { localStorage.setItem(seenKey, JSON.stringify([...seenSet].slice(-60))) } catch {}
+          }
+        }).catch(() => {})
+      }, 1600)
+    }
   }
 
   if (document.readyState === 'loading') {

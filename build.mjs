@@ -21,12 +21,15 @@ const sharedFiles = [
   'account.css',
   'panels.css',
   'notifications.css',
+  'features.css',
   'icons.js',
   'cities.js',
   'coordinates.js',
   'catalog.js',
   'legal.js',
   'qrcode-svg.js',
+  'celebrate.js',
+  'real-map.js',
   'notifications.js',
   'account.js',
   'supabase-config.js',
@@ -43,6 +46,7 @@ if (target === 'cliente') {
   for (const pwaFile of ['manifest.webmanifest', 'sw.js']) {
     if (existsSync(pwaFile)) cpSync(pwaFile, join(outDir, pwaFile))
   }
+  if (existsSync('.well-known')) cpSync('.well-known', join(outDir, '.well-known'), { recursive: true })
 }
 
 // Copia assets e remove imagens exclusivas dos outros portais
@@ -87,7 +91,7 @@ const headers = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   {
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    value: "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   }
 ]
 if (target !== 'cliente') {

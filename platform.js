@@ -466,6 +466,9 @@ const panelScreens = (() => {
   let auditLogs = []
   let lgpdLoaded = false
   let lgpdError = ''
+  let pushList = []
+  let pushLoaded = false
+  let pushError = ''
   let bizPreviewToken = null
   let bizLastReceipt = null
   let bizMetricsItems = []
@@ -1131,6 +1134,7 @@ const panelScreens = (() => {
       ['finance','Financeiro','wallet'],
       ['referrals',`Indicações (${totalRefs})`,'users'],
       ['lgpd','LGPD & Auditoria','shield'],
+      ['push','Push / Avisos','bell'],
       ['settings','Planos e banner','gift']
     ]
     const tabsHtml = navItems.map(([id,label,sym]) =>
@@ -1550,6 +1554,47 @@ const panelScreens = (() => {
           <small>${new Date(l.created_at).toLocaleString('pt-BR')}</small>
         </div>`).join('')}</div>` : `<p class="pnHint">${lgpdLoaded?'Nenhum evento registrado ainda.':'Clique em "Carregar do Supabase" acima para visualizar os eventos.'}</p>`}
       </section>`
+    } else if (adminTab === 'push') {
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="adminPushForm">
+          <div class="pnCardHead"><h2>Enviar aviso / Push</h2><span class="pnPill pnActive">Clientes</span></div>
+          <p>Envie novidades ou promoções relâmpago para todos os clientes com o app aberto ou instalado.</p>
+          <label>Título<input type="text" name="title" required maxlength="120" placeholder="Ex.: Hoje tem 40% OFF no Açaí Tropical!"></label>
+          <label>Mensagem<textarea name="body" rows="3" required maxlength="320" placeholder="Ex.: Gere seu QR Code antes das 21h e aproveite o desconto."></textarea></label>
+          <div class="pnGrid2">
+            <label>Ao tocar, abrir<select name="target_url">
+              <option value="#explorar">Explorar ofertas</option>
+              <option value="#qr">Meu QR Code</option>
+              <option value="#carteira">Carteirinha / Planos</option>
+              <option value="#avisos">Central de avisos</option>
+            </select></label>
+            <label>Categoria<select name="kind">
+              <option value="offers">Ofertas e descontos</option>
+              <option value="account">Aviso do clube / conta</option>
+            </select></label>
+          </div>
+          <div class="pushPreview">
+            <img src="assets/icon-192.png" alt="">
+            <div><strong id="pushPrevTitle">Título da notificação</strong><span id="pushPrevBody">A prévia do aviso aparece aqui antes de enviar.</span></div>
+          </div>
+          <button class="pnBtn pnBtnWide" type="submit">Disparar notificação agora</button>
+          ${pushError?`<p class="pnHint" style="color:#b4234a">${escapeHTML(pushError)}</p>`:''}
+        </form>
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead">
+            <h2>Últimos avisos (${pushList.length})</h2>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-push>${pushLoaded?'Atualizar':'Carregar'}</button>
+          </div>
+          <p class="pnHint">Para ativar no banco: execute <code>supabase/setup-push.sql</code> e faça deploy da função <code>send-push</code> (Verify JWT = OFF).</p>
+          ${pushList.length ? `<div class="pnRefList">${pushList.map(p => `<div class="pnRefRow">
+            <div class="pnGrow">
+              <strong>${escapeHTML(p.title)}</strong>
+              <small>${escapeHTML(p.body)} · ${escapeHTML(p.target_url||'#avisos')}</small>
+            </div>
+            <small>${new Date(p.created_at).toLocaleDateString('pt-BR')}</small>
+          </div>`).join('')}</div>` : `<p class="pnHint">${pushLoaded?'Nenhum aviso enviado ainda.':'Clique em "Carregar" para consultar o histórico.'}</p>`}
+        </section>
+      </div>`
     } else if (adminTab === 'settings') {
       const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
       body = `<div class="pnSplit2">
@@ -1611,7 +1656,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">NOVAESWEB · ADMIN</span>
-            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='members'?'Associados':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':'Planos e Banner'}</h1>
+            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='members'?'Associados':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':adminTab==='push'?'Push e Avisos':'Planos e Banner'}</h1>
           </div>
           <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-admin">Sair</button>
         </div>
@@ -2186,6 +2231,20 @@ const panelScreens = (() => {
         })
       return
     }
+    if (e.target.closest('[data-refresh-push]')) {
+      if (typeof supabaseAdapter === 'undefined') return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando avisos…')
+      supabaseAdapter.fetchPushBroadcasts(30).then(rows => {
+        pushList = rows; pushLoaded = true; pushError = ''
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        render()
+      }).catch(err => {
+        pushError = err.message || 'Execute supabase/setup-push.sql primeiro.'
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        render()
+      })
+      return
+    }
     if (e.target.closest('[data-refresh-lgpd]')) {
       if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
         notice('Faça login no Admin', '<p>Entre com sua conta administradora para carregar dados de LGPD e auditoria.</p>')
@@ -2422,8 +2481,42 @@ const panelScreens = (() => {
     else if (e.target.id === 'adminNewStorePhoto') readImageFile(e.target, url => { pendingNewStorePhoto = url })
   })
 
+  document.addEventListener('input', e => {
+    const pushForm = e.target.closest?.('#adminPushForm')
+    if (pushForm) {
+      const t = document.getElementById('pushPrevTitle')
+      const b = document.getElementById('pushPrevBody')
+      if (t) t.textContent = pushForm.elements.title.value.trim() || 'Título da notificação'
+      if (b) b.textContent = pushForm.elements.body.value.trim() || 'A prévia do aviso aparece aqui antes de enviar.'
+    }
+  })
+
   document.addEventListener('submit', e => {
     const form = e.target
+    if (form.id === 'adminPushForm') {
+      e.preventDefault()
+      const payload = {
+        title: form.elements.title.value.trim(),
+        body: form.elements.body.value.trim(),
+        target_url: form.elements.target_url.value,
+        kind: form.elements.kind.value
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Enviando aviso…')
+      supabaseAdapter.sendAdminPush(payload).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.broadcast) pushList.unshift(res.broadcast)
+        pushLoaded = true; pushError = ''
+        form.reset()
+        notice('Aviso enviado! 🔔', `<p>${escapeHTML(res?.note || 'Notificação publicada para os clientes.')}</p>`)
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        pushError = err.message || 'Confirme se supabase/setup-push.sql e a Edge Function send-push foram configurados.'
+        notice('Não foi possível enviar', `<p>${escapeHTML(pushError)}</p>`)
+        render()
+      })
+      return
+    }
     if (form.id === 'acceptPartnerRulesForm') {
       e.preventDefault()
       const sess = getSession()

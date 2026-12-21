@@ -370,7 +370,7 @@ dialog.wlDialog{max-width:min(480px,94vw);padding:26px 24px;border-radius:24px;t
 .refine{grid-template-columns:repeat(5,minmax(0,1fr))}
 select{appearance:none!important;-webkit-appearance:none!important;-moz-appearance:none!important;overflow-wrap:normal;word-break:normal;white-space:nowrap;text-overflow:ellipsis}
 select::-ms-expand{display:none}
-.refine select{padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c0099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center}
+.refine select{-webkit-appearance:none;appearance:none;padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c0099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center}
 @media(max-width:900px){.refine{grid-template-columns:repeat(2,minmax(0,1fr))}.refine>label:first-child{grid-column:1/-1}.occHint{display:none}}
 @media(min-width:960px){
   nav:not([hidden]){left:50%;right:auto;bottom:16px;transform:translateX(-50%);width:min(600px,92vw);border-radius:26px;border:1px solid #e4dcf2;box-shadow:0 14px 36px rgba(34,12,68,.14);padding:0 10px}

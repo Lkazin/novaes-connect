@@ -1,0 +1,40 @@
+{
+  "packageId": "com.novaesweb.connect",
+  "host": "novaes-connect.vercel.app",
+  "name": "Novaes Connect",
+  "launcherName": "Novaes",
+  "display": "standalone",
+  "themeColor": "#7900FF",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#1D0740",
+  "backgroundColor": "#FFFFFF",
+  "enableNotifications": true,
+  "startUrl": "/#inicio",
+  "iconUrl": "https://novaes-connect.vercel.app/assets/icon-512.png",
+  "maskableIconUrl": "https://novaes-connect.vercel.app/assets/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "novaes-connect"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Meu QR Code",
+      "shortName": "QR Code",
+      "url": "https://novaes-connect.vercel.app/#qr",
+      "chosenIconUrl": "https://novaes-connect.vercel.app/assets/icon-192.png"
+    },
+    {
+      "name": "Explorar ofertas",
+      "shortName": "Explorar",
+      "url": "https://novaes-connect.vercel.app/#explorar",
+      "chosenIconUrl": "https://novaes-connect.vercel.app/assets/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://novaes-connect.vercel.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "orientation": "portrait"
+}

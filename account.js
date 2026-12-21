@@ -151,6 +151,13 @@ const accountScreens = (() => {
       await syncRealBilling(true)
       if (manual && typeof pageLoader !== 'undefined') pageLoader.hide()
       if (v?.activated || paymentStatus === 'active') {
+        if (typeof novaesCelebrate !== 'undefined') {
+          novaesCelebrate.fire({
+            eyebrow: 'ASSINATURA ATIVA',
+            title: 'Bem-vindo ao Clube VIP!',
+            subtitle: 'Todos os cupons já estão liberados para você economizar.'
+          })
+        }
         if (typeof novaesNotify !== 'undefined') {
           novaesNotify.push({
             id: 'pay-ok-' + (mySubEnd || 'active'),
@@ -491,6 +498,37 @@ const accountScreens = (() => {
       box.outerHTML = nextPerkHtml()
     }, 5000)
   }
+  function memberLevelHtml() {
+    const used = ledger.length
+    const refBonus = (typeof platformConfig !== 'undefined' && memberEmail)
+      ? ((platformConfig.state.referrals || []).find(r => (r.email || '').toLowerCase() === memberEmail.toLowerCase())?.count || 0)
+      : 0
+    const pts = used + refBonus * 2
+    const tiers = [
+      { key: 'Bronze', min: 0, icon: '🥉', cls: 'isBronze', next: 3 },
+      { key: 'Prata', min: 3, icon: '🥈', cls: 'isPrata', next: 8 },
+      { key: 'Ouro', min: 8, icon: '🥇', cls: 'isOuro', next: 15 },
+      { key: 'VIP', min: 15, icon: '👑', cls: 'isVip', next: 15 }
+    ]
+    const cur = [...tiers].reverse().find(t => pts >= t.min) || tiers[0]
+    const idx = tiers.indexOf(cur)
+    const nextTier = tiers[idx + 1]
+    const pct = nextTier ? Math.min(100, Math.round(((pts - cur.min) / (nextTier.min - cur.min)) * 100)) : 100
+    const hint = nextTier
+      ? `Faltam ${Math.max(1, nextTier.min - pts)} ponto${nextTier.min - pts === 1 ? '' : 's'} para ${nextTier.key}`
+      : 'Você atingiu o nível máximo do clube!'
+    return `<section class="acPanel lvlCard" aria-label="Nível de associado">
+      <div class="lvlTop">
+        <div class="lvlBadgeWrap">
+          <span class="lvlIcon ${cur.cls}" aria-hidden="true">${cur.icon}</span>
+          <div><strong>Nível ${cur.key}</strong><small>${hint}</small></div>
+        </div>
+        <span class="lvlPts">${pts} pt${pts === 1 ? '' : 's'} · ${used} cupo${used === 1 ? 'm' : 'ns'}</span>
+      </div>
+      <div class="lvlTrack" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="lvlFill" style="width:${pct}%"></div></div>
+      <div class="lvlTiers">${tiers.map(t => `<div class="lvlTier${pts >= t.min ? ' isReached' : ''}"><b>${t.icon} ${t.key}</b><span>${t.min}+ pts</span></div>`).join('')}</div>
+    </section>`
+  }
   function wallet() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
     if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 120)
@@ -542,6 +580,7 @@ const accountScreens = (() => {
         <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
         <div class="acPanel"><small>Status</small><strong class="acGreen">${cancelAtEnd?'Ativo*':'Ativo'}</strong></div>
       </div>
+      ${memberLevelHtml()}
       ${nextPerkHtml()}
       ${link('qr','Gerar QR Code agora',true)}
       ${link('economia','Ver minha economia')}
@@ -597,6 +636,14 @@ const accountScreens = (() => {
               usedFree: st.used_free_coupon
             }
             if (st.used_free_coupon) freeCouponsUsed = Math.max(1, freeCouponsUsed)
+            if (typeof novaesCelebrate !== 'undefined') {
+              novaesCelebrate.fire({
+                eyebrow: 'ECONOMIA DESBLOQUEADA',
+                title: st.store_name || 'Cupom validado!',
+                amountCents: st.discount_cents || 0,
+                subtitle: 'Desconto confirmado no caixa com sucesso.'
+              })
+            }
             if (typeof novaesNotify !== 'undefined') {
               novaesNotify.push({
                 title: `Cupom validado em ${st.store_name}!`,
@@ -701,6 +748,7 @@ const accountScreens = (() => {
       <section class="acPanel acHero"><p>${signed?'Economia total validada':'Economia do clube'}</p><strong class="acTotal">${sum(ledger)}</strong>
       <p>${signed?'Valores reais confirmados pelos estabelecimentos no servidor.':'Entre na sua conta para acompanhar sua economia real.'}</p></section>
       <div class="acStats">${[['Neste mês',sum(month)],['Neste ano',sum(year)],['Benefícios',ledger.length],['Empresas',new Set(ledger.map(r=>r.name)).size]].map(([label,value])=>`<div class="acPanel"><p>${label}</p><strong>${value}</strong></div>`).join('')}</div>
+      ${signed?memberLevelHtml():''}
       <details class="acPanel acForm"><summary>Comparar economia e mensalidade</summary>
       <label>Mensalidade (R$)<input type="number" min="0" step="0.01" id="monthlyFee" value="${(planConfig.monthlyCents/100).toFixed(2)}"></label>
       <output id="netSaving" aria-live="polite">Informe o valor do plano para comparar com sua economia deste mês.</output></details>
