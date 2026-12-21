@@ -426,11 +426,11 @@ const supabaseAdapter = (() => {
   async function createAsaasCheckout({ planCode, billingType, cpf }) {
     const auth = getAuthSession()
     if (!auth?.access_token) throw new Error('Faça login para continuar.')
-    const res = await fetch(`${url}/functions/v1/create-asaas-checkout`, {
+    const res = await fetch(`${baseUrl()}/functions/v1/create-asaas-checkout`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        apikey: anonKey,
+        apikey: cfg.anonKey,
         Authorization: `Bearer ${auth.access_token}`
       },
       body: JSON.stringify({
