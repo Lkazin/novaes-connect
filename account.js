@@ -364,22 +364,28 @@ const accountScreens = (() => {
 
     if (activeCheckout) {
       const hasPix = !!activeCheckout.pix_qr_code
-      const page = `<section class="acPanel" id="acPayPendingBox">
-        <div class="pnCardHead">
-          <strong>${activeCheckout.sandbox?'🧪 Pagamento Teste (Asaas Sandbox)':'Aguardando confirmação do pagamento'}</strong>
-          <span class="acBadgeFree">Pendente</span>
+      const amountTxt = money((activeCheckout.amount_cents || planConfig.monthlyCents) / 100)
+      const page = `<section class="acPanel ckPending" id="acPayPendingBox">
+        <div class="ckPendHead">
+          <span class="ckPendPill"><i></i>${activeCheckout.sandbox ? 'MODO TESTE · SANDBOX' : 'AGUARDANDO PAGAMENTO'}</span>
+          <strong class="ckPendAmount">${amountTxt}</strong>
         </div>
-        <p>${escapeHTML(activeCheckout.plan_name || ('Individual ' + plan))} · <b>${money((activeCheckout.amount_cents||planConfig.monthlyCents)/100)}</b></p>
-        ${hasPix?`<div class="acQrBox"><img src="data:image/png;base64,${escapeHTML(activeCheckout.pix_qr_code)}" alt="QR Code Pix Asaas" width="212" height="212" style="display:block"></div>
-        <p><small>Escaneie com o app do seu banco ou copie o código Pix abaixo:</small></p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
-          <input type="text" readonly value="${escapeHTML(activeCheckout.pix_payload||'')}" id="pixCopyInput" style="flex:1;min-width:180px;padding:10px;border:1px solid #dfd6ee;border-radius:10px;font-size:12px">
-          <button type="button" class="acMain" style="width:auto;padding:10px 16px" data-account="copyPix">Copiar Pix</button>
-        </div>`:''}
-        ${activeCheckout.invoice_url?`<a class="acMain" href="${escapeHTML(activeCheckout.invoice_url)}" target="_blank" rel="noopener">Abrir fatura segura no Asaas</a>`:''}
-        <p><small>Assim que o Asaas confirmar o pagamento, sua carteirinha e seus cupons são liberados <strong>automaticamente</strong> (atualiza a cada 4 segundos).</small></p>
-        ${action('refreshBilling','Já paguei — verificar agora')}
-        ${action('cancelPending','Escolher outro plano')}
+        <h2 class="ckPendTitle">${escapeHTML(activeCheckout.plan_name || ('Individual ' + plan))}</h2>
+        ${hasPix ? `<div class="ckQrWrap">
+          <div class="acQrBox"><img src="data:image/png;base64,${escapeHTML(activeCheckout.pix_qr_code)}" alt="QR Code Pix Asaas" width="208" height="208" style="display:block"></div>
+          <p class="ckQrHint">Escaneie no app do seu banco ou copie o código Pix Copia e Cola:</p>
+          <div class="ckCopyRow">
+            <input type="text" readonly value="${escapeHTML(activeCheckout.pix_payload || '')}" id="pixCopyInput">
+            <button type="button" class="ckCopyBtn" data-account="copyPix">Copiar Pix</button>
+          </div>
+        </div>` : `<div class="ckCardNote">
+          <strong>Fatura pronta no Asaas</strong>
+          <p>Toque no botão abaixo para concluir com segurança. Nenhum dado do cartão passa pelo nosso site.</p>
+        </div>`}
+        ${activeCheckout.invoice_url ? `<a class="acMain ckMainCta" href="${escapeHTML(activeCheckout.invoice_url)}" target="_blank" rel="noopener">Abrir fatura segura no Asaas →</a>` : ''}
+        <button type="button" class="ckVerifyBtn" data-account="refreshBilling">Já paguei — verificar agora</button>
+        <div class="ckPollBar"><i></i><span>Atualizando confirmação automaticamente a cada 4 segundos…</span></div>
+        ${action('cancelPending', 'Escolher outro plano')}
       </section>`
       startBillingPoll()
       return page
@@ -388,33 +394,62 @@ const accountScreens = (() => {
     if (selectedPlanCode) {
       const isAnnual = selectedPlanCode === 'individual_annual'
       const isTest = selectedPlanCode === 'test_pix_5'
-      const priceLabel = isTest ? 'R$ 5,00 (teste Pix)' : isAnnual ? `${annualVal}/ano (equiv. ${annualEquiv}/mês)` : `${monthlyVal}/mês`
-      return `<section class="acPanel">
-        <h2>Finalizar assinatura · ${isTest?'Teste Pix R$ 5':isAnnual?'Anual':'Mensal'}</h2>
-        <p><strong>${priceLabel}</strong> · Pagamento processado com segurança pelo <strong>Asaas</strong>.</p>
-        <ul style="font-size:13px;color:#4a3f5c;padding-left:18px;margin:8px 0 14px;display:grid;gap:4px">
-          <li>Acesso ilimitado a todas as ofertas ativas após confirmação.</li>
-          <li><strong>Sem pegadinhas:</strong> cancele quando quiser em Meu Perfil.</li>
-          <li><strong>Direito de arrependimento (CDC Art. 49):</strong> até 7 dias corridos.</li>
-          <li><strong>Transparência:</strong> a assinatura é exclusiva do clube; 100% da compra na loja fica com o lojista.</li>
-        </ul>
-        <form class="acForm" id="asaasCheckoutForm">
-          <label>CPF do titular (exigência do Asaas/Banco Central para emitir a cobrança)
-            <input type="text" name="cpf" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
-          </label>
-          <p><small>Não armazenamos seu CPF no nosso banco de dados — ele é enviado apenas ao Asaas para gerar a cobrança segura.</small></p>
-          <label>Forma de pagamento
-            <select name="billingType">
-              <option value="CREDIT_CARD">Cartão de crédito (desconta automático todo mês — recomendado)</option>
-              <option value="PIX">Pix (nova fatura gerada todo mês por e-mail/WhatsApp)</option>
-              <option value="UNDEFINED">Escolher no Asaas (Cartão, Pix ou Boleto)</option>
-            </select>
-          </label>
-          <p><small>No <strong>Cartão de crédito</strong>, você cadastra 1 vez na fatura segura do Asaas e ele renova automaticamente todo mês sem precisar gerar Pix (nenhum dado do cartão passa pelo nosso site).</small></p>
-          <button type="submit" class="acMain">Gerar cobrança segura</button>
-          ${action('cancelPending','Voltar aos planos')}
+      const amountTxt = isTest ? 'R$ 5,00' : isAnnual ? annualVal : monthlyVal
+      const cycleTxt = isTest ? 'único' : isAnnual ? '/ano' : '/mês'
+      const badgeTxt = isTest ? 'TESTE PIX · SANDBOX/REAL' : isAnnual ? 'PLANO ANUAL · 2 MESES GRÁTIS' : 'PLANO MENSAL · MAIS POPULAR'
+      const defaultPay = isTest ? 'PIX' : 'CREDIT_CARD'
+      const payOpt = (val, iconTxt, title, desc, tag = '') => `
+        <label class="ckPayOpt${defaultPay === val ? ' isSel' : ''}">
+          <input type="radio" name="billingType" value="${val}" ${defaultPay === val ? 'checked' : ''}>
+          <span class="ckPayIcon" aria-hidden="true">${iconTxt}</span>
+          <span class="ckPayMeta">
+            <span class="ckPayTitleRow"><strong>${title}</strong>${tag ? `<span class="ckPayTag">${tag}</span>` : ''}</span>
+            <small>${desc}</small>
+          </span>
+          <span class="ckPayCheck" aria-hidden="true"></span>
+        </label>`
+      return `<div class="ckWrap">
+        <section class="ckPlanHero">
+          <div class="ckHeroTop">
+            <span class="ckHeroBadge">${badgeTxt}</span>
+            <button type="button" class="ckSwapBtn" data-account="cancelPending">Trocar plano</button>
+          </div>
+          <div class="ckHeroPriceRow">
+            <div>
+              <div class="ckHeroPrice"><b>${amountTxt}</b><span>${cycleTxt}</span></div>
+              ${isAnnual ? `<small class="ckHeroSub">Equivale a apenas <strong>${annualEquiv}/mês</strong> · Você economiza 2 meses</small>` : isTest ? `<small class="ckHeroSub">Valor mínimo do Asaas para validar pagamento e liberação automática.</small>` : `<small class="ckHeroSub">Acesso ilimitado a todas as ofertas ativas do clube.</small>`}
+            </div>
+          </div>
+          <div class="ckPerksStrip">
+            <span>⚡ Liberação imediata</span>
+            <span>🛡 Garantia 7 dias (CDC)</span>
+            <span>✓ Sem fidelidade</span>
+          </div>
+        </section>
+
+        <form class="acPanel acForm ckForm" id="asaasCheckoutForm">
+          <div class="ckStepHead"><span>1</span><strong>Escolha como prefere pagar</strong></div>
+          <div class="ckPayGrid" role="radiogroup" aria-label="Forma de pagamento">
+            ${payOpt('CREDIT_CARD', '💳', 'Cartão de crédito', 'Cobra automático todo mês/ano no Asaas — sem precisar gerar Pix.', 'RECOMENDADO')}
+            ${payOpt('PIX', '💠', 'Pix', 'Confirmação instantânea por QR Code. Não renova sozinho.', 'INSTANTÂNEO')}
+            ${payOpt('UNDEFINED', '🧾', 'Escolher no Asaas', 'Cartão, Pix ou Boleto direto na fatura segura do Asaas.')}
+          </div>
+
+          <div class="ckStepHead" style="margin-top:20px"><span>2</span><strong>CPF do titular da cobrança</strong></div>
+          <div class="ckCpfBox">
+            <input type="text" name="cpf" id="ckCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
+            <span class="ckCpfLock">🔒 Não salvo no banco</span>
+          </div>
+          <p class="ckCpfNote">Exigência do Asaas / Banco Central para emitir a cobrança. O CPF é enviado apenas ao Asaas na hora.</p>
+
+          <button type="submit" class="acMain ckMainCta">Pagar ${amountTxt} com segurança →</button>
+          <div class="ckTrustRow">
+            <span>🔒 Processado pelo <strong>Asaas</strong></span>
+            <span>🏪 100% da compra na loja fica com o lojista</span>
+          </div>
+          ${action('cancelPending', '← Voltar aos planos')}
         </form>
-      </section>`
+      </div>`
     }
 
     return `<section class="acPanel acHero">
@@ -755,7 +790,18 @@ const accountScreens = (() => {
       <h2>Histórico de compras validadas</h2>${ledger.map(r=>`<section class="acPanel"><strong>${escapeHTML(r.name)}</strong>${r.offer?`<p>${escapeHTML(r.offer)}</p>`:''}<p><small>${r.at.toLocaleString('pt-BR')}</small></p><p>Original ${money((r.originalCents||0)/100)} · Desconto <b class="acGreen">−${money((r.saving||0)/100)}</b> · Final <b>${money((r.finalCents||0)/100)}</b></p></section>`).join('') || `<p>${signed?'Você ainda não tem compras validadas.':'Entre ou crie sua conta para usar benefícios.'}</p>`}
       ${action('reset',signed?'Gerar novo QR Code':'Conhecer benefícios',true)}${link('explorar','Explorar ofertas')}`)
   }
+  document.addEventListener('change', e => {
+    if (e.target.matches('#asaasCheckoutForm input[name="billingType"]')) {
+      document.querySelectorAll('.ckPayOpt').forEach(lbl => lbl.classList.toggle('isSel', lbl.contains(e.target)))
+    }
+  })
   document.addEventListener('input',e=>{
+    if (e.target.id === 'ckCpfInput') {
+      let v = e.target.value.replace(/\D/g, '').slice(0, 11)
+      v = v.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+      e.target.value = v
+      return
+    }
     if(e.target.id==='acStoreSearch') {
       qrStoreQuery = e.target.value
       const qClean = qrStoreQuery.trim().replace(/^#/, '')
