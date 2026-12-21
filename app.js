@@ -1,0 +1,235 @@
+const nationwide = 'Todo o Brasil'
+const savedCity = readList('city')[0]
+let city = cities.includes(savedCity)||savedCity===nationwide ? savedCity : 'Nova Santa Rita, RS'
+let expanded = false
+const tabs = {
+  inicio:['Início','home'], explorar:['Explorar','search'],qr:['Meu QR Code','qr'],
+  economia:['Economia','wallet'], perfil:['Perfil','user']
+}
+const escapeHTML = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+const neighborhoods=[...new Set(offers.map(o=>o.neighborhood))]
+let district=neighborhoods.find(n=>n===readList('district')[0]) || ''
+const km=o=>Number(String(o.km).replace(',','.'))
+function isOpen(o) {
+  const hour=new Date().getHours()
+  return o.closeHour>o.openHour ? hour>=o.openHour && hour<o.closeHour : hour>=o.openHour || hour<o.closeHour
+}
+const main = document.querySelector('main')
+const nav = document.querySelector('nav')
+const dialog = document.querySelector('dialog')
+
+function readList(key) {
+  try { const list=JSON.parse(localStorage.getItem('novaes.'+key));return Array.isArray(list)?list:[] } catch { return [] }
+}
+function saveList(key,items) {
+  try { localStorage.setItem('novaes.'+key,JSON.stringify([...items])) } catch {}
+}
+const favorites = new Set(readList('saved'))
+let recent = readList('recent')
+let query = '', category = 'Todos', order='discount'
+const money = value => value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+function logo(light=false) {
+  return `<span class="brandLockup${light?' brandLight':''}"><img src="assets/logo-pin.png" alt=""><b>Novaes Connect</b></span>`
+}
+function pass() {
+  return `<div class="passCard" aria-hidden="true"><div class="passTop">${logo(true)}<span class="passBadge">CLUB</span></div><div class="passChipRow"><i class="passChip"></i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 0-1M8.5 14.5a4 4 0 0 1 0-5M12 16.5a8 8 0 0 1 0-9"/><path d="M15.5 18a11 11 0 0 1 0-12"/></svg></div><div class="passNum">•••• &nbsp;•••• &nbsp;•••• &nbsp;0042</div><div class="passBottom"><div><small>TITULAR</small><b>Membro Novaes</b></div><div><small>PLANO</small><b>Digital</b></div></div></div>`
+}
+function favorite(o) {
+  return `<button class="save" aria-label="Salvar oferta de ${o.name}" data-id="${o.id}" data-action="favorite" aria-pressed="${favorites.has(o.id)}">${icon('heart')}</button>`
+}
+const search = () => `<label class="search">${icon('search')}<input type="search" aria-label="Buscar empresas e ofertas" placeholder="Buscar empresas e ofertas"></label>`
+const photo = o => o.photo ? `<img loading="lazy" src="${o.photo.startsWith('data:')?o.photo:'assets/'+o.photo+'.jpg'}" alt="">` : '<span class="acai"></span>'
+const cityButton = () => `<button class="location" data-action="city">${icon('pin')}<span>${city}<small>${district||'Todos os bairros'}</small></span>${icon('down')}</button>`
+function chooseCity() {
+  const states=[...new Set(cities.map(c=>c.slice(-2)))].sort()
+  notice('Onde quer explorar?',`<p>Escolha uma cidade para simular as ofertas locais. As empresas e distâncias são fictícias.</p>
+    <div class="citySearch"><input autofocus aria-label="Cidade" type="search" placeholder="Digite a cidade">
+    <select aria-label="Estado"><option value="">UF</option>${states.map(uf=>`<option>${uf}</option>`).join('')}</select></div>
+    <button class="country" data-action="gps">${icon('pin')} Usar localização aproximada</button><small id="gpsStatus" role="status">Busca local pela cidade mais próxima, sem enviar coordenadas.</small>
+    <label class="district">Bairro de demonstração ${districtSelect()}</label>
+    <button class="country" data-place="-1">${icon('pin')}${nationwide}</button>
+    <div class="places"></div>`)
+  dialog.querySelector('form button').textContent='Fechar'
+  const input=dialog.querySelector('input')
+  const state=dialog.querySelector('.citySearch select')
+  dialog.querySelector('.district select').onchange=e=>{district=e.target.value;saveList('district',[district]);dialog.close();render()}
+  const popular=['São Paulo, SP','Rio de Janeiro, RJ','Porto Alegre, RS','Nova Santa Rita, RS','Salvador, BA','Manaus, AM','Brasília, DF','Curitiba, PR','Recife, PE']
+  function list() {
+    const term=normalize(input.value.trim())
+    const choices=term || state.value ? cities.filter(c=>(!state.value || c.endsWith(state.value)) && normalize(c.split(',')[0]).includes(term)) : popular
+    const list=dialog.querySelector('.places')
+    list.innerHTML=choices.map(c=>`<button data-place="${cityIds.get(c)}" aria-pressed="${c===city}">${c}${icon('right')}</button>`).join('') || '<p>Nenhuma cidade encontrada. Confira o estado selecionado.</p>'
+    list.scrollTop=0
+  }
+  input.oninput=list
+  state.onchange=list
+  list()
+  input.focus()
+}
+const cityIds=new Map(cities.map((c,i)=>[c,i]))
+const distance = o => `<span class="distance">${icon('pin')}${o.neighborhood}${city===nationwide?'':' · '+o.km+' km'}</span>`
+const deal = o => `${o.discount}% de desconto ${o.terms}`
+function card(o, row=false) {
+  const visits = typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
+  const isNew = typeof platformConfig!=='undefined' ? platformConfig.isCustomStore(o.name) : false
+  const badge = !row ? (isNew ? '<span class="badgeTag isNew">Novo</span>' : visits >= 5 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
+  return `<div class="tile"><a class="card ${row?'row':''}" href="#empresa/${o.id}">
+    <div class="photo">${photo(o)}${badge}${row?'':`<strong>${o.discount}% OFF</strong>`}</div>
+    <div class="copy"><h3>${o.name}</h3><small>${o.category}${visits>=5?` · ${visits} clientes`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    <p>${deal(o)}</p>${distance(o)}</div>${row?icon('right'):''}</a>${favorite(o)}</div>`
+}
+const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const steps = `<section class="steps"><h2>Como utilizar</h2><ol>
+  <li><b>Associe-se</b>Faça parte do Novaes Connect.</li>
+  <li><b>Gere seu QR Code</b>Acesse seus benefícios e gere o código.</li>
+  <li><b>Apresente no estabelecimento</b>Mostre o código no caixa para receber o desconto.</li>
+</ol></section>`
+function benefits() {
+  const saved=offers.filter(o=>favorites.has(o.id))
+  const st=typeof accountStatus==='function'?accountStatus():{signed:false,statusLabel:'Modo visitante'}
+  return `${logo()}<section class="wallet gradient"><div><h1>Meus benefícios</h1>
+    <p>${escapeHTML(st.signed?st.statusLabel:'Modo visitante · 1º cupom grátis')}</p>${st.signed?`<a class="cta" href="#carteira">Ver assinatura ${icon('right')}</a>`:`<button data-action="club">Conhecer o clube ${icon('right')}</button>`}</div>${pass()}</section>
+    <h2>Ofertas salvas (${saved.length})</h2>
+    ${saved.length?`<div class="grid">${saved.map(o=>card(o)).join('')}</div>`:
+    `<div class="empty panel">${icon('heart')}<h3>Salve suas ofertas favoritas</h3><p>Toque no coração para encontrar a oferta aqui.</p><a href="#explorar">Explorar ofertas</a></div>`}
+    <a class="primary" href="#qr">${st.signed?'Ir para Meu QR Code':'Usar meu 1º cupom grátis'}</a>`
+}
+function render(){
+  const route=location.hash.slice(1)
+  const screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,...accountScreens,...panelScreens,...(typeof legalDocs!=='undefined'?legalDocs.screens:{})}
+  const o=offers.find(item=>route==='empresa/'+item.id || route==='oferta/'+item.id)
+  const tab=Object.hasOwn(screens,route)?route:'inicio'
+  const active=Object.hasOwn(tabs,tab)?tab:'perfil'
+  nav.hidden=!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
+  nav.innerHTML=Object.entries(tabs).map(([key,[label,symbol]])=>
+    `<a href="#${key}" ${key===active?'aria-current="page"':''}>${icon(symbol)}${label}</a>`).join('')
+  main.className=o?(route.startsWith('empresa/')?'storefront':'detail'):tab
+  if(o){
+    if(route.startsWith('empresa/') && typeof platformConfig!=='undefined') platformConfig.recordStoreVisit(o.name)
+    recent=[o.id,...recent.filter(id=>id!==o.id)].slice(0,4)
+    saveList('recent',recent)
+  }
+  main.innerHTML=o?(main.className==='detail'?detail(o):storefront(o)):screens[tab]()
+  if(!o && ['inicio','explorar'].includes(tab)) bindDiscovery()
+  main.focus({preventScroll:true})
+  window.scrollTo(0,history.state?.y||0)
+}
+function openWelcome(){
+  const monthly = typeof platformConfig!=='undefined' ? money(platformConfig.state.monthlyCents/100) : 'R$ 12,00'
+  const hasFree = typeof platformConfig!=='undefined' ? platformConfig.state.freeCouponsLimit > 0 : true
+  try { localStorage.setItem('novaes.welcomeSeen','1') } catch {}
+  notice('', `<div class="wlBox">
+    <img class="wlLogo" src="assets/logo-novaes.png" alt="Novaes Connect">
+    <h2>Economize de verdade nas melhores lojas da sua cidade</h2>
+    <p class="wlLead">Descubra descontos exclusivos e use na hora pelo QR Code, sem burocracia.</p>
+    <div class="wlGrid">
+      <div><b>Até 50% OFF</b><span>Em ${Object.keys(categories).length} categorias locais</span></div>
+      <div><b>${hasFree?'1º cupom grátis':'Acesso total'}</b><span>${hasFree?`Teste antes · depois ${monthly}/mês`:`${monthly}/mês após pagar`}</span></div>
+      <div><b>3 passos</b><span>Escolha → QR Code → Caixa</span></div>
+    </div>
+    <div class="wlActions">
+      <button type="button" class="primary wlBtn" data-wl-close>Explorar ofertas agora</button>
+      <a class="wlPartner" href="#seja-parceiro" data-wl-close>Tenho uma empresa · Entrar 100% grátis</a>
+    </div>
+  </div>`)
+  dialog.classList.add('wlDialog')
+  dialog.querySelector('h2#title').hidden = true
+  dialog.querySelector('form').hidden = true
+}
+const pageLoader = {
+  show(text='Carregando…'){
+    const el=document.getElementById('appLoader')
+    const txt=document.getElementById('appLoaderText')
+    if(txt) txt.textContent=text
+    if(el) el.hidden=false
+  },
+  hide(){
+    const el=document.getElementById('appLoader')
+    if(el) el.hidden=true
+  }
+}
+function notice(title,html){
+  dialog.classList.remove('wlDialog')
+  dialog.querySelector('h2#title').hidden = false
+  dialog.querySelector('form').hidden = false
+  dialog.querySelector('h2').textContent=title
+  dialog.querySelector('#message').innerHTML=html
+  dialog.querySelector('form button').textContent='Entendi'
+  dialog.showModal()
+}
+function navigate(hash){
+  if(dialog.open) dialog.close()
+  history.replaceState({...history.state,category,query,y:scrollY},'')
+  if(['#inicio','#explorar'].includes(hash)) resetFilters()
+  history.pushState({inside:true},'',hash)
+  render()
+}
+function locate(){
+  const status=dialog.querySelector('#gpsStatus')
+  const fail=()=>status.textContent='Não foi possível localizar. Escolha sua cidade na lista.'
+  if(!navigator.geolocation) return fail()
+  status.textContent='Consultando localização…'
+  navigator.geolocation.getCurrentPosition(({coords:{latitude,longitude}})=>{
+    if(!dialog.open||!status.isConnected)return
+    let best=Infinity,index=0
+    coordinates.forEach(([lat,lon],i)=>{
+      const d=(lat-latitude)**2+((lon-longitude)*Math.cos(latitude*Math.PI/180))**2
+      if(d<best){best=d;index=i}
+    })
+    if(best>4)return fail()
+    status.innerHTML=`<button class="country" data-place="${index}">Selecionar ${cities[index]}</button>`
+  },fail,{timeout:10000})
+}
+document.addEventListener('click',e=>{
+  const link=e.target.closest('a[href^="#"]')
+  if(link && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey){
+    e.preventDefault()
+    navigate(link.hash)
+    return
+  }
+  const button=e.target.closest('button')
+  if(!button)return
+  const {action,place,id}=button.dataset
+  if(place!==undefined){
+    city=cities[Number(place)]||nationwide
+    saveList('city',[city])
+    district=''
+    saveList('district',[])
+    order=city===nationwide?'discount':'distance'
+    dialog.close()
+    render()
+    return
+  }
+  switch(action){
+    case 'back': if(history.state?.inside)history.back();else navigate('#inicio');break
+    case 'favorite':
+      if(favorites.has(id))favorites.delete(id);else favorites.add(id)
+      saveList('saved',favorites)
+      main.querySelectorAll('[data-action=favorite]').forEach(b=>b.setAttribute('aria-pressed',favorites.has(b.dataset.id)))
+      if(main.matches('.beneficios,.perfil') || (main.matches('.explorar')&&options.saved))render()
+      break
+    case 'city':chooseCity();break
+    case 'gps':locate();break
+    case 'club':openWelcome();break
+    case 'join':useBenefit(offers.find(o=>o.id===id));break
+  }
+})
+history.scrollRestoration='manual'
+window.addEventListener('popstate',()=>{
+  if(dialog.open)dialog.close()
+  category=history.state?.category||'Todos'
+  query=history.state?.query||''
+  render()
+})
+if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureRecoveryFromHash) supabaseAdapter.captureRecoveryFromHash()
+if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
+render()
+if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase){
+  platformConfig.syncPublicFromSupabase().then(ok => {
+    if(ok && main.matches('.inicio,.carteira,.admin')) render()
+  })
+}
+// Abre o card de boas-vindas apenas na primeira visita à página inicial
+if((!location.hash || location.hash==='#inicio') && !localStorage.getItem('novaes.welcomeSeen')){
+  setTimeout(()=>{ if(main.matches('.inicio') && !dialog.open) openWelcome() }, 950)
+}

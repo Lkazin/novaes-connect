@@ -1,0 +1,44 @@
+.accountPage{max-width:660px;margin:0 auto;padding:24px 0;color:#191129;overflow-wrap:anywhere}
+.accountPage .acHead,.accountPage .acIdentity,.accountPage .acList>*{display:flex;align-items:center;gap:14px}
+.accountPage .acHead{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.accountPage h1{font-size:clamp(23px,5vw,31px);color:#191129}
+.accountPage h2{color:#191129}
+.accountPage .acHead span{background:#efe8fb;color:#5c0099;font-weight:700;font-size:12px;border-radius:22px;padding:7px 12px}
+.accountPage .acPanel{background:#ffffff;border:1px solid #e7e1f0;border-radius:20px;padding:clamp(15px,4vw,25px);margin:14px 0;box-shadow:0 4px 18px rgba(34,12,68,.06)}
+.accountPage .acAvatar{display:grid;place-items:center;width:56px;height:56px;flex:none;background:linear-gradient(135deg,#f2e8ff,#ffe9f3);color:#5c0099;border:2px solid #d9c2fb;border-radius:50%;font-size:19px;font-weight:800}
+.accountPage strong{font-size:19px;color:#191129}
+.accountPage p{font-size:14px;color:#5f5470;line-height:1.5;margin:7px 0}
+.accountPage .acLink,.accountPage .acMain{display:flex;align-items:center;justify-content:center;text-align:center;width:100%;padding:12px 6px;font-size:15px;font-weight:700;color:#7900ff;min-height:44px}
+.accountPage .acMain{margin-top:16px;border-radius:14px;background:linear-gradient(110deg,#7900ff,#d4007a 68%,#ff1744);color:#fff;min-height:49px;box-shadow:0 8px 18px rgba(121,0,255,.2)}
+.accountPage .acList{padding:3px 18px}
+.accountPage .acList>*{width:100%;padding:15px 0;text-align:left;color:#191129;font-weight:600}
+.accountPage .acList>*+*{border-top:1px solid #f0eaf7}
+.accountPage .acList span{flex:1}
+.accountPage .acList svg{color:#7900ff;width:21px}
+.accountPage .acForm label{display:block;margin-top:16px;font-size:14px;font-weight:600;color:#2b1f3f}
+.accountPage .acForm label.acCheck{display:flex;gap:10px;align-items:center}
+.accountPage .acForm .acLink{justify-content:flex-start;width:auto;padding:2px 0 6px 30px;min-height:auto;font-size:13px}
+.accountPage .acCheck input{width:20px;height:20px;accent-color:#7900ff}
+.accountPage .acForm input:not([type=checkbox]),.accountPage .acForm select{display:block;width:100%;padding:12px 34px 12px 12px;margin-top:8px;background:#faf8fd;border:1px solid #d9d0e8;border-radius:12px;color:#191129;font:inherit;font-size:16px;line-height:1.3}
+.accountPage input::placeholder{color:#867a98}
+.accountPage :is(input,select):focus-visible{outline:2px solid #7900ff}
+.accountPage .acHero{
+  background:radial-gradient(ellipse at 100% 115%,#ff4769,transparent 55%),linear-gradient(120deg,#5b00b8,#a80082);
+  padding:24px;color:#fff;border:0;box-shadow:0 14px 30px rgba(102,0,175,.18)
+}
+.accountPage .acHero h2,.accountPage .acHero strong,.accountPage .acHero p{color:#fff}
+.accountPage .acHero .acAvatar{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.5);color:#fff}
+.accountPage .acHero .brand{width:145px;margin:0 0 22px}
+.accountPage .acTicket{text-align:center}
+.accountPage .acCode{display:grid;place-items:center;margin:20px auto;background:repeating-conic-gradient(#191129 0 25%,#ffffff 0 50%) center/18px 18px;width:min(100%,184px);aspect-ratio:1;border:10px solid #f6f4fa;border-radius:14px;box-shadow:0 6px 18px rgba(34,12,68,.12)}
+.accountPage .acCode b{background:#7900ff;color:#fff;letter-spacing:.14em;padding:8px 20px;border:4px solid #fff;border-radius:8px}
+.accountPage .acTotal{font-size:clamp(28px,7vw,44px);letter-spacing:-.04em}
+.accountPage .acStats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.accountPage .acStats .acPanel{margin:0;padding:16px}
+.accountPage .acStats strong,.accountPage .acGreen{color:#0a8f56}
+.accountPage .acFreeTag{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.18);font-size:13px;font-weight:700}
+.accountPage .acWarn{border-color:#f3d2a8;background:#fff8ee}
+.accountPage .acWarn strong{color:#9a5400}
+.accountPage .acFreeBox{border-color:#bdebd6;background:#f2fbf7}
+.accountPage .acBadgeFree{display:inline-block;margin-bottom:8px;padding:5px 12px;border-radius:999px;background:#e6f8f0;color:#0a8f56;font-size:12px;font-weight:800}
+.accountPage .grid{grid-template-columns:repeat(2,minmax(0,1fr))}

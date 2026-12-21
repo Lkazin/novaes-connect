@@ -1,0 +1,2056 @@
+// Estado compartilhado de demonstração para Business, Admin e Indicações.
+// Na Etapa 2 (Supabase), dados, imagens e permissões RLS virão do servidor.
+const platformConfig = (() => {
+  const defaultAssets = [
+    '1574071318508-1cdbab80d002','pizza2','pizza3','burger','burger2',
+    '1534438327276-14e5300c3a48','1585747860715-2ba37e788b70','pets','wash',
+    'coffee2','cafe','lunch','bistro','polar','salon','market','bread',
+    '1606811971618-4486d14f3f99','fashion','leisure','travel','car',
+    'education','homegoods','spa','service','tech'
+  ]
+  const defaults = {
+    monthlyCents: 1200,
+    annualCents: 12000,
+    freeCouponsLimit: 1,
+    heroTitle: 'Descubra vantagens\nperto de você.',
+    heroSubtitle: 'Até 50% de desconto no comércio local. Teste o 1º cupom grátis e depois R$ 12,00/mês (valor de referência).',
+    heroPhoto: 'burger',
+    customCategories: [],
+    customStores: [],     // novas lojas adicionadas pelo Admin
+    businessStatus: {},   // { [companyName]: 'active' | 'paused' }
+    businessPhotos: {},   // { [companyName]: assetKey | dataUrl }
+    businessOccasions: {}, // { [companyName]: string[] }
+    storeVisits: {         // contagem de acessos/clientes por loja (5+ entra em "Mais acessadas")
+      'Pizzaria Marco Zero': 14,
+      'Burger Área Verde': 9,
+      'Academia Evolution': 7,
+      'Café Central': 6,
+      'Sorveteria Polar': 5
+    },
+    offerPhotos: {},      // { [offerId]: assetKey | dataUrl }
+    offerStatus: {},      // { [offerId]: boolean (true = ativa, false = desativada) }
+    customOffers: [],     // ofertas criadas pelo lojista
+    offerEdits: {},       // { [offerId]: { discount, terms, products, rule, min, first } }
+    feedbacks: [],
+    leads: [],
+    referrals: []
+  }
+  const storageKey = 'novaes.platform.v2'
+  let state = load()
+
+  function load() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(storageKey))
+      if (!parsed || typeof parsed !== 'object') return { ...defaults }
+      return {
+        ...defaults,
+        ...parsed,
+        storeVisits: parsed.storeVisits && typeof parsed.storeVisits === 'object' ? parsed.storeVisits : { ...defaults.storeVisits },
+        feedbacks: Array.isArray(parsed.feedbacks) ? parsed.feedbacks : [...defaults.feedbacks],
+        leads: Array.isArray(parsed.leads) ? parsed.leads : [...defaults.leads]
+      }
+    } catch {
+      return { ...defaults }
+    }
+  }
+  function save() {
+    try { localStorage.setItem(storageKey, JSON.stringify(state)) } catch {}
+  }
+  function resolvePhoto(src) {
+    if (!src) return ''
+    return src.startsWith('data:') ? src : `assets/${src}.jpg`
+  }
+  function applyToCatalog() {
+    state.customCategories.forEach(name => {
+      if (name && !categories[name]) categories[name] = 'tag'
+    })
+    state.customStores.forEach(storeOffer => {
+      if (!offers.some(o => o.id === storeOffer.id)) offers.push({ ...storeOffer })
+    })
+    offers.forEach(o => {
+      const edit = state.offerEdits[o.id]
+      if (edit) Object.assign(o, edit)
+      if (state.businessPhotos[o.name]) o.photo = state.businessPhotos[o.name]
+      if (Array.isArray(state.businessOccasions[o.name])) o.occasions = [...state.businessOccasions[o.name]]
+      if (state.offerPhotos[o.id]) o.photo = state.offerPhotos[o.id]
+      if (Object.hasOwn(state.offerStatus, o.id)) o.active = state.offerStatus[o.id]
+      else if (o.active === undefined) o.active = true
+      o.hiddenByAdmin = state.businessStatus[o.name] === 'paused' || o.active === false
+    })
+    state.customOffers.forEach(co => {
+      const existing = offers.find(o => o.id === co.id)
+      const active = Object.hasOwn(state.offerStatus, co.id) ? state.offerStatus[co.id] : (co.active !== false)
+      const merged = {
+        ...co,
+        ...(state.offerEdits[co.id] || {}),
+        photo: state.offerPhotos[co.id] || state.businessPhotos[co.name] || co.photo,
+        active,
+        hiddenByAdmin: state.businessStatus[co.name] === 'paused' || active === false
+      }
+      if (existing) Object.assign(existing, merged)
+      else offers.push(merged)
+    })
+  }
+  function getCompanies() {
+    const map = new Map()
+    offers.forEach(o => {
+      if (!map.has(o.name)) map.set(o.name, o)
+    })
+    return [...map.values()]
+  }
+  function updateHero({ title, subtitle, photo }) {
+    if (title !== undefined) state.heroTitle = title.trim() || defaults.heroTitle
+    if (subtitle !== undefined) state.heroSubtitle = subtitle.trim() || defaults.heroSubtitle
+    if (photo !== undefined) state.heroPhoto = photo
+    save()
+  }
+  function updatePlans({ monthlyCents, annualCents, freeCouponsLimit }) {
+    if (Number.isFinite(monthlyCents) && monthlyCents >= 0) state.monthlyCents = Math.round(monthlyCents)
+    if (Number.isFinite(annualCents) && annualCents >= 0) state.annualCents = Math.round(annualCents)
+    if (Number.isFinite(freeCouponsLimit) && freeCouponsLimit >= 0) state.freeCouponsLimit = Math.floor(freeCouponsLimit)
+    save()
+  }
+  function addCategory(name) {
+    const clean = name.trim()
+    if (!clean || categories[clean]) return false
+    state.customCategories.push(clean)
+    categories[clean] = 'tag'
+    save()
+    return true
+  }
+  function addStoreByAdmin(data) {
+    const name = data.name.trim()
+    if (!name || offers.some(o => o.name.toLowerCase() === name.toLowerCase())) return null
+    const slug = 'store-' + Date.now()
+    const base = {
+      id: slug,
+      name,
+      category: data.category || 'Comércio em geral',
+      type: data.type?.trim() || data.category || 'Comércio local',
+      address: data.address?.trim() || 'Rua Exemplo, 100',
+      neighborhood: data.neighborhood?.trim() || 'Centro',
+      km: data.km || '1,0',
+      openHour: Number(data.openHour) || 9,
+      closeHour: Number(data.closeHour) || 19,
+      photo: data.photo || 'service',
+      description: data.description?.trim() || 'Nova loja parceira de demonstração.',
+      occasions: Array.isArray(data.occasions) && data.occasions.length ? [...data.occasions] : [...(categoryOccasions[data.category] || ['diaadia'])],
+      discount: 10,
+      terms: 'aguardando promoção do lojista',
+      products: 'Produtos selecionados',
+      rule: 'O lojista definirá as regras da promoção pelo painel Business.',
+      min: 0,
+      first: false,
+      expires: '31/12/2027',
+      limit: 'Uma vez por dia por associado',
+      active: false
+    }
+    state.customStores.push(base)
+    state.offerStatus[slug] = false
+    if (!neighborhoods.includes(base.neighborhood)) neighborhoods.push(base.neighborhood)
+    applyToCatalog()
+    save()
+    return base
+  }
+  function setBusinessStatus(companyName, status) {
+    state.businessStatus[companyName] = status
+    applyToCatalog()
+    save()
+  }
+  function setBusinessPhoto(companyName, src) {
+    state.businessPhotos[companyName] = src
+    offers.filter(o => o.name === companyName).forEach(o => { o.photo = src })
+    save()
+  }
+  function toggleBusinessOccasion(companyName, key) {
+    const sample = offers.find(o => o.name === companyName)
+    const current = new Set(Array.isArray(state.businessOccasions[companyName]) ? state.businessOccasions[companyName] : (sample?.occasions || []))
+    if (current.has(key)) current.delete(key); else current.add(key)
+    const next = [...current]
+    state.businessOccasions[companyName] = next
+    offers.filter(o => o.name === companyName).forEach(o => { o.occasions = [...next] })
+    save()
+    return next
+  }
+  function setOfferPhoto(offerId, src) {
+    state.offerPhotos[offerId] = src
+    const target = offers.find(o => o.id === offerId)
+    if (target) target.photo = src
+    save()
+  }
+  // Tanto Admin quanto Lojista podem ativar/desativar uma promoção
+  function setOfferActive(offerId, isActive) {
+    state.offerStatus[offerId] = !!isActive
+    applyToCatalog()
+    save()
+  }
+  // Somente o painel Business (lojista) chama estas funções de texto/desconto!
+  function updateOfferByOwner(offerId, patch) {
+    state.offerEdits[offerId] = { ...(state.offerEdits[offerId] || {}), ...patch }
+    applyToCatalog()
+    save()
+  }
+  function addOfferByOwner(companyName, data) {
+    const base = offers.find(o => o.name === companyName)
+    if (!base) return null
+    const id = 'custom-' + Date.now()
+    const newOffer = {
+      id,
+      name: base.name,
+      category: base.category,
+      type: base.type,
+      address: base.address,
+      neighborhood: base.neighborhood,
+      km: base.km,
+      openHour: base.openHour,
+      closeHour: base.closeHour,
+      description: base.description,
+      photo: data.photo || base.photo,
+      discount: Math.max(1, Math.min(90, Number(data.discount) || 10)),
+      terms: data.terms.trim(),
+      products: data.products.trim() || 'Itens selecionados',
+      rule: data.rule.trim() || 'Apresente o QR Code antes do pagamento.',
+      min: Math.max(0, Number(data.min) || 0),
+      first: !!data.first,
+      expires: data.expires || '31/12/2027',
+      limit: data.first ? 'Uma vez por associado' : 'Uma vez por dia por associado',
+      active: true
+    }
+    state.customOffers.push(newOffer)
+    state.offerStatus[id] = true
+    applyToCatalog()
+    save()
+    return newOffer
+  }
+  function recordReferralFor(name) {
+    const clean = (name || 'Visitante').trim()
+    const code = 'NC-' + normalize(clean).replace(/[^a-z0-9]/g,'').slice(0,8).toUpperCase()
+    const existing = state.referrals.find(r => r.code === code)
+    if (existing) existing.count += 1
+    else state.referrals.unshift({ id: 'ref-' + Date.now(), name: clean, code: code || 'NC-DEMO', count: 1, active: true })
+    save()
+  }
+  function getReferralByName(name) {
+    const clean = (name || 'Marina Souza').trim()
+    const code = 'NC-' + normalize(clean).replace(/[^a-z0-9]/g,'').slice(0,8).toUpperCase()
+    const found = state.referrals.find(r => r.name.toLowerCase() === clean.toLowerCase() || r.code === code)
+    return found || { name: clean, code: code || 'NC-DEMO', count: 0 }
+  }
+  function addLead(data) {
+    const cleanPhone = String(data.whatsapp || '').replace(/\D/g, '')
+    const lead = {
+      id: 'lead-' + Date.now(),
+      businessName: String(data.businessName || '').trim(),
+      category: data.category || 'Comércio em geral',
+      city: String(data.city || '').trim() || 'Nova Santa Rita, RS',
+      neighborhood: String(data.neighborhood || '').trim() || 'Centro',
+      street: String(data.street || '').trim(),
+      number: String(data.number || '').trim(),
+      reference: String(data.reference || '').trim(),
+      ownerName: String(data.ownerName || '').trim(),
+      whatsapp: cleanPhone,
+      email: String(data.email || '').trim(),
+      social: String(data.social || '').trim(),
+      benefitIdea: String(data.benefitIdea || '').trim(),
+      occasions: Array.isArray(data.occasions) ? [...data.occasions] : [],
+      notes: String(data.notes || '').trim(),
+      status: 'new',
+      createdAt: new Date().toISOString()
+    }
+    if (!lead.businessName || !cleanPhone) return null
+    state.leads.unshift(lead)
+    save()
+    return lead
+  }
+  function updateLeadStatus(leadId, status) {
+    const target = state.leads.find(l => l.id === leadId)
+    if (!target) return null
+    target.status = status
+    save()
+    return target
+  }
+  function deleteLead(leadId) {
+    state.leads = state.leads.filter(l => l.id !== leadId)
+    save()
+  }
+  function convertLeadToStore(leadId) {
+    const lead = state.leads.find(l => l.id === leadId)
+    if (!lead) return null
+    const created = addStoreByAdmin({
+      name: lead.businessName,
+      category: lead.category,
+      neighborhood: lead.neighborhood,
+      address: [lead.street, lead.number].filter(Boolean).join(', ') || 'Endereço informado no lead',
+      description: lead.benefitIdea || `Solicitado por ${lead.ownerName || 'responsável'}.`,
+      occasions: Array.isArray(lead.occasions) && lead.occasions.length ? [...lead.occasions] : undefined,
+      photo: 'service'
+    })
+    lead.status = 'approved'
+    save()
+    return created
+  }
+  function recordStoreVisit(companyName) {
+    if (!companyName) return
+    state.storeVisits[companyName] = (Number(state.storeVisits[companyName]) || 0) + 1
+    save()
+  }
+  function getStoreVisits(companyName) {
+    return Number(state.storeVisits[companyName]) || 0
+  }
+  function isCustomStore(companyName) {
+    return state.customStores.some(s => s.name === companyName)
+  }
+  function addFeedback(data) {
+    const message = String(data.message || '').trim()
+    if (message.length < 4) return null
+    const fb = {
+      id: 'fb-' + Date.now(),
+      storeName: String(data.storeName || 'Loja parceira').trim(),
+      authorEmail: String(data.authorEmail || '').trim(),
+      topic: data.topic || 'Sugestão de melhoria',
+      rating: Math.max(1, Math.min(5, Number(data.rating) || 5)),
+      message,
+      status: 'new',
+      adminReply: '',
+      createdAt: new Date().toISOString()
+    }
+    state.feedbacks.unshift(fb)
+    save()
+    return fb
+  }
+  function updateFeedback(id, patch) {
+    const target = state.feedbacks.find(f => f.id === id)
+    if (!target) return null
+    Object.assign(target, patch)
+    save()
+    return target
+  }
+  function deleteFeedback(id) {
+    state.feedbacks = state.feedbacks.filter(f => f.id !== id)
+    save()
+  }
+  function resetAll() {
+    state = { ...defaults, customCategories: [], customStores: [], businessStatus: {}, businessPhotos: {}, businessOccasions: {}, storeVisits: { ...defaults.storeVisits }, offerPhotos: {}, offerStatus: {}, customOffers: [], offerEdits: {}, feedbacks: [...defaults.feedbacks], leads: [...defaults.leads], referrals: defaults.referrals }
+    try { localStorage.removeItem(storageKey) } catch {}
+    location.reload()
+  }
+  async function syncPublicFromSupabase() {
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.isConfigured()) return false
+    try {
+      const { plans, settings } = await supabaseAdapter.getPublicBootstrap()
+      const monthly = plans.find(p => p.code === 'individual_monthly')
+      const annual = plans.find(p => p.code === 'individual_annual')
+      if (monthly) state.monthlyCents = monthly.price_cents
+      if (annual) state.annualCents = annual.price_cents
+      if (settings) {
+        if (Number.isFinite(settings.free_coupons_limit)) state.freeCouponsLimit = settings.free_coupons_limit
+        if (settings.hero_title) state.heroTitle = settings.hero_title
+        if (settings.hero_subtitle) state.heroSubtitle = settings.hero_subtitle
+      }
+      save()
+      return true
+    } catch (err) {
+      console.warn('Supabase bootstrap fallback:', err.message)
+      return false
+    }
+  }
+  async function syncAdminDataFromSupabase() {
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) return false
+    try {
+      const [remoteLeads, remoteFbs] = await Promise.all([
+        supabaseAdapter.listLeads(),
+        supabaseAdapter.listFeedbacks()
+      ])
+      if (Array.isArray(remoteLeads)) {
+        state.leads = remoteLeads.map(r => ({
+          id: r.id,
+          remote: true,
+          businessName: r.business_name,
+          category: r.category,
+          city: r.city || '',
+          neighborhood: r.neighborhood || '',
+          street: r.street || '',
+          number: r.number || '',
+          reference: r.reference || '',
+          ownerName: r.owner_name || '',
+          whatsapp: r.whatsapp || '',
+          email: r.email || '',
+          social: r.social || '',
+          benefitIdea: r.benefit_idea || '',
+          occasions: Array.isArray(r.occasions) ? r.occasions : [],
+          notes: r.notes || '',
+          status: r.status || 'new',
+          createdAt: r.created_at
+        }))
+      }
+      if (Array.isArray(remoteFbs)) {
+        state.feedbacks = remoteFbs.map(r => ({
+          id: r.id,
+          remote: true,
+          storeName: 'Parceiro Novaes Connect',
+          authorEmail: '',
+          topic: r.topic || 'Sugestão de melhoria',
+          rating: r.rating || 5,
+          message: r.message || '',
+          status: r.status || 'new',
+          adminReply: r.admin_reply || '',
+          createdAt: r.created_at
+        }))
+      }
+      save()
+      return true
+    } catch (err) {
+      console.warn('Supabase admin sync:', err.message)
+      return false
+    }
+  }
+  return {
+    get state() { return state },
+    defaultAssets,
+    resolvePhoto,
+    applyToCatalog,
+    getCompanies,
+    updateHero,
+    updatePlans,
+    addCategory,
+    addStoreByAdmin,
+    setBusinessStatus,
+    setBusinessPhoto,
+    toggleBusinessOccasion,
+    recordStoreVisit,
+    getStoreVisits,
+    isCustomStore,
+    setOfferPhoto,
+    setOfferActive,
+    updateOfferByOwner,
+    addOfferByOwner,
+    recordReferralFor,
+    getReferralByName,
+    addLead,
+    updateLeadStatus,
+    deleteLead,
+    convertLeadToStore,
+    addFeedback,
+    updateFeedback,
+    deleteFeedback,
+    syncPublicFromSupabase,
+    syncAdminDataFromSupabase,
+    resetAll
+  }
+})()
+
+const panelScreens = (() => {
+  let adminTab = 'stores'       // Abre direto nas lojas conforme pedido!
+  let adminSelectedStore = ''   // Loja aberta em detalhe no Admin
+  let adminSearch = ''
+  let adminStatusFilter = 'all' // all | active | paused | empty
+  let adminCatFilter = 'Todos'
+  let adminView = 'list'        // list | grid
+  let adminLimit = 20
+  let leadFilter = 'all'        // all | new | contacted | approved | rejected
+  let fbFilter = 'all'          // all | new | reviewing | done
+  let fbRating = 5
+  let leadSent = false
+  let bizAccounts = []
+  let bizAccountsLoaded = false
+  let bizAccountsError = ''
+  let ruleAcceptMap = {}
+  const rulesAcceptedKey = 'novaes.bizRulesAccepted'
+  const rulesVer = () => (typeof legalDocs !== 'undefined' && legalDocs.partnerRulesVersion) || '1.0'
+  function hasAcceptedRules(email) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(rulesAcceptedKey) || '{}')
+      return saved[email] === rulesVer()
+    } catch { return false }
+  }
+  function markRulesAccepted(email) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(rulesAcceptedKey) || '{}')
+      saved[email] = rulesVer()
+      localStorage.setItem(rulesAcceptedKey, JSON.stringify(saved))
+    } catch {}
+  }
+  let bizStore = ''
+  let bizTab = 'offers'
+  let pendingNewOfferPhoto = ''
+  let pendingNewStorePhoto = ''
+
+  // Controle de sessão separado para Admin e Business (sem senhas fixas no código).
+  // Quando supabase-config.js estiver preenchido, a validação passa a ser feita pelo Supabase Auth + RLS.
+  const roleKey = 'novaes.panelSession'
+  function getSession() {
+    try {
+      const sbSess = typeof supabaseAdapter !== 'undefined' ? supabaseAdapter.getAuthSession?.() : null
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured() && !sbSess?.access_token) return null
+      return JSON.parse(sessionStorage.getItem(roleKey)) || null
+    } catch { return null }
+  }
+  function setSession(session) {
+    try {
+      if (session) sessionStorage.setItem(roleKey, JSON.stringify(session))
+      else sessionStorage.removeItem(roleKey)
+    } catch {}
+  }
+
+  function roleLogin(role) {
+    const isAdmin = role === 'admin'
+    const companies = platformConfig.getCompanies()
+    const ready = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
+    return `<div class="pnAuthWrap">
+      <section class="pnAuthCard ${isAdmin?'pnAuthAdmin':'pnAuthBiz'}">
+        <div class="pnAuthBrand">
+          <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
+          <span class="pnAuthBadge">${isAdmin?'ACESSO RESTRITO · NOVAESWEB':'PORTAL DO PARCEIRO · BUSINESS'}</span>
+          <h1>${isAdmin?'Painel Administrativo':'Painel do Lojista'}</h1>
+          <p>${isAdmin
+            ? 'Área exclusiva da administração NovaesWeb para gerenciar lojas, imagens, planos, categorias e indicações.'
+            : 'Gerencie as promoções, imagens e validações de cupom da sua própria loja.'}</p>
+        </div>
+        <form class="pnAuthForm" data-role-login="${role}" autocomplete="off">
+          <label>E-mail corporativo
+            <input type="email" name="email" required placeholder="${isAdmin?'admin@novaesweb.com.br':'lojista@sualoja.com.br'}">
+          </label>
+          <label>Senha
+            <input type="password" name="password" required minlength="6" placeholder="Digite sua senha">
+          </label>
+          ${!isAdmin?`<label>Loja vinculada
+            <select name="store">${companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')}</select>
+          </label>`:''}
+          <button type="submit" class="pnBtn pnAuthSubmit">${isAdmin?'Entrar no Admin':'Entrar no Business'}</button>
+          <a class="pnAuthBack" href="#${isAdmin?'recuperar-admin':'recuperar-business'}">Esqueci minha senha</a>
+          <p class="pnAuthNote">${isAdmin
+            ? 'Acesso restrito validado pelo Supabase Auth (permissão admin).'
+            : 'Acesso exclusivo para parceiros com permissão business no Supabase.'}</p>
+          <a class="pnAuthBack" href="#inicio">← Voltar para o site</a>
+        </form>
+      </section>
+    </div>`
+  }
+
+  const photoUrl = src => src ? (src.startsWith('data:') ? src : `assets/${src}.jpg`) : ''
+  const thumb = src => src ? `<img src="${photoUrl(src)}" alt="">` : `<span class="acai"></span>`
+  const assetLabels = {
+    '1574071318508-1cdbab80d002': 'Pizza artesanal',
+    pizza2: 'Pizza forno a lenha',
+    pizza3: 'Fatia de pizza',
+    burger: 'Hambúrguer artesanal',
+    burger2: 'Combo hambúrguer',
+    '1534438327276-14e5300c3a48': 'Academia',
+    '1585747860715-2ba37e788b70': 'Barbearia',
+    pets: 'Pet shop',
+    wash: 'Lava-rápido',
+    coffee2: 'Cafeteria especial',
+    cafe: 'Café e ambiente',
+    lunch: 'Almoço caseiro',
+    bistro: 'Prato bistrô',
+    polar: 'Sorveteria',
+    salon: 'Salão de beleza',
+    market: 'Mercado / hortifrúti',
+    bread: 'Padaria artesanal',
+    '1606811971618-4486d14f3f99': 'Clínica odontológica',
+    fashion: 'Loja de roupas',
+    leisure: 'Cinema / lazer',
+    travel: 'Viagens e passeios',
+    car: 'Oficina mecânica',
+    education: 'Educação / cursos',
+    homegoods: 'Casa e decoração',
+    spa: 'Estética e spa',
+    service: 'Serviços locais',
+    tech: 'Tecnologia'
+  }
+  const assetOptions = selected => platformConfig.defaultAssets.map(a =>
+    `<option value="${a}" ${selected===a?'selected':''}>${assetLabels[a] || a}</option>`).join('')
+
+  function readImageFile(input, cb) {
+    const file = input.files?.[0]
+    if (!file) return
+    if (file.size > 1_200_000) {
+      notice('Imagem muito grande', '<p>Escolha uma imagem menor que 1,2 MB para salvar na prévia local.</p>')
+      input.value = ''
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => cb(String(reader.result))
+    reader.readAsDataURL(file)
+  }
+
+  function roleRecover(role) {
+    const isAdmin = role === 'admin'
+    return `<div class="pnAuthWrap">
+      <section class="pnAuthCard ${isAdmin?'pnAuthAdmin':'pnAuthBiz'}">
+        <div class="pnAuthBrand">
+          <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
+          <span class="pnAuthBadge">RECUPERAÇÃO DE SENHA</span>
+          <h1>Definir nova senha</h1>
+          <p>Digite seu e-mail cadastrado. O próprio Supabase enviará um link seguro para você criar uma nova senha.</p>
+        </div>
+        <form class="pnAuthForm" data-role-recover="${role}" autocomplete="on">
+          <label>E-mail cadastrado
+            <input type="email" name="email" required placeholder="${isAdmin?'admin@novaesweb.com.br':'lojista@sualoja.com.br'}">
+          </label>
+          <button type="submit" class="pnBtn pnAuthSubmit">Enviar link por e-mail</button>
+          <a class="pnAuthBack" href="#${isAdmin?'login-admin':'login-business'}">← Voltar para o login</a>
+        </form>
+      </section>
+    </div>`
+  }
+
+  function newPasswordScreen() {
+    const hasToken = typeof supabaseAdapter !== 'undefined' && Boolean(supabaseAdapter.getRecoveryToken?.() || supabaseAdapter.getAuthSession?.()?.access_token)
+    return `<div class="pnAuthWrap">
+      <section class="pnAuthCard pnAuthBiz">
+        <div class="pnAuthBrand">
+          <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
+          <span class="pnAuthBadge">NOVA SENHA SEGURA</span>
+          <h1>Crie sua senha</h1>
+          <p>Escolha uma senha forte com pelo menos 6 caracteres para acessar o Novaes Connect com segurança.</p>
+        </div>
+        <form class="pnAuthForm" id="newPasswordForm" autocomplete="new-password">
+          ${!hasToken?'<p class="pnAuthNote">Abra esta página diretamente pelo link recebido no seu e-mail do Supabase ou solicite um novo link.</p>':''}
+          <label>Nova senha *
+            <input type="password" name="password" required minlength="6" placeholder="Mínimo de 6 caracteres">
+          </label>
+          <label>Confirmar nova senha *
+            <input type="password" name="confirmPassword" required minlength="6" placeholder="Repita a nova senha">
+          </label>
+          <button type="submit" class="pnBtn pnAuthSubmit" ${!hasToken?'disabled':''}>Salvar nova senha</button>
+          <a class="pnAuthBack" href="#login-business">Ir para login Business</a>
+          <a class="pnAuthBack" href="#login">Ir para login de cliente</a>
+        </form>
+      </section>
+    </div>`
+  }
+
+  function adminStoreListHtml() {
+    const st = platformConfig.state
+    const term = normalize(adminSearch.trim())
+    const companies = platformConfig.getCompanies()
+    const filtered = companies.filter(c => {
+      const paused = st.businessStatus[c.name] === 'paused'
+      const deals = offers.filter(o => o.name === c.name)
+      const activeCount = deals.filter(d => d.active !== false).length
+      if (adminStatusFilter === 'active' && paused) return false
+      if (adminStatusFilter === 'paused' && !paused) return false
+      if (adminStatusFilter === 'empty' && activeCount > 0) return false
+      if (adminCatFilter !== 'Todos' && c.category !== adminCatFilter) return false
+      return normalize(c.name + ' ' + c.category + ' ' + c.neighborhood).includes(term)
+    })
+    const visible = filtered.slice(0, adminLimit)
+    if (!visible.length) return '<div class="pnCard"><p>Nenhuma loja encontrada com esses filtros.</p></div>'
+    const items = visible.map(c => {
+      const paused = st.businessStatus[c.name] === 'paused'
+      const deals = offers.filter(o => o.name === c.name)
+      const activeCount = deals.filter(d => d.active !== false).length
+      if (adminView === 'grid') {
+        return `<button type="button" class="pnCard pnStoreTile" data-admin-open-store="${escapeHTML(c.name)}">
+          <div class="pnTileImg">${thumb(c.photo)}<span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Pausada':'Ativa'}</span></div>
+          <div class="pnTileBody">
+            <strong>${escapeHTML(c.name)}</strong>
+            <small>${escapeHTML(c.category)} · ${escapeHTML(c.neighborhood)}</small>
+            <span class="pnTileCount">${activeCount}/${deals.length} promoções ativas</span>
+          </div>
+        </button>`
+      }
+      return `<div class="pnRow" role="button" tabindex="0" data-admin-open-store="${escapeHTML(c.name)}">
+        <div class="pnRowThumb">${thumb(c.photo)}</div>
+        <div class="pnRowInfo">
+          <strong>${escapeHTML(c.name)}</strong>
+          <small>${escapeHTML(c.category)} · ${escapeHTML(c.neighborhood)}</small>
+        </div>
+        <span class="pnRowCount">${activeCount}/${deals.length} ${activeCount===1?'ativa':'ativas'}</span>
+        <span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Pausada':'Ativa'}</span>
+        <button type="button" class="pnBtnToggle pnRowToggle ${paused?'isOn':'isOff'}" data-toggle-store="${escapeHTML(c.name)}" aria-label="${paused?'Ativar':'Pausar'} ${escapeHTML(c.name)}">${paused?'Ativar':'Pausar'}</button>
+        <span class="pnRowArrow" aria-hidden="true">${icon('right')}</span>
+      </div>`
+    }).join('')
+    const moreBtn = filtered.length > adminLimit
+      ? `<button type="button" class="pnBtnGhost pnMoreBtn" data-admin-more>Mostrar mais (${filtered.length - adminLimit} restantes)</button>`
+      : ''
+    return `<div class="${adminView==='grid'?'pnStoreGrid':'pnRowList'}">${items}</div>${moreBtn}`
+  }
+
+  function adminStoreDetail(companyName) {
+    const st = platformConfig.state
+    const company = offers.find(o => o.name === companyName)
+    if (!company) { adminSelectedStore = ''; return '' }
+    const storeDeals = offers.filter(o => o.name === companyName)
+    const paused = st.businessStatus[company.name] === 'paused'
+
+    return `<div class="pnDetailBar">
+      <button type="button" class="pnBtnGhost pnNoMargin" data-admin-close-store>← Voltar para lojas</button>
+      <button type="button" class="pnBtnToggle ${paused?'isOff':'isOn'}" data-toggle-store="${escapeHTML(company.name)}">${paused?'Ativar loja':'Pausar loja'}</button>
+    </div>
+    <section class="pnCard pnHeroStore">
+      <div class="pnThumb pnThumbXl">${thumb(company.photo)}</div>
+      <div class="pnGrow">
+        <span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Loja pausada':'Loja ativa'}</span>
+        <h2>${escapeHTML(company.name)}</h2>
+        <p>${escapeHTML(company.category)} · ${escapeHTML(company.neighborhood)} · ${escapeHTML(company.address)}</p>
+        <div class="pnImgControl pnCompactImg">
+          <label>Trocar imagem principal
+            <select data-admin-photo="${escapeHTML(company.name)}">${assetOptions(st.businessPhotos[company.name] || company.photo)}</select>
+          </label>
+          <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" data-upload-store="${escapeHTML(company.name)}"></label>
+        </div>
+        <div class="pnOccEditor">
+          <small>Ideal para (clique para marcar):</small>
+          <div class="pnCatChips">
+            ${occasionOptions.map(([k,lbl]) => `<button type="button" class="pnCatChip" data-toggle-store-occ="${escapeHTML(company.name)}" data-occ-key="${k}" aria-pressed="${(company.occasions||[]).includes(k)}">${lbl}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="pnCard">
+      <div class="pnCardHead"><h2>Acesso do Lojista (Business)</h2><span class="pnPill pnActive">Supabase Auth</span></div>
+      <p>Peça para o dono da loja criar uma conta no site (<code>#cadastro</code>) e digite o e-mail dele abaixo para liberar o acesso ao painel <strong>Business</strong>.</p>
+      <form class="pnInlineAdd" data-grant-biz="${escapeHTML(company.name)}">
+        <input type="email" name="bizEmail" required placeholder="email-do-lojista@loja.com.br">
+        <button type="submit" class="pnBtn pnNoMargin">Liberar acesso Business</button>
+      </form>
+      <small style="color:#6a5f7a">Link do portal do lojista: <code>${escapeHTML(location.origin)}/#login-business</code></small>
+    </section>
+    <h2 class="pnSectionH2">Promoções desta loja (${storeDeals.length})</h2>
+    <p class="pnHint">🔒 Você pode <strong>trocar a imagem</strong> e <strong>ativar/desativar</strong> cada promoção. O texto, desconto e regras só podem ser alterados pelo lojista.</p>
+    <div class="pnDealGrid">
+      ${storeDeals.map(d => {
+        const isOn = d.active !== false
+        return `<article class="pnCard pnDealCard ${isOn?'':'pnDealOff'}">
+          <div class="pnDealHead">
+            <div class="pnThumb">${thumb(d.photo)}</div>
+            <div class="pnGrow">
+              <span class="pnPill ${isOn?'pnActive':'pnPaused'}">${isOn?'Promoção ativa':'Desativada'}</span>
+              <h3>${d.discount}% OFF · ${escapeHTML(d.terms)}</h3>
+              <small>${escapeHTML(d.products)}</small>
+            </div>
+          </div>
+          <p class="pnDealRule">${escapeHTML(d.rule)}</p>
+          <div class="pnDealFooter">
+            <label class="pnUploadBtn">Trocar imagem<input type="file" accept="image/*" data-upload-offer="${d.id}"></label>
+            <button type="button" class="pnBtnToggle ${isOn?'isOff':'isOn'}" data-toggle-offer="${d.id}">${isOn?'Desativar promoção':'Ativar promoção'}</button>
+          </div>
+        </article>`
+      }).join('')}
+    </div>`
+  }
+
+  // Rascunho do wizard interativo #seja-parceiro
+  let leadStep = 1
+  const emptyLeadDraft = () => ({
+    businessName: '', category: 'Restaurantes', occasions: ['familia', 'amigos'],
+    city: '', neighborhood: '', street: '', number: '', reference: '',
+    ownerName: '', whatsapp: '', email: '', social: '',
+    benefitIdea: '', notes: ''
+  })
+  let leadDraft = emptyLeadDraft()
+  let newStoreOcc = ['familia', 'amigos']
+
+  function formatWhatsapp(val) {
+    const d = String(val || '').replace(/\D/g, '').slice(0, 11)
+    if (d.length <= 2) return d
+    if (d.length <= 6) return `(${d.slice(0,2)}) ${d.slice(2)}`
+    if (d.length <= 10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`
+    return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`
+  }
+
+  function partnerSignup() {
+    if (!leadDraft.city) leadDraft.city = city === nationwide ? 'Nova Santa Rita, RS' : city
+    const catOpts = Object.keys(categories).map(cat =>
+      `<option ${leadDraft.category===cat?'selected':''}>${escapeHTML(cat)}</option>`).join('')
+    const quickCats = ['Restaurantes','Pizzarias','Hamburguerias','Cafeterias','Barbearias','Academias','Pet shops','Salões de beleza']
+      .filter(c => categories[c])
+    const benefitIdeas = ['15% de desconto','20% de desconto','30% na primeira compra','Compre 1 e leve 2','Brinde especial']
+
+    if (leadSent) {
+      return `<div class="pnPartnerPage">
+        <section class="pnCard pnLeadSuccess">
+          <div class="pnSuccessIcon">✓</div>
+          <span class="pnEyebrow">SOLICITAÇÃO RECEBIDA</span>
+          <h1>Cadastro enviado com sucesso!</h1>
+          <p>A equipe <strong>NovaesWeb</strong> recebeu o endereço e o WhatsApp de <strong>${escapeHTML(leadDraft.businessName||'sua empresa')}</strong> e entrará em contato em breve.</p>
+          <div class="pnActionsCenter">
+            <a class="pnBtn pnNoMargin" href="#inicio">Voltar para o início</a>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-lead-again>Cadastrar outra empresa</button>
+          </div>
+        </section>
+      </div>`
+    }
+
+    const stepsMeta = [
+      [1, 'Sua empresa'],
+      [2, 'Endereço e contato'],
+      [3, 'Benefício e envio']
+    ]
+    const progressPct = Math.round(((leadStep - 1) / 2) * 100)
+    const stepper = `<div class="pnStepper" aria-label="Etapas do cadastro">
+      <div class="pnStepTrack"><i style="width:${progressPct}%"></i></div>
+      ${stepsMeta.map(([num, lbl]) => `
+        <button type="button" class="pnStepDot ${leadStep===num?'isActive':leadStep>num?'isDone':''}" data-lead-goto="${num}">
+          <b>${leadStep>num?'✓':num}</b><span>${lbl}</span>
+        </button>`).join('')}
+    </div>`
+
+    let stepBody = ''
+    if (leadStep === 1) {
+      stepBody = `<div class="pnWizPane">
+        <h2>Qual é o nome da sua empresa?</h2>
+        <p class="pnWizSub">Escolha a categoria para ajudarmos os clientes da sua cidade a encontrar você.</p>
+        <label>Nome comercial da empresa *
+          <input type="text" name="businessName" required minlength="2" placeholder="Ex.: Padaria do Sol" value="${escapeHTML(leadDraft.businessName)}">
+        </label>
+        <label>Categoria principal *</label>
+        <div class="pnCatChips">
+          ${quickCats.map(cat => `<button type="button" class="pnCatChip" data-pick-cat="${escapeHTML(cat)}" aria-pressed="${leadDraft.category===cat}">${escapeHTML(cat)}</button>`).join('')}
+        </div>
+        <label>Ou escolha outra categoria
+          <select name="category">${catOpts}</select>
+        </label>
+        <label>Ideal para (marque uma ou mais opções)</label>
+        <div class="pnCatChips">
+          ${occasionOptions.map(([k,lbl]) => `<button type="button" class="pnCatChip" data-draft-occ="${k}" aria-pressed="${leadDraft.occasions.includes(k)}">${lbl}</button>`).join('')}
+        </div>
+        <div class="pnWizNav">
+          <span></span>
+          <button type="button" class="pnBtn pnNoMargin" data-lead-next="2">Continuar para endereço ${icon('right')}</button>
+        </div>
+      </div>`
+    } else if (leadStep === 2) {
+      stepBody = `<div class="pnWizPane">
+        <h2>Onde fica sua empresa e como falamos com você?</h2>
+        <p class="pnWizSub">O endereço completo ajuda nossa equipe a visitar sua loja ou confirmar sua localização no mapa.</p>
+        <div class="pnGridAddr">
+          <label>Rua / Avenida *<input type="text" name="street" required placeholder="Ex.: Av. das Flores" value="${escapeHTML(leadDraft.street)}"></label>
+          <label>Número *<input type="text" name="number" required placeholder="Ex.: 120" value="${escapeHTML(leadDraft.number)}"></label>
+        </div>
+        <div class="pnGrid2">
+          <label>Bairro *<input type="text" name="neighborhood" required placeholder="Ex.: Centro" value="${escapeHTML(leadDraft.neighborhood)}"></label>
+          <label>Cidade *<input type="text" name="city" required value="${escapeHTML(leadDraft.city)}"></label>
+        </div>
+        <label>Complemento / Ponto de referência (opcional)
+          <input type="text" name="reference" placeholder="Ex.: Sala 2, em frente à praça" value="${escapeHTML(leadDraft.reference)}">
+        </label>
+        <div class="pnGrid2">
+          <label>Seu nome (responsável) *<input type="text" name="ownerName" required minlength="2" placeholder="Ex.: João Silva" value="${escapeHTML(leadDraft.ownerName)}"></label>
+          <label>WhatsApp com DDD *<input type="tel" name="whatsapp" required placeholder="(51) 99999-9999" value="${escapeHTML(formatWhatsapp(leadDraft.whatsapp))}"></label>
+        </div>
+        <div class="pnWizNav">
+          <button type="button" class="pnBtnGhost pnNoMargin" data-lead-goto="1">← Voltar</button>
+          <button type="button" class="pnBtn pnNoMargin" data-lead-next="3">Último passo ${icon('right')}</button>
+        </div>
+      </div>`
+    } else {
+      const fullAddr = [leadDraft.street, leadDraft.number].filter(Boolean).join(', ')
+      stepBody = `<div class="pnWizPane">
+        <h2>Quase lá! Que vantagem quer oferecer?</h2>
+        <p class="pnWizSub">Você poderá mudar ou pausar suas promoções quando quiser no painel do lojista.</p>
+        <label>Sugestões rápidas</label>
+        <div class="pnCatChips">
+          ${benefitIdeas.map(idea => `<button type="button" class="pnCatChip" data-pick-idea="${escapeHTML(idea)}" aria-pressed="${leadDraft.benefitIdea===idea}">${escapeHTML(idea)}</button>`).join('')}
+        </div>
+        <label>Descreva o benefício (opcional)
+          <input type="text" name="benefitIdea" placeholder="Ex.: 20% de desconto na primeira compra" value="${escapeHTML(leadDraft.benefitIdea)}">
+        </label>
+        <div class="pnGrid2">
+          <label>E-mail (opcional)<input type="email" name="email" placeholder="contato@sualoja.com.br" value="${escapeHTML(leadDraft.email)}"></label>
+          <label>Instagram ou site (opcional)<input type="text" name="social" placeholder="@sualoja ou sualoja.com.br" value="${escapeHTML(leadDraft.social)}"></label>
+        </div>
+        <label>Melhor horário para contato / observações (opcional)
+          <textarea name="notes" rows="2" placeholder="Ex.: Prefiro falar no WhatsApp à tarde.">${escapeHTML(leadDraft.notes)}</textarea>
+        </label>
+        <div class="pnWizSummary">
+          <span class="pnEyebrow">RESUMO DO ENVIO</span>
+          <strong>${escapeHTML(leadDraft.businessName||'Sua empresa')}</strong>
+          <small>${escapeHTML(leadDraft.category)} · ${escapeHTML(fullAddr||'Endereço')} — ${escapeHTML(leadDraft.neighborhood||'Bairro')}, ${escapeHTML(leadDraft.city)}</small>
+          <small>Responsável: ${escapeHTML(leadDraft.ownerName||'—')} · WhatsApp: ${escapeHTML(formatWhatsapp(leadDraft.whatsapp)||'—')}</small>
+        </div>
+        <div class="pnWizNav">
+          <button type="button" class="pnBtnGhost pnNoMargin" data-lead-goto="2">← Voltar</button>
+          <button class="pnBtn" type="submit">Enviar cadastro agora</button>
+        </div>
+        <p class="pnLeadPrivacy">Gratuito e sem CPF. Ao enviar, você concorda com as <a href="#regras-parceria" style="color:#7900ff;text-decoration:underline">Regras da Parceria</a>, <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a> e <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</p>
+      </div>`
+    }
+
+    return `<div class="pnPartnerPage">
+      <div class="pnHead">
+        <div>
+          <span class="pnEyebrow">SEJA PARCEIRO · GRATUITO</span>
+          <h1>Cadastrar minha empresa</h1>
+        </div>
+        <a class="pnBack" href="#perfil">Voltar</a>
+      </div>
+      <section class="pnPartnerHero">
+        <div>
+          <span class="pnHeroFreePill">100% GRATUITO PARA PARCEIROS</span>
+          <h2>Coloque sua loja no ar sem pagar nada e atraia mais clientes!</h2>
+          <p>Aqui você <strong>não paga mensalidade nem taxa para participar</strong>. Sua empresa ganha divulgação e marketing dentro do Novaes Connect, alcançando pessoas da sua cidade que estão procurando onde comprar e economizar — você só oferece o benefício que escolher e sai ganhando em novas vendas.</p>
+        </div>
+        <div class="pnPartnerPerks">
+          <span>✓ Zero custo para entrar</span>
+          <span>✓ Marketing local no app</span>
+          <span>✓ Mais clientes no seu balcão</span>
+          <span>✓ Controle total das promoções</span>
+        </div>
+      </section>
+      <div class="pnWizLayout">
+        <form class="pnCard pnForm pnNoMargin" id="partnerLeadForm">
+          ${stepper}
+          ${stepBody}
+        </form>
+        <aside class="pnCard pnPreviewBox pnNoMargin">
+          <span class="pnEyebrow">PRÉVIA NO APP</span>
+          <div class="pnMiniStore">
+            <div class="pnMiniImg"><img src="assets/service.jpg" alt=""><span class="pnPill pnActive">${escapeHTML(leadDraft.category||'Categoria')}</span></div>
+            <div class="pnMiniBody">
+              <strong id="wizPrevName">${escapeHTML(leadDraft.businessName||'Sua empresa')}</strong>
+              <small id="wizPrevLoc">${escapeHTML(leadDraft.neighborhood||'Seu bairro')} · ${escapeHTML(leadDraft.city)}</small>
+              <span class="pnTileCount" id="wizPrevDeal">${escapeHTML(leadDraft.benefitIdea||'Sua promoção aparecerá aqui')}</span>
+            </div>
+          </div>
+          <p class="pnMiniNote" id="wizPrevAddr">${leadDraft.street?`📍 ${escapeHTML(leadDraft.street)}${leadDraft.number?', '+escapeHTML(leadDraft.number):''}`:'Preencha o endereço no passo 2 para ver aqui.'}</p>
+        </aside>
+      </div>
+    </div>`
+  }
+
+  function admin() {
+    const sess = getSession()
+    if (!sess || sess.role !== 'admin') return roleLogin('admin')
+    const st = platformConfig.state
+    const companies = platformConfig.getCompanies()
+    const totalRefs = st.referrals.reduce((s, r) => s + r.count, 0)
+    const newLeadsCount = st.leads.filter(l => l.status === 'new').length
+    const newFbCount = st.feedbacks.filter(f => f.status === 'new').length
+    const activeOffers = offers.filter(o => !o.hiddenByAdmin && o.active !== false).length
+    const navItems = [
+      ['stores',`Lojas (${companies.length})`,'grid'],
+      ['bizAccounts','Acessos Business','users'],
+      ['leads',newLeadsCount?`Leads (${newLeadsCount} novo${newLeadsCount===1?'':'s'})`:`Leads (${st.leads.length})`,'bell'],
+      ['feedback',newFbCount?`Feedbacks (${newFbCount})`:`Feedbacks (${st.feedbacks.length})`,'heart'],
+      ['newStore','Nova loja','tag'],
+      ['finance','Financeiro','wallet'],
+      ['referrals',`Indicações (${totalRefs})`,'users'],
+      ['settings','Planos e banner','gift']
+    ]
+    const tabsHtml = navItems.map(([id,label,sym]) =>
+      `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
+
+    let body = ''
+    if (adminTab === 'stores') {
+      if (adminSelectedStore) {
+        body = adminStoreDetail(adminSelectedStore)
+      } else {
+        const filterChips = [
+          ['all','Todas'],
+          ['active','Ativas'],
+          ['paused','Pausadas'],
+          ['empty','Sem ativa']
+        ].map(([id,label]) => `<button type="button" data-admin-status="${id}" aria-pressed="${adminStatusFilter===id}">${label}</button>`).join('')
+        body = `<div class="pnStats">
+          <div class="pnCard pnStatCard"><small>Lojas conectadas</small><strong>${companies.length}</strong></div>
+          <div class="pnCard pnStatCard"><small>Promoções ativas</small><strong class="pnGreen">${activeOffers}</strong></div>
+          <div class="pnCard pnStatCard"><small>Indicações</small><strong>${totalRefs}</strong></div>
+          <div class="pnCard pnStatCard"><small>Plano mensal</small><strong class="pnGreen">${money(st.monthlyCents/100)}</strong></div>
+        </div>
+        <div class="pnSearchRow">
+          <label class="pnSearchBox">${icon('search')}<input type="search" id="adminStoreSearch" placeholder="Pesquisar loja por nome, categoria ou bairro..." value="${escapeHTML(adminSearch)}"></label>
+          <select id="adminCatFilter" class="pnInlineSelect" aria-label="Filtrar por categoria">${['Todos',...Object.keys(categories)].map(cat => `<option ${cat===adminCatFilter?'selected':''}>${escapeHTML(cat)}</option>`).join('')}</select>
+          <button type="button" class="pnViewBtn" data-admin-view-toggle>${adminView==='list'?icon('grid')+' Grade':'☰ Lista'}</button>
+          <button type="button" class="pnBtn pnNoMargin" data-admin-tab="newStore">+ Nova loja</button>
+        </div>
+        <div class="pnFilterBar">${filterChips}</div>
+        <div id="adminStoreGrid">${adminStoreListHtml()}</div>`
+      }
+    } else if (adminTab === 'bizAccounts') {
+      const storeOpts = companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="adminCreateBizForm">
+          <div class="pnCardHead"><h2>Criar login do lojista</h2><span class="pnPill pnActive">Exclusivo Admin</span></div>
+          <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o e-mail e a senha inicial aqui — eles entram direto em <code>#login-business</code>.</p>
+          <label>Nome do responsável<input type="text" name="fullName" required placeholder="Ex.: Carlos Souza"></label>
+          <label>Loja vinculada<select name="storeName">${storeOpts}</select></label>
+          <label>E-mail de acesso *<input type="email" name="email" required placeholder="loja@sualoja.com.br"></label>
+          <label class="acCheck"><input type="checkbox" name="sendInvite" checked> Enviar link por e-mail para o lojista criar a própria senha (recomendado)</label>
+          <label id="adminBizPassWrap" style="display:none">Senha inicial (opcional)<input type="text" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>
+          <button type="submit" class="pnBtn pnBtnWide">Criar login Business</button>
+          <p class="pnHint" style="margin-top:12px">Segurança: este recurso usa a Edge Function <code>admin-manage-merchant</code> no servidor do Supabase para nunca expor a chave <code>service_role</code> no navegador.</p>
+        </form>
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead">
+            <h2>Logins criados (${bizAccounts.length})</h2>
+            <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-biz-accounts>Atualizar</button>
+          </div>
+          ${bizAccountsError?`<p class="pnHint"><strong>Edge Function pendente:</strong> ${escapeHTML(bizAccountsError)}<br>Publique <code>supabase/functions/admin-manage-merchant</code> e rode <code>setup-business-accounts.sql</code> no Supabase.</p>`:''}
+          <div class="pnLeadList">
+            ${bizAccounts.length ? bizAccounts.map(acc => {
+              const accepted = ruleAcceptMap[acc.user_id]
+              return `<article class="pnFbMine">
+              <div class="pnLeadTitleRow">
+                <strong>${escapeHTML(acc.full_name||acc.email)}</strong>
+                <span class="pnPill pnActive">${escapeHTML(acc.store_name||'Business')}</span>
+                <span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)} aceitas`:'Aguardando aceite'}</span>
+              </div>
+              <small>${escapeHTML(acc.email)}</small>
+              <form class="pnFbReplyForm" data-biz-pass="${escapeHTML(acc.user_id)}">
+                <input type="text" name="newPassword" minlength="6" required placeholder="Nova senha (mín. 6)">
+                <button type="submit" class="pnBtnGhost pnNoMargin pnBtnXs">Trocar senha</button>
+                <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-biz-send-reset="${escapeHTML(acc.email)}">Enviar e-mail</button>
+                <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-biz-del="${escapeHTML(acc.user_id)}">Excluir</button>
+              </form>
+            </article>`
+            }).join('') : '<p>Nenhum login Business carregado ainda. Clique em <strong>Atualizar</strong> após publicar a Edge Function.</p>'}
+          </div>
+        </section>
+      </div>`
+    } else if (adminTab === 'feedback') {
+      const fbLabels = { new:'Novo', reviewing:'Em análise', done:'Implementado' }
+      const fbClasses = { new:'pnLeadNew', reviewing:'pnLeadContact', done:'pnActive' }
+      const total = st.feedbacks.length
+      const cntNew = st.feedbacks.filter(f => f.status === 'new').length
+      const cntRev = st.feedbacks.filter(f => f.status === 'reviewing').length
+      const cntDone = st.feedbacks.filter(f => f.status === 'done').length
+      const list = fbFilter === 'all' ? st.feedbacks : st.feedbacks.filter(f => f.status === fbFilter)
+      const chips = [['all','Todos'],['new','Novos'],['reviewing','Em análise'],['done','Implementados']]
+        .map(([id,lbl]) => `<button type="button" data-fb-filter="${id}" aria-pressed="${fbFilter===id}">${lbl}</button>`).join('')
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Total recebidos</small><strong>${total}</strong></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Novos</small><strong class="pnLeadNewTxt">${cntNew}</strong></div>
+        <div class="pnCard pnStatCard"><small>Em análise</small><strong>${cntRev}</strong></div>
+        <div class="pnCard pnStatCard"><small>Implementados</small><strong class="pnGreen">${cntDone}</strong></div>
+      </div>
+      <p class="pnHint">🔒 Canal 100% privado entre os lojistas e a NovaesWeb. Estes comentários <strong>nunca aparecem no site público</strong>.</p>
+      <div class="pnFilterBar">${chips}</div>
+      <div class="pnLeadList">
+        ${list.map(f => {
+          const when = f.createdAt ? new Date(f.createdAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''
+          return `<article class="pnCard pnLeadCard">
+            <div class="pnLeadHead">
+              <div>
+                <div class="pnLeadTitleRow">
+                  <h3>${escapeHTML(f.storeName)}</h3>
+                  <span class="pnPill ${fbClasses[f.status]||'pnActive'}">${fbLabels[f.status]||f.status}</span>
+                  <span class="pnChip">${escapeHTML(f.topic)}</span>
+                </div>
+                <small>${'★'.repeat(f.rating||5)}${'☆'.repeat(5-(f.rating||5))} · ${when}${f.authorEmail?' · '+escapeHTML(f.authorEmail):''}</small>
+              </div>
+              <select class="pnLeadSelect" data-fb-status="${escapeHTML(f.id)}" aria-label="Status do feedback">
+                ${Object.entries(fbLabels).map(([k,lbl]) => `<option value="${k}" ${f.status===k?'selected':''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <p class="pnFbMsg">${escapeHTML(f.message)}</p>
+            <form class="pnFbReplyForm" data-fb-reply="${escapeHTML(f.id)}">
+              <input type="text" name="reply" placeholder="Responder em particular para o lojista..." value="${escapeHTML(f.adminReply||'')}">
+              <button type="submit" class="pnBtnGhost pnNoMargin">Salvar resposta</button>
+              <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-fb-delete="${escapeHTML(f.id)}">Excluir</button>
+            </form>
+          </article>`
+        }).join('') || '<div class="pnCard"><p>Nenhum comentário nessa etapa.</p></div>'}
+      </div>`
+    } else if (adminTab === 'leads') {
+      const statusLabels = { new:'Novo', contacted:'Em contato', approved:'Aprovado', rejected:'Recusado' }
+      const statusClasses = { new:'pnLeadNew', contacted:'pnLeadContact', approved:'pnActive', rejected:'pnPaused' }
+      const total = st.leads.length
+      const cntNew = st.leads.filter(l => l.status === 'new').length
+      const cntContact = st.leads.filter(l => l.status === 'contacted').length
+      const cntApproved = st.leads.filter(l => l.status === 'approved').length
+      const filtered = leadFilter === 'all' ? st.leads : st.leads.filter(l => l.status === leadFilter)
+      const chips = [['all','Todos'],['new','Novos'],['contacted','Em contato'],['approved','Aprovados'],['rejected','Recusados']]
+        .map(([id,label]) => `<button type="button" data-lead-filter="${id}" aria-pressed="${leadFilter===id}">${label}</button>`).join('')
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Total recebidos</small><strong>${total}</strong></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Novos leads</small><strong class="pnLeadNewTxt">${cntNew}</strong></div>
+        <div class="pnCard pnStatCard"><small>Em contato</small><strong>${cntContact}</strong></div>
+        <div class="pnCard pnStatCard"><small>Aprovados</small><strong class="pnGreen">${cntApproved}</strong></div>
+      </div>
+      <div class="pnFilterBar">${chips}</div>
+      <div class="pnLeadList">
+        ${filtered.map(l => {
+          const digits = String(l.whatsapp || '').replace(/\D/g, '')
+          const waNum = digits.startsWith('55') ? digits : '55' + digits
+          const waText = encodeURIComponent(`Olá ${l.ownerName || ''}! Recebemos o cadastro da empresa ${l.businessName} no Novaes Connect e gostaríamos de conversar sobre a parceria.`)
+          const waUrl = `https://wa.me/${waNum}?text=${waText}`
+          const fullAddr = l.street ? [l.number ? `${l.street}, ${l.number}` : l.street, l.neighborhood, l.city].filter(Boolean).join(' · ') : ''
+          const mapsUrl = fullAddr ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddr)}` : ''
+          const when = l.createdAt ? new Date(l.createdAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : ''
+          return `<article class="pnCard pnLeadCard">
+            <div class="pnLeadHead">
+              <div>
+                <div class="pnLeadTitleRow">
+                  <h3>${escapeHTML(l.businessName)}</h3>
+                  <span class="pnPill ${statusClasses[l.status]||'pnActive'}">${statusLabels[l.status]||l.status}</span>
+                </div>
+                <small>${escapeHTML(l.category)} · ${escapeHTML(l.neighborhood)} · ${escapeHTML(l.city)}${when?' · '+when:''}</small>
+              </div>
+              <select class="pnLeadSelect" data-lead-status="${escapeHTML(l.id)}" aria-label="Status do lead">
+                ${Object.entries(statusLabels).map(([k,lbl]) => `<option value="${k}" ${l.status===k?'selected':''}>${lbl}</option>`).join('')}
+              </select>
+            </div>
+            <dl class="pnLeadMeta">
+              <div><dt>Responsável</dt><dd>${escapeHTML(l.ownerName||'—')}</dd></div>
+              <div><dt>WhatsApp</dt><dd>${escapeHTML(formatWhatsapp(digits)||'—')}</dd></div>
+              <div><dt>Endereço</dt><dd>${escapeHTML([l.street,l.number].filter(Boolean).join(', ')||'Não informado')}${l.reference?'<br><small>'+escapeHTML(l.reference)+'</small>':''}</dd></div>
+              ${l.email?`<div><dt>E-mail</dt><dd>${escapeHTML(l.email)}</dd></div>`:''}
+              ${l.social?`<div><dt>Instagram / Site</dt><dd>${escapeHTML(l.social)}</dd></div>`:''}
+            </dl>
+            ${l.benefitIdea?`<p class="pnLeadIdea"><b>Ideia de benefício:</b> ${escapeHTML(l.benefitIdea)}</p>`:''}
+            ${Array.isArray(l.occasions)&&l.occasions.length?`<div class="occTags" style="margin-top:8px">${l.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+            ${l.notes?`<p class="pnLeadNote"><b>Obs.:</b> ${escapeHTML(l.notes)}</p>`:''}
+            <div class="pnLeadActions">
+              ${digits?`<a class="pnWaBtn" href="${waUrl}" target="_blank" rel="noopener noreferrer">Chamar no WhatsApp</a>`:''}
+              ${mapsUrl?`<a class="pnBtnGhost pnNoMargin" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">Ver no Maps</a>`:''}
+              ${l.status!=='approved'?`<button type="button" class="pnBtnGhost pnNoMargin" data-lead-approve="${escapeHTML(l.id)}">Aprovar e adicionar às lojas</button>`:'<span class="pnGreen" style="font-size:13px;font-weight:700">✓ Já adicionada</span>'}
+              <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-lead-delete="${escapeHTML(l.id)}">Excluir</button>
+            </div>
+          </article>`
+        }).join('') || '<div class="pnCard"><p>Nenhum lead encontrado nessa etapa.</p></div>'}
+      </div>`
+    } else if (adminTab === 'newStore') {
+      const catOpts = Object.keys(categories).map(cat => `<option>${escapeHTML(cat)}</option>`).join('')
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="adminNewStoreForm">
+          <div class="pnCardHead"><h2>Dados da nova loja</h2><span class="pnPill pnActive">Cadastro rápido</span></div>
+          <p>Depois de cadastrada, o lojista define as promoções e regras pelo painel Business.</p>
+          <div class="pnGrid2">
+            <label>Nome da loja<input type="text" name="name" required placeholder="Ex.: Padaria do Sol"></label>
+            <label>Categoria<select name="category">${catOpts}</select></label>
+          </div>
+          <div class="pnGrid2">
+            <label>Bairro<input type="text" name="neighborhood" required placeholder="Ex.: Centro"></label>
+            <label>Endereço<input type="text" name="address" placeholder="Ex.: Rua Principal, 50"></label>
+          </div>
+          <div class="pnGrid2">
+            <label>Abre às (hora)<input type="number" name="openHour" min="0" max="23" value="9"></label>
+            <label>Fecha às (hora)<input type="number" name="closeHour" min="0" max="23" value="19"></label>
+          </div>
+          <label>Descrição<textarea name="description" rows="2" placeholder="Conte um pouco sobre a loja..."></textarea></label>
+          <label>Ideal para (marque uma ou mais opções)</label>
+          <div class="pnCatChips">
+            ${occasionOptions.map(([k,lbl]) => `<button type="button" class="pnCatChip" data-newstore-occ="${k}" aria-pressed="${newStoreOcc.includes(k)}">${lbl}</button>`).join('')}
+          </div>
+          <div class="pnImgRowInline">
+            <label>Imagem de capa<select name="photo">${assetOptions('service')}</select></label>
+            <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" id="adminNewStorePhoto"></label>
+          </div>
+          <button class="pnBtn pnBtnWide" type="submit">Cadastrar loja parceira</button>
+        </form>
+        <aside class="pnCard pnPreviewBox pnNoMargin">
+          <span class="pnEyebrow">COMO VAI APARECER</span>
+          <div class="pnMiniStore">
+            <div class="pnMiniImg">${thumb(pendingNewStorePhoto || 'service')}<span class="pnPill pnPaused">Aguardando oferta</span></div>
+            <div class="pnMiniBody">
+              <strong id="prevStoreName">Nome da loja</strong>
+              <small id="prevStoreMeta">Categoria · Bairro</small>
+              <span class="pnTileCount">0/0 promoções ativas</span>
+            </div>
+          </div>
+          <p class="pnMiniNote">Assim que você cadastrar, a loja já aparece na lista e você pode vincular o acesso do lojista na aba Business.</p>
+        </aside>
+      </div>`
+    } else if (adminTab === 'finance') {
+      const monthlyFee = st.monthlyCents / 100
+      const demoPaying = 18
+      const demoFree = 27
+      const subRevenue = demoPaying * monthlyFee
+      const partnerSales = 6420
+      const totalSavings = 1284
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (mês)</small><strong class="pnGreen">${money(subRevenue)}</strong><span>${demoPaying} assinantes ativos</span></div>
+        <div class="pnCard pnStatCard"><small>Vendas nos parceiros</small><strong>${money(partnerSales)}</strong><span>não entra como receita</span></div>
+        <div class="pnCard pnStatCard"><small>Economia dos clientes</small><strong class="pnGreen">${money(totalSavings)}</strong><span>descontos acumulados</span></div>
+        <div class="pnCard pnStatCard"><small>Contas gratuitas</small><strong>${demoFree}</strong><span>potencial de conversão</span></div>
+      </div>
+      <div class="pnSplit2">
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Comparativo do mês</h2><span class="pnPill pnActive">Prévia</span></div>
+          <p>Separação entre receita da NovaesWeb e volume movimentado nas lojas parceiras.</p>
+          <div class="pnBarList">
+            <div class="pnBarRow"><span>Assinaturas NovaesWeb (${demoPaying} × ${money(monthlyFee)})</span><b class="pnGreen">${money(subRevenue)}</b><div class="pnBar"><i style="width:28%"></i></div></div>
+            <div class="pnBarRow"><span>Economia gerada aos clientes</span><b>${money(totalSavings)}</b><div class="pnBar"><i class="isPink" style="width:45%"></i></div></div>
+            <div class="pnBarRow"><span>Faturamento nas lojas parceiras</span><b>${money(partnerSales)}</b><div class="pnBar"><i class="isDark" style="width:100%"></i></div></div>
+          </div>
+          <p class="pnHint" style="margin-top:16px">Com o Supabase + Pix/cartão conectados, estes números passam a atualizar automaticamente via servidor.</p>
+        </section>
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Planos configurados</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
+          <div class="pnPlanRow">
+            <div><strong>1º Cupom Grátis</strong><small>${st.freeCouponsLimit>0?'Liberado para novos cadastros':'Desativado (só pago)'}</small></div>
+            <span class="pnPill ${st.freeCouponsLimit>0?'pnActive':'pnPaused'}">${st.freeCouponsLimit>0?'Ativo':'Off'}</span>
+          </div>
+          <div class="pnPlanRow">
+            <div><strong>Individual Mensal</strong><small>Cobrança mensal recorrente</small></div>
+            <b class="pnGreen">${money(st.monthlyCents/100)}/mês</b>
+          </div>
+          <div class="pnPlanRow">
+            <div><strong>Individual Anual</strong><small>2 meses de economia</small></div>
+            <b>${money(st.annualCents/100)}/ano</b>
+          </div>
+          <div class="pnPlanRow">
+            <div><strong>Dupla / Família</strong><small>Planejado · até 4 contas</small></div>
+            <b>R$ 19,90/mês</b>
+          </div>
+        </section>
+      </div>`
+    } else if (adminTab === 'referrals') {
+      const sorted = [...st.referrals].sort((a, b) => b.count - a.count)
+      body = `<section class="pnCard">
+        <h2>Indicação de amigos</h2>
+        <p>Acompanhe quantas pessoas cada conta já indicou para o Novaes Connect (dados demonstrativos).</p>
+        <div class="pnRefList">
+          ${sorted.length ? sorted.map((r, i) => `<div class="pnRefRow">
+            <span class="pnRank">${i+1}º</span>
+            <div class="pnGrow"><strong>${escapeHTML(r.name)}</strong><small>Código: ${escapeHTML(r.code)}</small></div>
+            <span class="pnRefBadge">${r.count} ${r.count===1?'indicação':'indicações'}</span>
+          </div>`).join('') : '<p>Nenhuma indicação registrada ainda.</p>'}
+        </div>
+      </section>`
+    } else if (adminTab === 'settings') {
+      const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="adminPlansForm">
+          <div class="pnCardHead"><h2>Planos e 1º cupom grátis</h2><span class="pnPill pnActive">Ativo</span></div>
+          <p>Altere os valores e a regra de entrada do clube.</p>
+          <div class="pnGrid2">
+            <label>Mensalidade (R$)<input type="number" name="monthly" min="0" step="0.01" value="${(st.monthlyCents/100).toFixed(2)}"></label>
+            <label>Plano anual (R$)<input type="number" name="annual" min="0" step="0.01" value="${(st.annualCents/100).toFixed(2)}"></label>
+          </div>
+          <label>Cupons grátis antes de cobrar
+            <select name="freeLimit">
+              <option value="0" ${st.freeCouponsLimit===0?'selected':''}>0 — Somente após pagamento confirmado</option>
+              <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — Liberar 1º cupom grátis para testar</option>
+            </select>
+          </label>
+          <button class="pnBtn pnBtnWide" type="submit">Salvar regras dos planos</button>
+        </form>
+        <form class="pnCard pnForm pnNoMargin" id="adminHeroForm">
+          <div class="pnCardHead"><h2>Banner principal da Home</h2><span class="pnPill pnActive">Slide 1</span></div>
+          <div class="pnMiniHero" style="background-image:linear-gradient(92deg,#4c0099 0%,#7b00ad 42%,#cc006c99 72%,transparent 100%),url('${heroUrl}')">
+            <small>CLUBE DE BENEFÍCIOS</small>
+            <strong>${escapeHTML(st.heroTitle.replace('\n',' '))}</strong>
+          </div>
+          <label>Título<input type="text" name="heroTitle" value="${escapeHTML(st.heroTitle.replace('\n',' '))}"></label>
+          <label>Subtítulo<textarea name="heroSubtitle" rows="3">${escapeHTML(st.heroSubtitle)}</textarea></label>
+          <div class="pnImgRowInline">
+            <label>Imagem<select name="heroPhoto">${assetOptions(st.heroPhoto)}</select></label>
+            <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" data-upload-hero></label>
+          </div>
+          <button class="pnBtn pnBtnWide" type="submit">Atualizar banner</button>
+        </form>
+      </div>
+      <section class="pnCard">
+        <div class="pnCardHead"><h2>Categorias (${Object.keys(categories).length})</h2></div>
+        <form class="pnInlineAdd" id="adminCatForm">
+          <input type="text" name="catName" required placeholder="Nova categoria (ex.: Farmácias, Floriculturas...)">
+          <button class="pnBtn pnNoMargin" type="submit">+ Adicionar</button>
+        </form>
+        <div class="pnChips">${Object.keys(categories).map(cat => `<span class="pnChip">${escapeHTML(cat)}</span>`).join('')}</div>
+      </section>
+      <div class="pnResetRow">
+        <small>Todas as alterações desta prévia ficam salvas apenas neste navegador.</small>
+        <button type="button" class="pnBtnDanger pnNoMargin" data-admin-action="reset">Restaurar padrão</button>
+      </div>`
+    }
+
+    return `<div class="pnShell">
+      <aside class="pnSide">
+        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>NovaesWeb</strong><small>Admin</small></div></div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Admin">${tabsHtml}</div>
+        <button type="button" class="pnSideLogout" data-panel-logout="login-admin">${icon('back')}<span>Sair</span></button>
+      </aside>
+      <div class="pnMain">
+        <div class="pnHead">
+          <div>
+            <span class="pnEyebrow">NOVAESWEB · ADMIN</span>
+            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':'Planos e Banner'}</h1>
+          </div>
+          <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-admin">Sair</button>
+        </div>
+        <div class="pnTabs pnMobileOnly">${tabsHtml}</div>
+        ${body}
+        <footer class="pnFooter">
+          <span>© 2026 NovaesWeb · Novaes Connect</span>
+          <span>Conectado ao Supabase</span>
+        </footer>
+      </div>
+    </div>`
+  }
+
+  function business() {
+    const sess = getSession()
+    if (!sess || sess.role !== 'business') return roleLogin('business')
+    const companies = platformConfig.getCompanies()
+    if (sess.store && companies.some(c => c.name === sess.store)) bizStore = sess.store
+    if (!bizStore || !companies.some(c => c.name === bizStore)) bizStore = companies[0]?.name || ''
+    if (!hasAcceptedRules(sess.email)) {
+      const rulesHtml = typeof legalDocs !== 'undefined' ? legalDocs.partnerRulesHtml : ''
+      return `<div class="pnPartnerPage legalPage">
+        <div class="pnHead">
+          <div>
+            <span class="pnEyebrow">ACEITE OBRIGATÓRIO · BUSINESS</span>
+            <h1>Regras da Parceria</h1>
+          </div>
+          <button type="button" class="pnBack" data-panel-logout="login-business">Sair</button>
+        </div>
+        <section class="pnCard">${rulesHtml}</section>
+        <form class="pnCard pnForm" id="acceptPartnerRulesForm">
+          <label class="acCheck"><input type="checkbox" required name="agree"> Li e aceito as <strong>Regras da Parceria e do Cardápio</strong> no Novaes Connect (v${rulesVer()}).</label>
+          <button type="submit" class="pnBtn pnBtnWide">Concordar e acessar minha loja</button>
+        </form>
+      </div>`
+    }
+    const store = companies.find(c => c.name === bizStore)
+    const storeDeals = offers.filter(o => o.name === bizStore)
+    const navItems = [
+      ['offers',`Promoções (${storeDeals.length})`,'tag'],
+      ['new','Nova promoção','gift'],
+      ['metrics','Resultados','wallet'],
+      ['validate','Validar cupom','qr'],
+      ['feedback','Sugestões','heart'],
+      ['rules','Regras','tag']
+    ]
+    const tabsHtml = navItems.map(([id,label,sym]) =>
+      `<button type="button" data-biz-tab="${id}" aria-pressed="${bizTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
+
+    let body = ''
+    if (bizTab === 'offers' && store) {
+      body = `<section class="pnCard pnHeroStore">
+        <div class="pnThumb pnThumbXl">${thumb(store.photo)}</div>
+        <div class="pnGrow">
+          <h2>${escapeHTML(store.name)}</h2>
+          <p>${escapeHTML(store.category)} · ${escapeHTML(store.neighborhood)}</p>
+          <div class="pnImgControl pnCompactImg">
+            <label>Foto principal<select data-biz-store-photo="${escapeHTML(store.name)}">${assetOptions(platformConfig.state.businessPhotos[store.name] || store.photo)}</select></label>
+            <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" data-upload-biz-store="${escapeHTML(store.name)}"></label>
+          </div>
+          <div class="pnOccEditor">
+            <small>Ideal para (mostrado aos clientes na Home):</small>
+            <div class="pnCatChips">
+              ${occasionOptions.map(([k,lbl]) => `<button type="button" class="pnCatChip" data-toggle-store-occ="${escapeHTML(store.name)}" data-occ-key="${k}" aria-pressed="${(store.occasions||[]).includes(k)}">${lbl}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+      </section>` +
+      storeDeals.map(d => {
+        const isOn = d.active !== false
+        return `<form class="pnCard pnForm ${isOn?'':'pnDealOff'}" data-biz-edit="${d.id}">
+          <div class="pnDealHead">
+            <div class="pnThumb">${thumb(d.photo)}</div>
+            <div class="pnGrow">
+              <span class="pnPill ${isOn?'pnActive':'pnPaused'}">${isOn?'Ativa no app':'Desativada'}</span>
+              <h3>${d.discount}% OFF · ${escapeHTML(d.terms)}</h3>
+              <label class="pnUploadBtn">Trocar imagem<input type="file" accept="image/*" data-upload-offer="${d.id}"></label>
+            </div>
+            <button type="button" class="pnBtnToggle ${isOn?'isOff':'isOn'}" data-toggle-offer="${d.id}">${isOn?'Desativar':'Ativar'}</button>
+          </div>
+          <div class="pnGrid2">
+            <label>Desconto (%)<input type="number" name="discount" min="1" max="90" value="${d.discount}" required></label>
+            <label>Compra mínima (R$)<input type="number" name="min" min="0" step="0.01" value="${d.min || 0}"></label>
+          </div>
+          <label>Texto do benefício<input type="text" name="terms" value="${escapeHTML(d.terms)}" required></label>
+          <label>Produtos participantes<input type="text" name="products" value="${escapeHTML(d.products)}"></label>
+          <label>Regras<textarea name="rule" rows="2">${escapeHTML(d.rule)}</textarea></label>
+          <label class="acCheck"><input type="checkbox" name="first" ${d.first?'checked':''}> Válido apenas na primeira compra</label>
+          <button class="pnBtn" type="submit">Salvar alterações</button>
+        </form>`
+      }).join('')
+    } else if (bizTab === 'new' && store) {
+      body = `<form class="pnCard pnForm" id="bizNewOffer">
+        <h2>Nova promoção em ${escapeHTML(store.name)}</h2>
+        <div class="pnGrid2">
+          <label>Desconto (%)<input type="number" name="discount" min="1" max="90" value="20" required></label>
+          <label>Compra mínima (R$)<input type="number" name="min" min="0" step="0.01" value="0"></label>
+        </div>
+        <label>Texto do benefício<input type="text" name="terms" placeholder="Ex.: no combo família" required></label>
+        <label>Produtos participantes<input type="text" name="products" placeholder="Ex.: Pizzas grandes e bebida"></label>
+        <label>Regras<textarea name="rule" rows="2" placeholder="Ex.: Válido de terça a quinta."></textarea></label>
+        <div class="pnImgRowInline">
+          <label>Imagem<select name="photo">${assetOptions(store.photo)}</select></label>
+          <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" id="bizNewPhotoFile"></label>
+        </div>
+        <label class="acCheck"><input type="checkbox" name="first"> Apenas na primeira compra</label>
+        <button class="pnBtn" type="submit">Publicar promoção</button>
+      </form>`
+    } else if (bizTab === 'metrics' && store) {
+      const topDeals = storeDeals.map((d, i) => ({ d, uses: Math.max(4, 24 - i * 9) }))
+      const totalUses = topDeals.reduce((s, x) => s + x.uses, 0)
+      const avgTicket = 92
+      const grossSales = totalUses * avgTicket
+      const discounts = Math.round(grossSales * ((storeDeals[0]?.discount || 20) / 100))
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Cupons validados</small><strong>${totalUses}</strong></div>
+        <div class="pnCard pnStatCard"><small>Vendas geradas</small><strong class="pnGreen">${money(grossSales)}</strong></div>
+        <div class="pnCard pnStatCard"><small>Descontos dados</small><strong>${money(discounts)}</strong></div>
+        <div class="pnCard pnStatCard"><small>Ofertas ativas</small><strong>${storeDeals.filter(d=>d.active!==false).length}/${storeDeals.length}</strong></div>
+      </div>
+      <section class="pnCard">
+        <h2>Promoções mais usadas (prévia)</h2>
+        <p>Quando o Supabase estiver ativo, estes números virão em tempo real das validações de QR Code.</p>
+        <div class="pnBarList">
+          ${topDeals.map(({d, uses}) => `<div class="pnBarRow">
+            <span>${d.discount}% OFF — ${escapeHTML(d.terms)}</span>
+            <b>${uses} usos</b>
+            <div class="pnBar"><i style="width:${Math.round((uses / (topDeals[0]?.uses || 1)) * 100)}%"></i></div>
+          </div>`).join('')}
+        </div>
+      </section>`
+    } else if (bizTab === 'feedback' && store) {
+      const fbLabels = { new:'Enviado', reviewing:'Em análise', done:'Implementado' }
+      const fbClasses = { new:'pnLeadNew', reviewing:'pnLeadContact', done:'pnActive' }
+      const mine = platformConfig.state.feedbacks.filter(f => f.storeName === store.name)
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="bizFeedbackForm">
+          <div class="pnCardHead"><h2>Enviar sugestão privada</h2><span class="pnPill pnActive">Só a NovaesWeb vê</span></div>
+          <p>Conta pra gente o que pode ficar melhor no site ou no painel da sua loja. Seu comentário <strong>não aparece publicamente</strong>.</p>
+          <label>Assunto
+            <select name="topic">
+              <option>Sugestão de melhoria</option>
+              <option>Nova função</option>
+              <option>Dúvida / Ajuda</option>
+              <option>Problema no painel</option>
+            </select>
+          </label>
+          <label>Como está sua experiência? (${fbRating}/5)</label>
+          <div class="pnStars" role="group" aria-label="Avaliação">
+            ${[1,2,3,4,5].map(n => `<button type="button" data-fb-rate="${n}" aria-pressed="${n<=fbRating}">${n<=fbRating?'★':'☆'}</button>`).join('')}
+          </div>
+          <label>Seu comentário ou ideia *
+            <textarea name="message" rows="4" required minlength="4" placeholder="Ex.: Seria legal poder programar promoções só para dias da semana..."></textarea>
+          </label>
+          <button type="submit" class="pnBtn pnBtnWide">Enviar para a NovaesWeb</button>
+        </form>
+        <section class="pnCard pnNoMargin">
+          <h2>Meus envios (${mine.length})</h2>
+          ${mine.length ? mine.map(f => `<div class="pnFbMine">
+            <div class="pnLeadTitleRow">
+              <span class="pnPill ${fbClasses[f.status]||'pnActive'}">${fbLabels[f.status]||f.status}</span>
+              <small>${escapeHTML(f.topic)} · ${'★'.repeat(f.rating||5)}</small>
+            </div>
+            <p>${escapeHTML(f.message)}</p>
+            ${f.adminReply?`<div class="pnFbReplyBox"><b>Resposta NovaesWeb:</b> ${escapeHTML(f.adminReply)}</div>`:''}
+          </div>`).join('') : '<p>Você ainda não enviou nenhuma sugestão.</p>'}
+        </section>
+      </div>`
+    } else if (bizTab === 'rules') {
+      const rulesHtml = typeof legalDocs !== 'undefined' ? legalDocs.partnerRulesHtml : ''
+      body = `<section class="pnCard">
+        <div class="pnCardHead"><h2>Regras da Parceria e do Cardápio</h2><span class="pnPill pnActive">✓ Aceito (v${rulesVer()})</span></div>
+        ${rulesHtml}
+      </section>`
+    } else if (bizTab === 'validate' && store) {
+      body = `<form class="pnCard pnForm" id="bizValidateForm">
+        <h2>Validar cupom (simulação)</h2>
+        <label>Código do cliente<input type="text" name="code" value="000 000" required></label>
+        <label>Benefício utilizado
+          <select name="dealId">${storeDeals.map(d => `<option value="${d.id}">${d.discount}% OFF — ${escapeHTML(d.terms)}</option>`).join('')}</select>
+        </label>
+        <label>Valor original da compra (R$)<input type="number" name="amount" min="1" step="0.01" value="100.00" required></label>
+        <button class="pnBtn" type="submit">Calcular e confirmar</button>
+        <div id="bizValidateResult"></div>
+      </form>`
+    }
+
+    return `<div class="pnShell">
+      <aside class="pnSide pnSideBiz">
+        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Business</strong><small>${escapeHTML(store?.name||'Loja')}</small></div></div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Business">${tabsHtml}</div>
+        <button type="button" class="pnSideLogout" data-panel-logout="login-business">${icon('back')}<span>Sair</span></button>
+      </aside>
+      <div class="pnMain">
+        <div class="pnHead">
+          <div>
+            <span class="pnEyebrow">BUSINESS · LOJISTA</span>
+            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':'Validar Cupom'}</h1>
+          </div>
+          <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-business">Sair</button>
+        </div>
+        <div class="pnTabs pnMobileOnly">${tabsHtml}</div>
+        ${body}
+        <footer class="pnFooter">
+          <span>© 2026 NovaesWeb · Novaes Connect</span>
+          <span>Conectado ao Supabase</span>
+        </footer>
+      </div>
+    </div>`
+  }
+
+  document.addEventListener('input', e => {
+    if (e.target.closest('#partnerLeadForm')) {
+      const name = e.target.name
+      if (name && name in leadDraft) {
+        if (name === 'whatsapp') {
+          e.target.value = formatWhatsapp(e.target.value)
+          leadDraft.whatsapp = e.target.value
+        } else {
+          leadDraft[name] = e.target.value
+        }
+      }
+      const nEl = document.querySelector('#wizPrevName')
+      const lEl = document.querySelector('#wizPrevLoc')
+      const dEl = document.querySelector('#wizPrevDeal')
+      const aEl = document.querySelector('#wizPrevAddr')
+      if (nEl) nEl.textContent = leadDraft.businessName.trim() || 'Sua empresa'
+      if (lEl) lEl.textContent = `${leadDraft.neighborhood.trim()||'Seu bairro'} · ${leadDraft.city.trim()||'Cidade'}`
+      if (dEl) dEl.textContent = leadDraft.benefitIdea.trim() || 'Sua promoção aparecerá aqui'
+      if (aEl) aEl.textContent = leadDraft.street.trim() ? `📍 ${leadDraft.street.trim()}${leadDraft.number.trim()?', '+leadDraft.number.trim():''}` : 'Preencha o endereço no passo 2 para ver aqui.'
+      return
+    }
+    if (e.target.closest('#adminNewStoreForm')) {
+      const form = e.target.closest('#adminNewStoreForm')
+      const nameEl = document.querySelector('#prevStoreName')
+      const metaEl = document.querySelector('#prevStoreMeta')
+      if (nameEl) nameEl.textContent = form.elements.name.value.trim() || 'Nome da loja'
+      if (metaEl) metaEl.textContent = `${form.elements.category.value} · ${form.elements.neighborhood.value.trim() || 'Bairro'}`
+      return
+    }
+    if (e.target.id === 'adminStoreSearch') {
+      adminSearch = e.target.value
+      adminLimit = 20
+      const grid = document.querySelector('#adminStoreGrid')
+      if (grid) grid.innerHTML = adminStoreListHtml()
+    }
+  })
+
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.pnRow[data-admin-open-store]')) {
+      e.preventDefault()
+      adminSelectedStore = e.target.dataset.adminOpenStore
+      render()
+    }
+  })
+
+  document.addEventListener('click', e => {
+    const logoutTo = e.target.closest('[data-panel-logout]')?.dataset.panelLogout
+    if (logoutTo) {
+      if (typeof supabaseAdapter !== 'undefined') supabaseAdapter.signOut()
+      setSession(null)
+      navigate('#' + logoutTo)
+      return
+    }
+    const toggleStore = e.target.closest('[data-toggle-store]')?.dataset.toggleStore
+    if (toggleStore) {
+      e.stopPropagation()
+      const next = platformConfig.state.businessStatus[toggleStore] === 'paused' ? 'active' : 'paused'
+      platformConfig.setBusinessStatus(toggleStore, next)
+      render()
+      return
+    }
+    const statusChip = e.target.closest('[data-admin-status]')?.dataset.adminStatus
+    if (statusChip) { adminStatusFilter = statusChip; adminLimit = 20; render(); return }
+    if (e.target.closest('[data-admin-view-toggle]')) { adminView = adminView === 'list' ? 'grid' : 'list'; render(); return }
+    if (e.target.closest('[data-admin-more]')) { adminLimit += 20; render(); return }
+    const atab = e.target.closest('[data-admin-tab]')?.dataset.adminTab
+    if (atab) { adminTab = atab; adminSelectedStore = ''; render(); return }
+    const btab = e.target.closest('[data-biz-tab]')?.dataset.bizTab
+    if (btab) { bizTab = btab; render(); return }
+    const openStore = e.target.closest('[data-admin-open-store]')?.dataset.adminOpenStore
+    if (openStore) { adminSelectedStore = openStore; render(); return }
+    if (e.target.closest('[data-admin-close-store]')) { adminSelectedStore = ''; render(); return }
+    const toggleOffer = e.target.closest('[data-toggle-offer]')?.dataset.toggleOffer
+    if (toggleOffer) {
+      const item = offers.find(o => o.id === toggleOffer)
+      if (item) {
+        platformConfig.setOfferActive(toggleOffer, item.active === false)
+        render()
+      }
+      return
+    }
+    const refreshBiz = e.target.closest('[data-refresh-biz-accounts]')
+    if (refreshBiz) {
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para listar os logins Business.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando logins Business…')
+      Promise.all([
+        supabaseAdapter.manageMerchant({ action: 'list' }),
+        supabaseAdapter.listRuleAcceptances().catch(() => [])
+      ])
+        .then(([res, acceptances]) => {
+          bizAccounts = Array.isArray(res?.accounts) ? res.accounts : []
+          ruleAcceptMap = Object.fromEntries((Array.isArray(acceptances) ? acceptances : []).map(a => [a.user_id, a.version]))
+          bizAccountsError = ''
+          bizAccountsLoaded = true
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          render()
+        })
+        .catch(err => {
+          bizAccountsError = err.message
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          render()
+        })
+      return
+    }
+    const bizSendReset = e.target.closest('[data-biz-send-reset]')?.dataset.bizSendReset
+    if (bizSendReset) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Enviando e-mail de senha…')
+      supabaseAdapter.manageMerchant({
+        action: 'send_reset',
+        email: bizSendReset,
+        redirect_to: `${location.origin}/#nova-senha`
+      })
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('E-mail enviado!', `<p>O Supabase enviou um link para <strong>${escapeHTML(bizSendReset)}</strong> definir uma nova senha.</p>`)
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível enviar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    const bizDel = e.target.closest('[data-biz-del]')?.dataset.bizDel
+    if (bizDel) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo acesso…')
+      supabaseAdapter.manageMerchant({ action: 'delete', user_id: bizDel })
+        .then(() => {
+          bizAccounts = bizAccounts.filter(a => a.user_id !== bizDel)
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Acesso removido', '<p>O login Business foi excluído com segurança.</p>')
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao excluir', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    const fbRate = Number(e.target.closest('[data-fb-rate]')?.dataset.fbRate)
+    if (fbRate) { fbRating = fbRate; render(); return }
+    const fbFilt = e.target.closest('[data-fb-filter]')?.dataset.fbFilter
+    if (fbFilt) { fbFilter = fbFilt; render(); return }
+    const fbDel = e.target.closest('[data-fb-delete]')?.dataset.fbDelete
+    if (fbDel) {
+      platformConfig.deleteFeedback(fbDel)
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.deleteFeedback(fbDel).catch(() => {})
+      }
+      render(); return
+    }
+    if (e.target.closest('[data-lead-again]')) { leadSent = false; leadStep = 1; leadDraft = emptyLeadDraft(); render(); return }
+    const newStoreOccBtn = e.target.closest('[data-newstore-occ]')?.dataset.newstoreOcc
+    if (newStoreOccBtn) {
+      const idx = newStoreOcc.indexOf(newStoreOccBtn)
+      if (idx >= 0) newStoreOcc.splice(idx, 1); else newStoreOcc.push(newStoreOccBtn)
+      render(); return
+    }
+    const draftOcc = e.target.closest('[data-draft-occ]')?.dataset.draftOcc
+    if (draftOcc) {
+      const idx = leadDraft.occasions.indexOf(draftOcc)
+      if (idx >= 0) leadDraft.occasions.splice(idx, 1); else leadDraft.occasions.push(draftOcc)
+      render(); return
+    }
+    const storeOccBtn = e.target.closest('[data-toggle-store-occ]')
+    if (storeOccBtn) {
+      platformConfig.toggleBusinessOccasion(storeOccBtn.dataset.toggleStoreOcc, storeOccBtn.dataset.occKey)
+      render(); return
+    }
+    const pickCat = e.target.closest('[data-pick-cat]')?.dataset.pickCat
+    if (pickCat) { leadDraft.category = pickCat; render(); return }
+    const pickIdea = e.target.closest('[data-pick-idea]')?.dataset.pickIdea
+    if (pickIdea) { leadDraft.benefitIdea = pickIdea; render(); return }
+    function validateWizardStep(targetStep) {
+      if (targetStep > 1 && leadDraft.businessName.trim().length < 2) {
+        leadStep = 1; render()
+        notice('Nome da empresa', '<p>Informe o nome comercial da sua empresa para continuar.</p>')
+        setTimeout(() => document.querySelector('#partnerLeadForm input[name="businessName"]')?.focus(), 100)
+        return false
+      }
+      if (targetStep > 2) {
+        const digits = String(leadDraft.whatsapp || '').replace(/\D/g, '')
+        if (!leadDraft.street.trim() || !leadDraft.number.trim() || !leadDraft.neighborhood.trim() || !leadDraft.city.trim()) {
+          leadStep = 2; render()
+          notice('Endereço incompleto', '<p>Preencha rua, número, bairro e cidade para nossa equipe localizar sua loja.</p>')
+          return false
+        }
+        if (leadDraft.ownerName.trim().length < 2 || digits.length < 10) {
+          leadStep = 2; render()
+          notice('Confira seu contato', '<p>Informe seu nome e um WhatsApp válido com DDD.</p>')
+          return false
+        }
+      }
+      return true
+    }
+    const nextStep = Number(e.target.closest('[data-lead-next]')?.dataset.leadNext)
+    if (nextStep) {
+      if (!validateWizardStep(nextStep)) return
+      leadStep = nextStep; render(); return
+    }
+    const gotoStep = Number(e.target.closest('[data-lead-goto]')?.dataset.leadGoto)
+    if (gotoStep) {
+      if (gotoStep > leadStep && !validateWizardStep(gotoStep)) return
+      leadStep = gotoStep; render(); return
+    }
+    const lFilter = e.target.closest('[data-lead-filter]')?.dataset.leadFilter
+    if (lFilter) { leadFilter = lFilter; render(); return }
+    const lApprove = e.target.closest('[data-lead-approve]')?.dataset.leadApprove
+    if (lApprove) {
+      const created = platformConfig.convertLeadToStore(lApprove)
+      notice('Lead aprovado!', created
+        ? `<p><strong>${escapeHTML(created.name)}</strong> foi adicionada à lista de lojas. Agora você pode ajustar a imagem dela na aba Lojas.</p>`
+        : '<p>Status atualizado para aprovado (loja já existia com este nome).</p>')
+      render()
+      return
+    }
+    const lDelete = e.target.closest('[data-lead-delete]')?.dataset.leadDelete
+    if (lDelete) {
+      platformConfig.deleteLead(lDelete)
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.deleteLead(lDelete).catch(() => {})
+      }
+      render(); return
+    }
+    if (e.target.closest('[data-admin-action="reset"]')) {
+      platformConfig.resetAll()
+    }
+  })
+
+  document.addEventListener('change', e => {
+    if (e.target.closest('#partnerLeadForm') && e.target.name === 'category') {
+      leadDraft.category = e.target.value; render(); return
+    }
+    if (e.target.name === 'sendInvite' && e.target.closest('#adminCreateBizForm')) {
+      const wrap = document.getElementById('adminBizPassWrap')
+      if (wrap) {
+        wrap.style.display = e.target.checked ? 'none' : 'block'
+        const inp = wrap.querySelector('input')
+        if (inp) inp.required = !e.target.checked
+      }
+      return
+    }
+    if (e.target.dataset.fbStatus) {
+      platformConfig.updateFeedback(e.target.dataset.fbStatus, { status: e.target.value })
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.updateFeedback(e.target.dataset.fbStatus, { status: e.target.value }).catch(() => {})
+      }
+      render(); return
+    }
+    if (e.target.dataset.leadStatus) {
+      platformConfig.updateLeadStatus(e.target.dataset.leadStatus, e.target.value)
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.updateLeadStatus(e.target.dataset.leadStatus, e.target.value).catch(() => {})
+      }
+      render(); return
+    }
+    if (e.target.id === 'adminCatFilter') { adminCatFilter = e.target.value; adminLimit = 20; render(); return }
+    if (e.target.id === 'bizStoreSelect') { bizStore = e.target.value; render(); return }
+    if (e.target.dataset.adminPhoto) { platformConfig.setBusinessPhoto(e.target.dataset.adminPhoto, e.target.value); render(); return }
+    if (e.target.dataset.bizStorePhoto) { platformConfig.setBusinessPhoto(e.target.dataset.bizStorePhoto, e.target.value); render(); return }
+    if (e.target.matches('[data-upload-hero]')) readImageFile(e.target, url => { platformConfig.updateHero({ photo: url }); render() })
+    else if (e.target.matches('[data-upload-store]')) readImageFile(e.target, url => { platformConfig.setBusinessPhoto(e.target.dataset.uploadStore, url); render() })
+    else if (e.target.matches('[data-upload-biz-store]')) readImageFile(e.target, url => { platformConfig.setBusinessPhoto(e.target.dataset.uploadBizStore, url); render() })
+    else if (e.target.matches('[data-upload-offer]')) readImageFile(e.target, url => { platformConfig.setOfferPhoto(e.target.dataset.uploadOffer, url); render() })
+    else if (e.target.id === 'bizNewPhotoFile') readImageFile(e.target, url => { pendingNewOfferPhoto = url })
+    else if (e.target.id === 'adminNewStorePhoto') readImageFile(e.target, url => { pendingNewStorePhoto = url })
+  })
+
+  document.addEventListener('submit', e => {
+    const form = e.target
+    if (form.id === 'acceptPartnerRulesForm') {
+      e.preventDefault()
+      const sess = getSession()
+      if (!sess) return
+      markRulesAccepted(sess.email)
+      if (sess.supabaseUid && typeof supabaseAdapter !== 'undefined') {
+        supabaseAdapter.acceptPartnerRules(sess.supabaseUid, bizStore, rulesVer()).catch(() => {})
+      }
+      notice('Bem-vindo ao Business!', '<p>Seu aceite das Regras da Parceria foi registrado com sucesso.</p>')
+      render()
+      return
+    }
+    if (form.dataset.roleRecover) {
+      e.preventDefault()
+      const role = form.dataset.roleRecover
+      const email = form.elements.email.value.trim()
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Enviando link de recuperação…')
+      supabaseAdapter.sendPasswordReset(email, `${location.origin}/#nova-senha`)
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          form.reset()
+          notice('E-mail enviado!', `<p>Se <strong>${escapeHTML(email)}</strong> estiver cadastrado, o Supabase enviou um link para criar sua nova senha.</p>`)
+          navigate(role === 'admin' ? '#login-admin' : '#login-business')
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao enviar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    if (form.id === 'newPasswordForm') {
+      e.preventDefault()
+      const p1 = form.elements.password.value
+      const p2 = form.elements.confirmPassword.value
+      if (p1 !== p2) {
+        notice('Senhas diferentes', '<p>Digite exatamente a mesma senha nos dois campos.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando nova senha…')
+      supabaseAdapter.updateOwnPassword(p1)
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          form.reset()
+          notice('Senha atualizada!', '<p>Sua nova senha foi salva com sucesso. Você já pode entrar na sua conta.</p>')
+          navigate('#login-business')
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível salvar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    if (form.id === 'adminCreateBizForm') {
+      e.preventDefault()
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para criar logins Business.</p>')
+        return
+      }
+      const sendInvite = Boolean(form.elements.sendInvite?.checked)
+      const payload = {
+        action: 'create',
+        full_name: form.elements.fullName.value.trim(),
+        store_name: form.elements.storeName.value,
+        email: form.elements.email.value.trim(),
+        password: sendInvite ? '' : (form.elements.password?.value || ''),
+        send_invite: sendInvite,
+        redirect_to: `${location.origin}/#nova-senha`
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show(sendInvite ? 'Enviando convite por e-mail…' : 'Criando login Business…')
+      supabaseAdapter.manageMerchant(payload)
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          form.reset()
+          bizAccounts.unshift({
+            user_id: res.user_id,
+            full_name: payload.full_name,
+            email: payload.email,
+            store_name: payload.store_name
+          })
+          notice('Login criado!', sendInvite
+            ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>#login-business</code>.</p>`
+            : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>${escapeHTML(location.origin)}/#login-business</code> com a senha definida.</p>`)
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          bizAccountsError = err.message
+          notice('Não foi possível criar', `<p>${escapeHTML(err.message)}</p>`)
+          render()
+        })
+      return
+    }
+    if (form.dataset.bizPass) {
+      e.preventDefault()
+      const user_id = form.dataset.bizPass
+      const password = form.elements.newPassword.value
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Alterando senha…')
+      supabaseAdapter.manageMerchant({ action: 'update_password', user_id, password })
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          form.reset()
+          notice('Senha atualizada!', '<p>O lojista já pode entrar com a nova senha em <code>#login-business</code>.</p>')
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao trocar senha', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    if (form.dataset.grantBiz) {
+      e.preventDefault()
+      const email = form.elements.bizEmail.value.trim()
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora no Supabase para liberar acessos Business.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Liberando acesso Business…')
+      supabaseAdapter.grantBusinessAccess(email)
+        .then(msg => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          form.reset()
+          notice('Acesso liberado!', `<p>${escapeHTML(typeof msg==='string'?msg:'Permissão Business concedida para '+email)}</p><p>O lojista já pode entrar em <code>${escapeHTML(location.origin)}/#login-business</code>.</p>`)
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível liberar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    if (form.id === 'bizFeedbackForm') {
+      e.preventDefault()
+      const sess = getSession()
+      const created = platformConfig.addFeedback({
+        storeName: bizStore,
+        authorEmail: sess?.email || '',
+        topic: form.elements.topic.value,
+        rating: fbRating,
+        message: form.elements.message.value
+      })
+      if (!created) return
+      form.reset()
+      fbRating = 5
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.insertFeedback(created).catch(() => {})
+      }
+      notice('Comentário enviado!', '<p>Sua sugestão foi enviada em particular para a equipe NovaesWeb. Obrigado por ajudar a melhorar a plataforma!</p>')
+      render()
+      return
+    }
+    if (form.dataset.fbReply) {
+      e.preventDefault()
+      platformConfig.updateFeedback(form.dataset.fbReply, { adminReply: form.elements.reply.value.trim() })
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.updateFeedback(form.dataset.fbReply, { admin_reply: form.elements.reply.value.trim() }).catch(() => {})
+      }
+      notice('Resposta salva', '<p>O lojista verá sua resposta privada na aba Sugestões do painel Business.</p>')
+      render()
+      return
+    }
+    if (form.id === 'partnerLeadForm') {
+      e.preventDefault()
+      const created = platformConfig.addLead(leadDraft)
+      if (!created) {
+        notice('Confira os dados', '<p>Volte aos passos anteriores e confira nome da empresa, endereço e WhatsApp com DDD.</p>')
+        return
+      }
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        supabaseAdapter.insertLead(created).catch(err => console.warn('Supabase lead sync pendente (rode schema.sql):', err.message))
+      }
+      leadSent = true
+      render()
+      return
+    }
+    if (form.dataset.roleLogin) {
+      e.preventDefault()
+      const role = form.dataset.roleLogin
+      const email = form.elements.email.value.trim()
+      const password = form.elements.password.value
+      const store = form.elements.store?.value || ''
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        if (typeof pageLoader !== 'undefined') pageLoader.show('Validando acesso no Supabase…')
+        supabaseAdapter.signIn(email, password)
+          .then(async auth => {
+            const roles = await supabaseAdapter.getUserRoles(auth?.user?.id).catch(() => [])
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            if (!roles.includes(role)) {
+              await supabaseAdapter.signOut()
+              notice('Acesso negado', `<p>Esta conta não possui permissão de <strong>${role}</strong> na tabela <code>user_roles</code>.</p>`)
+              return
+            }
+            setSession({ role, email, store, supabaseUid: auth?.user?.id || '' })
+            if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
+            form.reset()
+            navigate(role === 'admin' ? '#admin' : '#business')
+          })
+          .catch(err => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            notice('Não foi possível entrar', `<p>${escapeHTML(err.message)}</p><small>Confira se o usuário existe no Supabase Auth e se o schema.sql já foi executado.</small>`)
+          })
+        return
+      }
+      setSession({ role, email, store })
+      form.reset()
+      navigate(role === 'admin' ? '#admin' : '#business')
+      return
+    }
+    if (form.id === 'adminPlansForm') {
+      e.preventDefault()
+      const monthlyCents = Math.round(Number(form.elements.monthly.value) * 100)
+      const annualCents = Math.round(Number(form.elements.annual.value) * 100)
+      const freeCouponsLimit = Number(form.elements.freeLimit.value)
+      platformConfig.updatePlans({ monthlyCents, annualCents, freeCouponsLimit })
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        Promise.all([
+          supabaseAdapter.updatePlanPrice('individual_monthly', monthlyCents),
+          supabaseAdapter.updatePlanPrice('individual_annual', annualCents),
+          supabaseAdapter.updatePlatformSettings({ free_coupons_limit: freeCouponsLimit })
+        ]).catch(err => console.warn('Supabase plans update:', err.message))
+      }
+      notice('Regras salvas', '<p>Os valores e a regra do 1º cupom grátis foram atualizados.</p>')
+      render()
+    } else if (form.id === 'adminHeroForm') {
+      e.preventDefault()
+      const title = form.elements.heroTitle.value
+      const subtitle = form.elements.heroSubtitle.value
+      platformConfig.updateHero({ title, subtitle, photo: form.elements.heroPhoto.value })
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        supabaseAdapter.updatePlatformSettings({ hero_title: title, hero_subtitle: subtitle }).catch(() => {})
+      }
+      notice('Banner atualizado', '<p>A página inicial já exibe o novo banner.</p>')
+      render()
+    } else if (form.id === 'adminCatForm') {
+      e.preventDefault()
+      if (platformConfig.addCategory(form.elements.catName.value)) { form.reset(); render() }
+      else notice('Categoria já existe', '<p>Escolha outro nome.</p>')
+    } else if (form.id === 'adminNewStoreForm') {
+      e.preventDefault()
+      const created = platformConfig.addStoreByAdmin({
+        name: form.elements.name.value,
+        category: form.elements.category.value,
+        neighborhood: form.elements.neighborhood.value,
+        address: form.elements.address.value,
+        openHour: form.elements.openHour.value,
+        closeHour: form.elements.closeHour.value,
+        description: form.elements.description.value,
+        occasions: [...newStoreOcc],
+        photo: pendingNewStorePhoto || form.elements.photo.value
+      })
+      pendingNewStorePhoto = ''
+      newStoreOcc = ['familia', 'amigos']
+      if (created) {
+        adminTab = 'stores'
+        adminSelectedStore = created.name
+        notice('Loja adicionada', `<p><strong>${escapeHTML(created.name)}</strong> foi cadastrada e já aparece na lista de lojas.</p>`)
+        render()
+      } else {
+        notice('Nome já cadastrado', '<p>Já existe uma loja com esse nome.</p>')
+      }
+    } else if (form.dataset.bizEdit) {
+      e.preventDefault()
+      platformConfig.updateOfferByOwner(form.dataset.bizEdit, {
+        discount: Math.max(1, Math.min(90, Number(form.elements.discount.value) || 10)),
+        min: Math.max(0, Number(form.elements.min.value) || 0),
+        terms: form.elements.terms.value.trim(),
+        products: form.elements.products.value.trim(),
+        rule: form.elements.rule.value.trim(),
+        first: form.elements.first.checked
+      })
+      notice('Promoção atualizada', '<p>As alterações já aparecem no app.</p>')
+      render()
+    } else if (form.id === 'bizNewOffer') {
+      e.preventDefault()
+      const created = platformConfig.addOfferByOwner(bizStore, {
+        discount: form.elements.discount.value,
+        min: form.elements.min.value,
+        terms: form.elements.terms.value,
+        products: form.elements.products.value,
+        rule: form.elements.rule.value,
+        photo: pendingNewOfferPhoto || form.elements.photo.value,
+        first: form.elements.first.checked
+      })
+      pendingNewOfferPhoto = ''
+      if (created) {
+        bizTab = 'offers'
+        notice('Promoção publicada', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa no app.</p>`)
+        render()
+      }
+    } else if (form.id === 'bizValidateForm') {
+      e.preventDefault()
+      const dealItem = offers.find(o => o.id === form.elements.dealId.value)
+      const amount = Number(form.elements.amount.value)
+      if (!dealItem || !Number.isFinite(amount) || amount <= 0) return
+      const discountVal = Math.round(amount * dealItem.discount) / 100
+      document.querySelector('#bizValidateResult').innerHTML = `<div class="pnResult">
+        <strong class="pnGreen">Cupom validado (simulação)</strong>
+        <p>Original: ${money(amount)} · Desconto (${dealItem.discount}%): <b>−${money(discountVal)}</b> · Final: <b>${money(amount - discountVal)}</b></p>
+      </div>`
+    }
+  })
+
+  return {
+    admin,
+    business,
+    'seja-parceiro': partnerSignup,
+    'login-admin': () => roleLogin('admin'),
+    'login-business': () => roleLogin('business'),
+    'recuperar-admin': () => roleRecover('admin'),
+    'recuperar-business': () => roleRecover('business'),
+    'nova-senha': newPasswordScreen
+  }
+})()

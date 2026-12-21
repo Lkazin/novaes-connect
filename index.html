@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <link rel="icon" href="assets/logo-pin.png">
+  <meta name="theme-color" content="#FFFFFF">
+  <title>Novaes Connect by NovaesWeb</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="consumer.css?v=13">
+  <link rel="stylesheet" href="storefront.css?v=11">
+  <link rel="stylesheet" href="account.css?v=11">
+  <link rel="stylesheet" href="panels.css?v=20">
+  <script defer src="icons.js"></script>
+  <script defer src="cities.js"></script>
+  <script defer src="coordinates.js"></script>
+  <script defer src="catalog.js?v=10"></script>
+  <script defer src="legal.js?v=21"></script>
+  <script defer src="account.js?v=20"></script>
+  <script defer src="supabase-config.js?v=21"></script>
+  <script defer src="platform.js?v=21"></script>
+  <script defer src="storefront.js?v=10"></script>
+  <script defer src="discover.js?v=21"></script>
+  <script defer src="app.js?v=20"></script>
+</head>
+<body>
+  <div class="splash" aria-hidden="true">
+    <img src="assets/logo-novaes.png" alt="Novaes Connect">
+    <div class="splashBar"><i></i></div>
+    <small>Carregando ofertas da sua cidade…</small>
+  </div>
+  <div id="appLoader" class="appLoader" hidden aria-live="polite" aria-label="Carregando">
+    <div class="appLoaderCard">
+      <img src="assets/logo-pin.png" alt="">
+      <div class="splashBar"><i></i></div>
+      <span id="appLoaderText">Carregando…</span>
+    </div>
+  </div>
+  <main tabindex="-1"></main>
+  <nav aria-label="Principal"></nav>
+  <dialog aria-labelledby="title">
+    <h2 id="title"></h2><div id="message"></div>
+    <form method="dialog"><button class="primary">Entendi</button></form>
+  </dialog>
+</body>
+</html>

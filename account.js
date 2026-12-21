@@ -1,0 +1,337 @@
+// Protótipo isolado. Sem API, credenciais armazenadas ou autorização comercial.
+let useBenefit, accountStatus
+const accountScreens = (() => {
+  // Configuração lida dinamicamente do Admin (platformConfig) quando disponível
+  const fallbackConfig = { monthlyCents: 1200, annualCents: 12000, freeCouponsLimit: 1 }
+  const planConfig = new Proxy(fallbackConfig, {
+    get(target, prop) {
+      if (typeof platformConfig !== 'undefined' && prop in platformConfig.state) return platformConfig.state[prop]
+      return target[prop]
+    },
+    set(target, prop, value) {
+      if (typeof platformConfig !== 'undefined' && prop === 'freeCouponsLimit') {
+        platformConfig.updatePlans({ freeCouponsLimit: value })
+        return true
+      }
+      target[prop] = value
+      return true
+    }
+  })
+  let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
+  let selected = '', expires = 0, confirmed = null
+  let ledger = [], timer
+  let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
+  const initialsOf = name => name.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase() || 'NC'
+  // Restaura sessão real do Supabase Auth ao recarregar a página
+  function syncAuthFromStorage() {
+    if (typeof supabaseAdapter === 'undefined') return
+    const auth = supabaseAdapter.getAuthSession?.()
+    if (auth?.user) {
+      signed = true
+      memberEmail = auth.user.email || ''
+      member = auth.user.user_metadata?.full_name || memberEmail.split('@')[0] || 'Associado'
+      memberCity = auth.user.user_metadata?.city || ''
+      memberNeighborhood = auth.user.user_metadata?.neighborhood || ''
+      memberPhone = auth.user.user_metadata?.phone || ''
+    }
+  }
+  syncAuthFromStorage()
+  const go = page => {
+    history.pushState({}, '', '#'+page)
+    render()
+  }
+  const link = (to,label,primary=false) => `<a class="${primary?'acMain':'acLink'}" href="#${to}">${label}</a>`
+  const action = (key,label,primary=false) => `<button type="button" class="${primary?'acMain':'acLink'}" data-account="${key}">${label}</button>`
+  const wrap = (title,content) => {
+    clearInterval(timer)
+    return `<div class="accountPage"><div class="acHead"><h1>${title}</h1></div>${content}</div>`
+  }
+  const hasActivePaidPlan = () => signed && plan && paymentStatus === 'active'
+  const canUseFreeCoupon = () => signed && paymentStatus !== 'active' && freeCouponsUsed < planConfig.freeCouponsLimit
+  const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
+  const statusLabel = () => {
+    if (!signed) return 'Explore sem cadastro'
+    if (paymentStatus === 'active') return `Ativo · ${plan}`
+    if (paymentStatus === 'pending') return `Pagamento pendente · ${plan}`
+    const left = Math.max(0, planConfig.freeCouponsLimit - freeCouponsUsed)
+    return left ? `Conta gratuita · ${left} cupom grátis disponível` : 'Conta gratuita · Assinatura necessária'
+  }
+  const identity = () => `<section class="acPanel acIdentity"><div class="acAvatar">${signed?escapeHTML(initialsOf(member)):icon('user')}</div><div><strong>${signed?escapeHTML(member):'Visitante'}</strong><p>${statusLabel()}</p></div></section>`
+  const row = (key,label,symbol='user') => {
+    const attr = key.startsWith('#') ? 'href="'+key+'"' : 'data-account="'+key+'"'
+    const tag = key.startsWith('#') ? 'a':'button'
+    return `<${tag} ${attr}>${icon(symbol)}<span>${label}</span>${icon('right')}</${tag}>`
+  }
+  function profile() {
+    const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
+    return wrap('Meu perfil',`
+      ${identity()}
+      ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
+      <div class="acPanel acList">
+        <button data-action="city">${icon('pin')}<span>Onde moro: ${escapeHTML(city)}${district?' · '+escapeHTML(district):''}</span>${icon('right')}</button>
+        ${row('#carteira','Assinatura e carteirinha','gift')}
+        ${row('#qr','Meu QR Code','grid')}
+        ${row('#economia','Minha economia','tag')}
+        ${row('#avisos','Notificações','bell')}
+        ${row('invite',`Indicar amigos (${ref.count} ${ref.count===1?'indicado':'indicados'})`,'users')}
+        ${signed?row('logout','Sair da conta','back'):''}
+      </div>
+      <div class="acPanel acPartnerCta">
+        <div>
+          <strong>Tem uma empresa? É 100% grátis para entrar!</strong>
+          <p>Você não paga nada para divulgar sua loja, ganha marketing local e atrai novos clientes todos os dias.</p>
+        </div>
+        <a class="acMain" href="#seja-parceiro">Cadastrar minha empresa grátis</a>
+      </div>`)
+  }
+  const info = {
+    data:['Dados pessoais',() => escapeHTML(member)+' · '+escapeHTML(memberEmail)],
+    privacy:['Privacidade', () => typeof legalDocs!=='undefined' ? legalDocs.privacyHtml : 'Seus dados são protegidos com criptografia.'],
+    security:['Segurança','As permissões e sessões são validadas diretamente pelo Supabase Auth.'],
+    support:['Ajuda e suporte','Escolha uma oferta, gere seu QR Code e apresente no caixa do estabelecimento parceiro.'],
+    terms:['Termos de Uso', () => typeof legalDocs!=='undefined' ? legalDocs.termsHtml : 'Ao criar uma conta, você concorda com os Termos de Uso.'],
+    delete:['Exclusão de conta','Entre em contato com o suporte NovaesWeb para solicitar a exclusão definitiva dos seus dados (LGPD).'],
+    invite:['Indicar amigos',() => {
+      const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
+      const nextGoal = Math.max(0, 3 - (ref.count % 3))
+      return `<p><strong>Indique 3 amigos e ganhe 1 mês grátis!</strong></p>
+        <p>Seu código exclusivo: <strong>${escapeHTML(ref.code)}</strong></p>
+        <p>Pessoas indicadas pela sua conta: <strong class="acGreen">${ref.count}</strong> (faltam ${nextGoal===3?3:nextGoal} para o próximo mês grátis).</p>
+        <button type="button" class="acMain" data-account="simRef">Simular 1 nova indicação (teste)</button>`
+    }]
+  }
+  function auth(mode) {
+    const signup=mode==='cadastro', recovery=mode==='recuperar'
+    const title=signup?'Criar conta':recovery?'Recuperar senha':'Entrar'
+    const input=(label,type,extra='')=>`<label>${label}<input required type="${type}" ${extra}></label>`
+    return wrap(title,`<form class="acPanel acForm" data-auth="${mode}" autocomplete="on">
+      ${logo(false)}<p>${signup?'Crie sua conta gratuita para testar seu 1º cupom e acompanhar sua economia.':recovery?'Informe seu e-mail para receber o link de redefinição de senha.':'Entre na sua conta Novaes Connect para acessar sua carteirinha e QR Code.'}</p>
+      ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
+      ${input('E-mail','email','name="email" placeholder="voce@email.com"')}
+      ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"'):''}
+      ${recovery?'':input('Senha','password','name="password" minlength="6" placeholder="Mínimo de 6 caracteres" autocomplete="'+(signup?'new-password':'current-password')+'"')}
+      ${signup?`<label class="acCheck"><input type="checkbox" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
+      ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
+      <button class="acMain" type="submit">${recovery?'Enviar link de recuperação':title}</button>
+      ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta'):link('login','Voltar para entrar')}
+      ${link('explorar','Continuar explorando')}</form>`)
+  }
+  function join() {
+    const freeNote = planConfig.freeCouponsLimit > 0
+      ? `<p class="acFreeTag">1º cupom grátis para testar · Depois ${money(planConfig.monthlyCents/100)}/mês</p>`
+      : `<p class="acFreeTag">Acesso aos cupons por ${money(planConfig.monthlyCents/100)}/mês após pagamento confirmado</p>`
+    return `<section class="acPanel acHero">${logo(true)}<h2>O clube na sua mão</h2>
+      <p>Escolha uma oferta e apresente seu código no caixa. Acompanhe cada desconto em Minha Economia.</p>${freeNote}</section>
+      ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}`
+  }
+  function plans() {
+    const usedAll = freeCouponsUsed >= planConfig.freeCouponsLimit
+    return `<section class="acPanel acWarn">
+        <strong>${paymentStatus==='pending'?'Aguardando confirmação do pagamento':usedAll?'Cupom grátis utilizado':'Assinatura necessária para cupons'}</strong>
+        <p>${paymentStatus==='pending'
+          ? `Seu plano ${plan} está pendente. Na versão real, o cupom só é liberado depois que o servidor confirmar o pagamento via Pix ou cartão.`
+          : usedAll
+            ? `Você já usou seu benefício gratuito. Para continuar usando cupons, ative o plano de ${money(planConfig.monthlyCents/100)}/mês.`
+            : `Para liberar cupons ilimitados, escolha um plano. Valores de referência, sem cobrança real nesta demonstração.`}</p>
+      </section>
+      ${paymentStatus==='pending'?`<section class="acPanel">
+        <strong>Confirmar pagamento (apenas teste)</strong>
+        <p>Não há cobrança real nesta prévia. Este botão simula a confirmação vinda do servidor para você testar o desbloqueio.</p>
+        ${action('confirmPayment','Simular pagamento confirmado',true)}
+        ${action('cancelPending','Escolher outro plano')}
+      </section>`:`
+      <section class="acPanel">
+        <strong>Individual · Mensal — ${money(planConfig.monthlyCents/100)}/mês</strong>
+        <p>Acesso a todos os cupons do clube após confirmação do pagamento.</p>
+        ${action('Mensal','Selecionar plano mensal',true)}
+      </section>
+      <section class="acPanel">
+        <strong>Individual · Anual — ${money(planConfig.annualCents/100)}/ano</strong>
+        <p>Equivale a ${money(planConfig.annualCents/1200)}/mês (2 meses de economia).</p>
+        ${action('Anual','Selecionar plano anual')}
+      </section>`}
+      ${canUseFreeCoupon()?`<section class="acPanel acFreeBox">
+        <strong class="acGreen">Testar com 1 cupom grátis</strong>
+        <p>Experimente o fluxo real antes de pagar. Após usar este cupom, os próximos exigirão assinatura ativa.</p>
+        ${action('useFree','Usar meu cupom grátis')}
+      </section>`:''}
+      <details class="acPanel acForm"><summary>Testar regra: ${planConfig.freeCouponsLimit?'Com 1 cupom grátis':'Somente após pagamento'}</summary>
+        <p>Alterne para comparar a experiência antes de decidir o modelo oficial.</p>
+        ${action('toggleFreeRule', planConfig.freeCouponsLimit?'Mudar para: só após pagamento':'Mudar para: liberar 1 cupom grátis')}
+      </details>`
+  }
+  function wallet() {
+    return wrap('Carteirinha',!signed?join():!hasActivePaidPlan()?plans():`
+      <section class="acPanel acHero">${logo(true)}
+        <div class="acAvatar">${escapeHTML(initialsOf(member))}</div><h2>${escapeHTML(member)}</h2>
+        <p>Nº DEMO 0042 · Individual ${plan}</p>
+        <p>Ativa na simulação · Até ${new Date(Date.now()+(plan==='Mensal'?30:365)*86400000).toLocaleDateString('pt-BR')}</p>
+      </section>${link('qr','Gerar QR Code',true)}${link('economia','Ver economia')}${action('change','Testar outro plano')}`)
+  }
+  const timeLeft=()=>Math.max(0,Math.ceil((expires-Date.now())/1000))
+  function countdown() {
+    clearInterval(timer)
+    timer=setInterval(()=>{
+      const status=document.querySelector('#acClock')
+      if(!status || !timeLeft()) {
+        clearInterval(timer)
+        if(status) render()
+      } else status.textContent=timeLeft()+' s'
+    },500)
+  }
+  function qr() {
+    const title='Meu QR Code'
+    if(!signed) return wrap(title,join())
+    if(confirmed) return wrap(title,`<section class="acPanel"><strong class="acGreen">Simulação concluída</strong><h2>${confirmed.name}</h2>
+      <p>Economia simulada de ${money(confirmed.saving/100)}. O código foi encerrado.${confirmed.usedFree?' Seu cupom grátis foi utilizado — para os próximos, ative a assinatura de '+money(planConfig.monthlyCents/100)+'/mês.':''}</p></section>
+      ${link('economia','Ver minha economia',true)}${hasActivePaidPlan()?action('reset','Escolher outra oferta'):link('carteira','Ver planos de assinatura')}`)
+    if(!canGenerateQr()) return wrap(title,plans())
+    const item=offers.find(o=>o.id===selected) || offers[0]
+    if(!item) return wrap(title,'<p>Sem ofertas disponíveis.</p>')
+    const isFreeRun = !hasActivePaidPlan()
+    if(timeLeft()) {
+      const page=wrap(title,`<section class="acPanel acTicket">
+        ${isFreeRun?'<span class="acBadgeFree">1º cupom grátis</span>':''}
+        <h2>${item.name}</h2><p>${item.discount}% de desconto ${item.terms}</p>
+        <div class="acCode" aria-label="Ilustração sem validade"><b>DEMO</b></div>
+        <strong>000 000</strong><p>Código ilustrativo · <span id="acClock">${timeLeft()} s</span></p>
+        <p>Na versão final, apresente ao funcionário. Nesta prévia, simule a confirmação de uma compra de R$ 100,00.</p>
+        ${action('confirm','Simular confirmação',true)}${action('reset','Cancelar código')}</section>`)
+      countdown()
+      return page
+    }
+    return wrap(title,`<section class="acPanel acForm">
+      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> escolha um estabelecimento para testar antes de assinar.</p>':''}
+      ${expires?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
+      <label>1. Estabelecimento<select id="acStore">${offers.filter((o,i)=>offers.findIndex(x=>x.name===o.name)===i).map(o=>`<option value="${o.id}" ${item.name===o.name?'selected':''}>${o.name}</option>`).join('')}</select></label>
+      <label>2. Benefício<select id="acDeal">${offers.filter(o=>o.name===item.name).map(o=>`<option value="${o.id}" ${o.id===item.id?'selected':''}>${o.discount}% de desconto ${o.terms}</option>`).join('')}</select></label>
+      <p>O código de teste dura 60 segundos. O uso é apenas ilustrativo.</p>
+      ${action('generate','Gerar QR Code',true)}${link('carteira','Ver assinatura e carteirinha')}</section>`)
+  }
+  function economy() {
+    const sum=rows=>money(rows.reduce((total,r)=>total+r.saving,0)/100)
+    const today=new Date()
+    const year=ledger.filter(r=>r.at.getFullYear()===today.getFullYear())
+    const month=year.filter(r=>r.at.getMonth()===today.getMonth())
+    return wrap('Minha economia',`
+      <section class="acPanel acHero"><p>Economia simulada total</p><strong class="acTotal">${sum(ledger)}</strong>
+      <p>Apenas exercícios confirmados nesta sessão. Nenhuma compra real.</p></section>
+      <div class="acStats">${[['Neste mês',sum(month)],['Neste ano',sum(year)],['Benefícios',ledger.length],['Empresas',new Set(ledger.map(r=>r.name)).size]].map(([label,value])=>`<div class="acPanel"><p>${label}</p><strong>${value}</strong></div>`).join('')}</div>
+      <details class="acPanel acForm"><summary>Comparar economia e mensalidade</summary>
+      <label>Mensalidade hipotética (R$)<input type="number" min="0" step="0.01" id="monthlyFee" placeholder="Informe um valor"></label>
+      <output id="netSaving" aria-live="polite">Simulação sem cobrança. Use um valor de sua escolha.</output></details>
+      <h2>Histórico de testes</h2>${ledger.map(r=>`<section class="acPanel"><strong>${r.name}</strong><p>${r.at.toLocaleString('pt-BR')}</p><p>Original ${money(100)} · Desconto ${money(r.saving/100)} · Final ${money((10000-r.saving)/100)}</p></section>`).join('') || '<p>Você ainda não simulou compras.</p>'}
+      ${action('reset','Testar um benefício',true)}${link('explorar','Explorar ofertas')}`)
+  }
+  document.addEventListener('input',e=>{
+    if(e.target.id!=='monthlyFee')return
+    const today=new Date()
+    const total=ledger.filter(r=>r.at.getMonth()===today.getMonth()&&r.at.getFullYear()===today.getFullYear()).reduce((n,r)=>n+r.saving,0)
+    const balance=total-Math.round(e.target.valueAsNumber*100)
+    document.querySelector('#netSaving').textContent=e.target.validity.valid&&Number.isSafeInteger(balance)?
+      'Saldo simulado neste mês: '+money(balance/100):'Informe uma mensalidade válida.'
+  })
+  document.addEventListener('submit',event=>{
+    const form=event.target
+    if(!form.dataset.auth) return
+    event.preventDefault()
+    const mode = form.dataset.auth
+    const emailVal = form.elements.email?.value?.trim() || ''
+    const passVal = form.elements.password?.value || ''
+    const nameVal = form.elements.fullName?.value?.trim() || ''
+    const phoneVal = form.elements.phone?.value?.trim() || ''
+    const cityVal = form.elements.city?.value?.trim() || ''
+    const neighVal = form.elements.neighborhood?.value?.trim() || ''
+    const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
+
+    if(mode==='recuperar') {
+      if(!hasSb) return notice('Indisponível','<p>Conecte o Supabase para recuperar senhas.</p>')
+      if(typeof pageLoader!=='undefined') pageLoader.show('Enviando link de recuperação…')
+      supabaseAdapter.request('/auth/v1/recover',{method:'POST',useUserToken:false,body:JSON.stringify({email:emailVal})})
+        .then(()=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); form.reset(); go('login'); notice('E-mail enviado','<p>Se este e-mail estiver cadastrado, enviamos um link para redefinir sua senha.</p>') })
+        .catch(err=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); notice('Erro ao recuperar',`<p>${escapeHTML(err.message)}</p>`) })
+      return
+    }
+    if(hasSb) {
+      if(typeof pageLoader!=='undefined') pageLoader.show(mode==='cadastro'?'Criando sua conta…':'Entrando…')
+      const req = mode==='cadastro'
+        ? supabaseAdapter.signUp(emailVal, passVal, { full_name: nameVal, phone: phoneVal, city: cityVal, neighborhood: neighVal })
+        : supabaseAdapter.signIn(emailVal, passVal)
+      req.then(res => {
+        if(typeof pageLoader!=='undefined') pageLoader.hide()
+        if(mode==='cadastro' && !res?.access_token) {
+          form.reset()
+          go('login')
+          notice('Confirme seu e-mail','<p>Enviamos um link de confirmação para <strong>'+escapeHTML(emailVal)+'</strong>. Após confirmar, volte aqui e entre com sua senha.</p>')
+          return
+        }
+        member = nameVal || res?.user?.user_metadata?.full_name || emailVal.split('@')[0]
+        memberEmail = emailVal
+        signed = true
+        form.reset()
+        go(selected ? 'qr' : 'carteira')
+      }).catch(err => {
+        if(typeof pageLoader!=='undefined') pageLoader.hide()
+        notice('Não foi possível acessar', `<p>${escapeHTML(err.message)}</p>`)
+      })
+      return
+    }
+    if(nameVal) member = nameVal
+    if(emailVal) memberEmail = emailVal
+    form.reset()
+    signed=true
+    go(selected?'qr':'carteira')
+  })
+  document.addEventListener('change',event=>{
+    if(event.target.id==='acDeal') selected=event.target.value
+    if(event.target.id==='acStore') {
+      selected=event.target.value
+      render()
+      document.querySelector('#acDeal')?.focus()
+    }
+  })
+  document.addEventListener('click',event=>{
+    const key=event.target.closest('[data-account]')?.dataset.account
+    if(!key) return
+    if(Object.hasOwn(info,key)) {
+      const [title, body] = info[key]
+      return notice(title, typeof body === 'function' ? body() : body)
+    }
+    switch(key) {
+      case 'logout':
+        if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
+        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
+      case 'simRef':
+        if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
+        dialog.close()
+        render()
+        break
+      case 'change': case 'cancelPending': plan='';paymentStatus='none';expires=0;confirmed=null;render();break
+      case 'Mensal': case 'Anual': plan=key;paymentStatus='pending';render();break
+      case 'confirmPayment': paymentStatus='active';go(selected?'qr':'carteira');break
+      case 'useFree': go('qr');break
+      case 'toggleFreeRule': planConfig.freeCouponsLimit = planConfig.freeCouponsLimit ? 0 : 1; render(); break
+      case 'generate':
+        if(!canGenerateQr()) return render()
+        selected=document.querySelector('#acDeal').value;expires=Date.now()+60000;render();break
+      case 'reset': confirmed=null;expires=0;selected='';go('qr');break
+      case 'confirm': {
+        if(!timeLeft() || !canGenerateQr()) return render()
+        const item=offers.find(o=>o.id===selected)
+        const usedFree=!hasActivePaidPlan()
+        if(usedFree) freeCouponsUsed+=1
+        expires=0
+        confirmed={name:item.name,saving:item.discount*100,at:new Date(),usedFree}
+        ledger.unshift(confirmed)
+        render()
+        break
+      }
+    }
+  })
+  accountStatus = () => ({signed, statusLabel: statusLabel(), hasActivePaidPlan: hasActivePaidPlan(), canUseFreeCoupon: canUseFreeCoupon()})
+  useBenefit = item => {selected=item.id;expires=0;confirmed=null;go("qr")}
+  return {perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
+})()
+
+
+

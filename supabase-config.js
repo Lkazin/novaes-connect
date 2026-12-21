@@ -1,0 +1,283 @@
+// Configuração pública do Supabase (Novaes Connect)
+// Somente URL do projeto e chave publicável (anon/publishable) devem ficar no frontend.
+// NUNCA coloque a service_role key ou senha do Postgres aqui.
+window.NOVAES_SUPABASE_CONFIG = {
+  url: 'https://dlwmieuyezqnwdqvajrb.supabase.co',
+  anonKey: 'sb_publishable_Xn0Qw_MCQ6vt0CV7Q1UIfw_242EcdWu'
+}
+
+const supabaseAdapter = (() => {
+  const cfg = window.NOVAES_SUPABASE_CONFIG
+  const sessionKey = 'novaes.sbSession'
+  const isConfigured = () => Boolean(cfg && cfg.url && cfg.anonKey)
+  const baseUrl = () => cfg.url.replace(/\/$/, '')
+
+  function getAuthSession() {
+    try { return JSON.parse(sessionStorage.getItem(sessionKey)) || null } catch { return null }
+  }
+  function setAuthSession(data) {
+    try {
+      if (data) sessionStorage.setItem(sessionKey, JSON.stringify(data))
+      else sessionStorage.removeItem(sessionKey)
+    } catch {}
+  }
+
+  function buildHeaders(extra = {}, useUserToken = true) {
+    const auth = useUserToken ? getAuthSession() : null
+    const headers = {
+      apikey: cfg.anonKey,
+      'Content-Type': 'application/json',
+      ...extra
+    }
+    if (auth?.access_token) headers.Authorization = `Bearer ${auth.access_token}`
+    return headers
+  }
+
+  async function request(path, options = {}) {
+    if (!isConfigured()) throw new Error('Supabase não configurado.')
+    const res = await fetch(`${baseUrl()}${path}`, {
+      ...options,
+      headers: buildHeaders(options.headers || {}, options.useUserToken !== false)
+    })
+    const text = await res.text()
+    let data = null
+    try { data = text ? JSON.parse(text) : null } catch { data = text }
+    if (!res.ok) {
+      const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `Erro Supabase (${res.status})`
+      throw new Error(msg)
+    }
+    return data
+  }
+
+  async function signIn(email, password) {
+    const data = await request('/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      useUserToken: false,
+      body: JSON.stringify({ email, password })
+    })
+    setAuthSession(data)
+    return data
+  }
+
+  async function signUp(email, password, metadata = {}) {
+    const data = await request('/auth/v1/signup', {
+      method: 'POST',
+      useUserToken: false,
+      body: JSON.stringify({ email, password, data: metadata })
+    })
+    if (data?.access_token) setAuthSession(data)
+    return data
+  }
+
+  async function signOut() {
+    const auth = getAuthSession()
+    if (auth?.access_token) {
+      try {
+        await request('/auth/v1/logout', { method: 'POST' })
+      } catch {}
+    }
+    setAuthSession(null)
+  }
+
+  async function getUserRoles(userId) {
+    if (!userId) return []
+    const rows = await request(`/rest/v1/user_roles?select=role&user_id=eq.${encodeURIComponent(userId)}`)
+    return Array.isArray(rows) ? rows.map(r => r.role) : []
+  }
+
+  async function insertLead(lead) {
+    return request('/rest/v1/business_leads', {
+      method: 'POST',
+      useUserToken: false,
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        business_name: lead.businessName,
+        category: lead.category,
+        city: lead.city,
+        neighborhood: lead.neighborhood,
+        street: lead.street,
+        number: lead.number,
+        reference: lead.reference,
+        owner_name: lead.ownerName,
+        whatsapp: lead.whatsapp,
+        email: lead.email || null,
+        social: lead.social || null,
+        benefit_idea: lead.benefitIdea || null,
+        occasions: Array.isArray(lead.occasions) ? lead.occasions : [],
+        notes: lead.notes || null,
+        status: 'new'
+      })
+    })
+  }
+
+  async function insertFeedback(fb) {
+    return request('/rest/v1/merchant_feedback', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        topic: fb.topic,
+        rating: fb.rating,
+        message: fb.message,
+        status: 'new'
+      })
+    })
+  }
+
+  async function listLeads() {
+    return request('/rest/v1/business_leads?select=*&order=created_at.desc')
+  }
+
+  async function listFeedbacks() {
+    return request('/rest/v1/merchant_feedback?select=*&order=created_at.desc')
+  }
+
+  async function getPublicBootstrap() {
+    const [plans, settings] = await Promise.all([
+      request('/rest/v1/plans?select=code,name,price_cents,interval,active', { useUserToken: false }),
+      request('/rest/v1/platform_settings?select=*&id=eq.1', { useUserToken: false })
+    ])
+    return {
+      plans: Array.isArray(plans) ? plans : [],
+      settings: Array.isArray(settings) ? settings[0] : settings
+    }
+  }
+
+  async function updatePlanPrice(code, priceCents) {
+    return request(`/rest/v1/plans?code=eq.${encodeURIComponent(code)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ price_cents: Math.round(priceCents) })
+    })
+  }
+
+  async function updatePlatformSettings(patch) {
+    return request('/rest/v1/platform_settings?id=eq.1', {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(patch)
+    })
+  }
+
+  async function updateLeadStatus(id, status) {
+    return request(`/rest/v1/business_leads?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ status })
+    })
+  }
+
+  async function deleteLead(id) {
+    return request(`/rest/v1/business_leads?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async function updateFeedback(id, patch) {
+    return request(`/rest/v1/merchant_feedback?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(patch)
+    })
+  }
+
+  async function deleteFeedback(id) {
+    return request(`/rest/v1/merchant_feedback?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' })
+  }
+
+  async function grantBusinessAccess(email) {
+    return request('/rest/v1/rpc/grant_business_access', {
+      method: 'POST',
+      body: JSON.stringify({ target_email: email })
+    })
+  }
+
+  // Edge Function segura: admin-manage-merchant (usa service_role APENAS no servidor do Supabase)
+  async function manageMerchant(payload) {
+    return request('/functions/v1/admin-manage-merchant', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
+  }
+
+  const recoveryKey = 'novaes.recoveryToken'
+  function getRecoveryToken() {
+    try { return sessionStorage.getItem(recoveryKey) || '' } catch { return '' }
+  }
+  function clearRecoveryToken() {
+    try { sessionStorage.removeItem(recoveryKey) } catch {}
+  }
+  function captureRecoveryFromHash() {
+    const hash = location.hash || ''
+    if (!hash.includes('access_token=') || !hash.includes('type=recovery')) return false
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const token = params.get('access_token')
+    if (token) {
+      try { sessionStorage.setItem(recoveryKey, token) } catch {}
+      history.replaceState(null, '', '#nova-senha')
+      return true
+    }
+    return false
+  }
+
+  async function sendPasswordReset(email, redirectTo) {
+    const target = redirectTo || `${location.origin}/#nova-senha`
+    return request(`/auth/v1/recover?redirect_to=${encodeURIComponent(target)}`, {
+      method: 'POST',
+      useUserToken: false,
+      body: JSON.stringify({ email })
+    })
+  }
+
+  async function updateOwnPassword(password) {
+    const token = getRecoveryToken() || getAuthSession()?.access_token
+    if (!token) throw new Error('Link de recuperação expirado ou inválido. Solicite um novo e-mail.')
+    const res = await request('/auth/v1/user', {
+      method: 'PUT',
+      useUserToken: false,
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ password })
+    })
+    clearRecoveryToken()
+    return res
+  }
+
+  async function acceptPartnerRules(userId, storeName, version = '1.0') {
+    return request('/rest/v1/partner_rule_acceptances', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ user_id: userId, store_name: storeName, version })
+    })
+  }
+
+  async function listRuleAcceptances() {
+    return request('/rest/v1/partner_rule_acceptances?select=user_id,store_name,version,accepted_at')
+  }
+
+  return {
+    isConfigured,
+    getAuthSession,
+    getRecoveryToken,
+    clearRecoveryToken,
+    captureRecoveryFromHash,
+    request,
+    signIn,
+    signUp,
+    signOut,
+    getUserRoles,
+    getPublicBootstrap,
+    updatePlanPrice,
+    updatePlatformSettings,
+    insertLead,
+    updateLeadStatus,
+    deleteLead,
+    insertFeedback,
+    updateFeedback,
+    deleteFeedback,
+    listLeads,
+    listFeedbacks,
+    grantBusinessAccess,
+    manageMerchant,
+    sendPasswordReset,
+    updateOwnPassword,
+    acceptPartnerRules,
+    listRuleAcceptances
+  }
+})()

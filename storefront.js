@@ -1,0 +1,158 @@
+// Vitrine pública. Dados do catálogo são demonstrativos e nunca acionam contatos externos.
+function storeOffers(o) {
+  return offers.filter(item => item.name === o.name)
+}
+
+function storeHours(o) {
+  return [o.openHour, o.closeHour].map(hour => String(hour).padStart(2, '0') + 'h').join(' – ')
+}
+
+function storeAddress(o) {
+  return [o.address, o.neighborhood, city === nationwide ? 'Nova Santa Rita, RS' : city].join(' · ')
+}
+
+function storePhotos(o) {
+  return [...new Set([o.photo, ...(o.gallery || []), ...storeOffers(o).map(item => item.photo)])]
+}
+
+function storeCover(o) {
+  return `<div class="photo cover nc-cover">
+    ${photo(o)}
+    <button data-action="back" aria-label="Voltar">${icon('back')}</button>
+    <span class="nc-label">Demonstração</span>
+    ${favorite(o)}
+  </div>`
+}
+
+function storeUse(o) {
+  return `<button class="primary" data-action="join" data-id="${o.id}">Utilizar benefício ${icon('right')}</button>`
+}
+
+function storeBenefit(o) {
+  return `<section class="nc-box nc-deal">
+    <a href="#oferta/${o.id}">
+      <span class="nc-tag">${icon('tag')}</span>
+      <div><h3>${deal(o)}</h3><small>Ver oferta e regras</small></div>${icon('right')}
+    </a>
+    <p>${o.rule}</p>
+    ${storeUse(o)}
+  </section>`
+}
+
+function storefront(o) {
+  const initials = o.name.split(/\s+/).slice(0,2).map(word => word[0]).join('')
+  const open = isOpen(o)
+  const menu = /pizza|restaur|sorvet|açaí|cafeter|padaria|hambúrg|hamburg/i.test(o.category)
+  return `${storeCover(o)}
+  <div class="nc-shop">
+    <header class="nc-heading">
+      <span aria-hidden="true" class="nc-logo">${initials}</span>
+      <div><small>${o.category} · ${o.km} km</small><h1>${o.name}</h1></div>
+    </header>
+    <p>${o.description}</p>
+    ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${storeHours(o)}</div>
+    <div class="nc-controls">
+      <button data-store="address">${icon('pin')} Localização</button>
+      <button data-store="share"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8 11l7-5M8 13l7 5"/></svg>Compartilhar</button>
+    </div>
+    <h2>Benefícios disponíveis</h2>
+    ${storeOffers(o).map(storeBenefit).join('')}
+    <h2>Galeria</h2>
+    <div class="nc-gallery">${storePhotos(o).map((asset,i)=>`<button class="photo" data-store="zoom" data-index="${i}" aria-label="Ampliar foto ${i+1} de ${o.name}">${photo({...o,photo:asset})}</button>`).join('')}</div>
+    <h2>Visite a empresa</h2>
+    <div class="nc-box">
+      <p>${storeAddress(o)}</p>
+      <button class="nc-menu" data-store="menu">${menu?'Cardápio digital':'Produtos e serviços'} ${icon('right')}</button>
+      <details><summary>Contatos e redes sociais</summary>
+        <p>Empresa fictícia. Os canais abaixo são ilustrativos.</p>
+        <dl><dt>Telefone</dt><dd>(00) 0000-0000</dd><dt>WhatsApp</dt><dd>(00) 90000-0000</dd>
+        <dt>Instagram</dt><dd>@${o.id}_exemplo</dd>
+        <dt>Site oficial</dt><dd>${o.id}.example</dd></dl>
+      </details>
+    </div>
+  </div>`
+}
+
+function detail(o) {
+  const minimum = o.min ? money(o.min) : 'Sem mínimo'
+  return `${storeCover(o)}
+    <div class="nc-shop">
+      <a class="nc-company" href="#empresa/${storeOffers(o)[0].id}">${o.name} ${icon('right')}</a>
+      <p>${o.neighborhood} · ${city === nationwide ? 'Nova Santa Rita, RS' : city} · ${o.km} km</p>
+      <section class="nc-highlight">
+        <h1>${deal(o)}</h1>
+        <p>${icon('users')} 1º cupom grátis para testar · Depois R$ 12,00/mês</p>
+      </section>
+      ${storeUse(o)}
+      <h2>Regras da oferta</h2>
+      <section class="nc-box">
+        <p>${o.rule} Não cumulativo com outras promoções.</p>
+        <dl>
+          <dt>Participam</dt><dd>${o.products}</dd>
+          <dt>Válido até</dt><dd>${o.expires}</dd>
+          <dt>Horário diário</dt><dd>${storeHours(o)}</dd>
+          <dt>Limite</dt><dd>${o.limit}</dd>
+          <dt>Compra mínima</dt><dd>${minimum}</dd>
+          <dt>Primeira compra</dt><dd>${o.first?'Obrigatória':'Não exigida'}</dd>
+        </dl>
+      </section>
+      <details class="nc-box nc-calculator"><summary>Simular minha economia</summary>
+        <label>Valor dos itens participantes (R$)
+          <input id="store-amount" data-store-amount="${o.id}" type="text" inputmode="decimal" maxlength="12" value="100,00">
+        </label>
+        <output for="store-amount">${storeSavings(o,'100,00')}</output>
+      </details>
+      ${steps}
+    </div>`
+}
+
+function storeSavings(o, amount) {
+  const value = amount.trim()
+  const cents = Math.round(Number(value.replace(',', '.')) * 100)
+  if (!/^\d{1,9}([.,]\d{1,2})?$/.test(value) || cents < 1) return 'Informe um valor positivo, como 50,00.'
+  if (cents < Math.round(o.min * 100)) return 'Compra mínima de ' + money(o.min) + '.'
+  const discount = Math.round(cents * o.discount / 100)
+  return `Você economizaria ${money(discount/100)} e pagaria ${money((cents-discount)/100)}.`
+}
+
+document.addEventListener('input', event => {
+  const field = event.target.closest('[data-store-amount]')
+  if (!field) return
+  const o = offers.find(item => item.id === field.dataset.storeAmount)
+  field.closest('details').querySelector('output').textContent = storeSavings(o,field.value)
+})
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-store]')
+  if (!button) return
+  const o = offers.find(item => location.hash === '#empresa/' + item.id)
+  if (!o) return
+  switch(button.dataset.store) {
+    case 'address':
+      notice('Localização demonstrativa', `<p>${storeAddress(o)}</p><p>Distância ilustrativa de ${o.km} km. Este endereço fictício não possui rota real.</p>`)
+      break
+    case 'zoom': {
+      const asset = storePhotos(o)[Number(button.dataset.index)]
+      notice(o.name, `<div class="photo nc-zoom">${photo({...o,photo:asset})}</div>`)
+      break
+    }
+    case 'menu':
+      notice(button.textContent.trim(), storeOffers(o).map(item => `<p><strong>${item.products}</strong><br>${deal(item)}</p>`).join('') + '<small>Catálogo demonstrativo. Pedidos indisponíveis.</small>')
+      break
+    case 'share': {
+      const url = location.href
+      const title = o.name + ' · Novaes Connect (demonstração)'
+      try {
+        if (navigator.share) await navigator.share({title, text:title, url})
+        else {
+          await navigator.clipboard.writeText(url)
+          notice('Link copiado', 'O link da prévia local funciona apenas neste dispositivo.')
+        }
+      } catch (error) {
+        if (error.name !== 'AbortError') notice('Copie o link local', `<input aria-label="Link local" readonly value="${escapeHTML(url)}">`)
+      }
+      break
+    }
+  }
+})

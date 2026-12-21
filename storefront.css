@@ -1,0 +1,50 @@
+main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px + env(safe-area-inset-bottom));color:#191129;background:#f6f4fa}
+.nc-cover.photo{display:flex;align-items:flex-start;justify-content:space-between;position:relative;aspect-ratio:2;overflow:hidden;padding:16px;border-radius:0;background:#e8e1f2}
+.nc-cover.photo img{position:absolute;inset:0;object-fit:cover;width:100%;height:100%}
+.nc-cover.cover button,.nc-cover.cover .save,.nc-label{position:relative;top:auto;left:auto;right:auto;z-index:1;color:#191129;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border:1px solid rgba(25,17,41,.08);box-shadow:0 4px 12px rgba(25,17,41,.16)}
+.nc-cover.cover button,.nc-cover.cover .save{width:42px;height:42px;border-radius:50%}
+.nc-cover.cover [aria-pressed=true]{color:#e00067}
+.nc-label{font-size:12px;font-weight:700;letter-spacing:.02em;border-radius:20px;padding:6px 12px;margin-top:6px;color:#5c0099}
+.nc-shop{padding:0 clamp(16px,4vw,30px);overflow-wrap:anywhere}
+.nc-shop p,.nc-shop small,.nc-meta{color:#5f5470;line-height:1.55}
+.nc-shop p{margin:10px 0}
+.nc-shop h1{font-size:clamp(24px,5.7vw,33px);line-height:1.12;margin:4px 0;color:#191129}
+.nc-shop h2{font-size:21px;margin:25px 0 12px;color:#191129}
+.nc-heading,.nc-controls,.nc-company,.nc-deal a,.nc-highlight p,.nc-menu{display:flex;align-items:center;gap:11px}
+.nc-heading,.nc-company{margin-top:19px}
+.nc-logo,.nc-tag{display:grid;place-items:center;border-radius:17px;flex:none}
+.nc-logo{font-weight:900;font-size:23px;letter-spacing:-.05em;background:linear-gradient(135deg,#7900ff,#e00072);color:#fff;width:60px;height:60px;border:3px solid #fff;box-shadow:0 6px 16px rgba(121,0,255,.2)}
+.nc-tag{color:#d90073;background:#ffeaf4;width:44px;height:44px}
+.nc-meta{font-size:14px}
+.nc-open{color:#0a8f56;background:#e6f8f0;padding:3px 9px;border-radius:999px;font-weight:700}
+.nc-calculator output{color:#0a8f56;font-weight:700}
+.nc-controls{margin-top:16px;flex-wrap:wrap}
+.nc-controls button{border:1px solid #e7e1f0;background:#ffffff;color:#191129;min-height:45px;padding:10px 8px;border-radius:14px;font-size:14px;flex:1;gap:5px;box-shadow:0 4px 14px rgba(34,12,68,.06)}
+.nc-controls button svg{color:#7900ff;width:18px}
+.nc-shop .nc-box,.nc-shop .steps{border-radius:18px;border:1px solid #e7e1f0;padding:18px;background:#ffffff;margin-top:14px;color:#191129;box-shadow:0 4px 18px rgba(34,12,68,.06)}
+.nc-deal a>div{flex:1}
+.nc-deal a>svg,.nc-menu svg,.nc-company svg{margin-left:auto;flex:none;color:#7900ff}
+.nc-shop h3{font-size:18px;color:#191129}
+.nc-shop .primary{min-height:50px;width:100%;background:linear-gradient(110deg,#7900ff,#d4007a 68%,#ff1744);color:#fff;font-size:17px;border-radius:14px;box-shadow:0 8px 18px rgba(121,0,255,.2)}
+.nc-shop a:hover,.nc-shop button:hover,.nc-shop summary:hover{filter:brightness(1.03)}
+.nc-deal .primary{margin-top:12px}
+.nc-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.nc-gallery .photo{width:100%;aspect-ratio:1.5;padding:0;overflow:hidden;border:1px solid #e7e1f0}
+.nc-gallery img{width:100%;height:100%;object-fit:cover}
+.nc-zoom.photo{aspect-ratio:1.4}
+.nc-menu{color:#5c0099;width:100%;padding:14px 0;border-block:1px solid #eee8f6;justify-content:space-between}
+.nc-shop summary{cursor:pointer;font-weight:700;color:#5c0099;padding:12px 0 4px}
+.nc-company{font-size:19px;font-weight:800;color:#191129}
+.nc-highlight{margin:16px 0;padding:22px;border-radius:20px;background:linear-gradient(115deg,#6b00e0,#cc0070 68%,#ff1744);color:#fff;box-shadow:0 12px 28px rgba(121,0,255,.2)}
+.nc-highlight h1{color:#fff}
+.nc-highlight p{color:#fff;font-size:14px;margin:12px 0 0}
+.nc-shop dl{display:grid;grid-template-columns:40% 1fr;gap:12px;margin:16px 0 4px;font-size:14px;line-height:1.4}
+.nc-shop dt{color:#6a5f7a}
+.nc-shop dd{margin:0;font-weight:600;color:#191129}
+.nc-shop .nc-calculator summary{padding:4px 0}
+.nc-calculator label,.nc-calculator output{display:block;margin-top:14px}
+.nc-calculator input{border-radius:10px;border:1px solid #d9d0e8;background:#faf8fd;color:#191129;padding:12px;margin-top:8px;width:100%;font-size:16px}
+.nc-calculator input:focus{outline:2px solid #7900ff}
+.nc-shop .steps h2{margin:0}
+@media(min-width:780px){.nc-cover.photo{border-radius:0 0 24px 24px;aspect-ratio:2.35}}
+@media(max-width:360px){.nc-controls button{font-size:12px}.nc-shop dl{font-size:13px}.nc-shop h3{font-size:16px}}
