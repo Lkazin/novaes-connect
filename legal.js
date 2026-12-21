@@ -83,7 +83,7 @@ const legalDocs = (() => {
         <li><strong>Separação Admin × Lojista:</strong> a NovaesWeb cuida das imagens, categorias, aprovação/pausa de lojas, planos, leads e suporte; o lojista define seus descontos, produtos participantes e regras da oferta.</li>
         <li><strong>Padrão de qualidade:</strong> a NovaesWeb pode solicitar ajuste de imagem ou pausar lojas/ofertas com informações enganosas, fotos impróprias ou reclamações recorrentes.</li>
         <li><strong>1º cupom grátis + assinatura:</strong> novos consumidores podem testar 1 benefício grátis (quando ativo); depois, o uso contínuo depende de assinatura confirmada (R$ 12,00/mês ou plano vigente).</li>
-        <li><strong>Separação financeira:</strong> todo o faturamento das vendas realizadas nas lojas pertence integralmente aos parceiros.</li>
+        <li><strong>Separação financeira:</strong> todo o valor das vendas realizadas na loja pertence <strong>100% ao lojista parceiro</strong> (sem comissão da Novaes Connect). Já a mensalidade do aplicativo (ex.: <strong>R$ 12,00/mês</strong>) pertence <strong>exclusivamente à Novaes Connect / NovaesWeb</strong> e não tem vínculo com o faturamento das lojas.</li>
         <li><strong>Privacidade e LGPD:</strong> sugestões enviadas na aba <em>Sugestões</em> são 100% privadas (nunca aparecem no site) e não exigimos CPF sem necessidade legal.</li>
       </ul>
     </div>`
