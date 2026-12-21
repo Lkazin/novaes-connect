@@ -518,9 +518,6 @@ const panelScreens = (() => {
           <label>Senha
             <input type="password" name="password" required minlength="6" placeholder="Digite sua senha">
           </label>
-          ${!isAdmin?`<label>Loja vinculada
-            <select name="store">${companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')}</select>
-          </label>`:''}
           <button type="submit" class="pnBtn pnAuthSubmit">${isAdmin?'Entrar no Admin':'Entrar no Business'}</button>
           <a class="pnAuthBack" href="#${isAdmin?'recuperar-admin':'recuperar-business'}">Esqueci minha senha</a>
           <p class="pnAuthNote">${isAdmin
@@ -2009,7 +2006,12 @@ const panelScreens = (() => {
               notice('Acesso negado', `<p>Esta conta não possui permissão de <strong>${role}</strong> na tabela <code>user_roles</code>.</p>`)
               return
             }
-            setSession({ role, email, store, supabaseUid: auth?.user?.id || '' })
+            let resolvedStore = store || auth?.user?.user_metadata?.store_name || ''
+            if (role === 'business' && auth?.user?.id) {
+              const link = await supabaseAdapter.getMyBusinessLink?.(auth.user.id).catch(() => null)
+              if (link?.store_name) resolvedStore = link.store_name
+            }
+            setSession({ role, email, store: resolvedStore, supabaseUid: auth?.user?.id || '' })
             if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
             form.reset()
             navigate(role === 'admin' ? '#admin' : '#business')

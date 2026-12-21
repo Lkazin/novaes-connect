@@ -263,6 +263,12 @@ const supabaseAdapter = (() => {
     return request('/rest/v1/partner_rule_acceptances?select=user_id,store_name,version,accepted_at')
   }
 
+  async function getMyBusinessLink(userId) {
+    if (!userId) return null
+    const rows = await request(`/rest/v1/business_account_links?select=store_name,active&user_id=eq.${encodeURIComponent(userId)}&limit=1`)
+    return Array.isArray(rows) ? rows[0] || null : null
+  }
+
   return {
     isConfigured,
     getAuthSession,
@@ -291,6 +297,7 @@ const supabaseAdapter = (() => {
     sendPasswordReset,
     updateOwnPassword,
     acceptPartnerRules,
-    listRuleAcceptances
+    listRuleAcceptances,
+    getMyBusinessLink
   }
 })()

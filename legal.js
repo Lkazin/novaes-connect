@@ -10,11 +10,11 @@ const legalDocs = (() => {
       <h3>2. Como funciona o clube</h3>
       <p>O Novaes Connect conecta consumidores a estabelecimentos comerciais parceiros que oferecem descontos e benefícios exclusivos. A navegação pública por lojas e ofertas é gratuita e não exige cadastro.</p>
       <h3>3. Conta e segurança</h3>
-      <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). Você é responsável por manter sua senha segura e não compartilhar seu acesso com terceiros.</p>
+      <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança via <strong>Supabase Auth</strong> e você é responsável por manter sua senha protegida.</p>
       <h3>4. Benefícios, planos e pagamentos</h3>
       <ul>
         <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas antes da contratação do plano.</li>
-        <li>O acesso contínuo aos demais benefícios depende de assinatura ativa com pagamento confirmado pelo provedor autorizado.</li>
+        <li>O acesso contínuo aos demais benefícios depende de assinatura ativa (ex.: plano individual de <strong>R$ 12,00/mês</strong>, ou valor vigente na plataforma) com pagamento confirmado pelo provedor autorizado.</li>
         <li>Os valores e regras de planos podem ser atualizados pela NovaesWeb, respeitando sempre os ciclos já contratados.</li>
       </ul>
       <h3>5. Regras de uso do QR Code e uso em grupo</h3>
