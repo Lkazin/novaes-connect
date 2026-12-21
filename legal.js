@@ -17,10 +17,11 @@ const legalDocs = (() => {
         <li>O acesso contínuo aos demais benefícios depende de assinatura ativa com pagamento confirmado pelo provedor autorizado.</li>
         <li>Os valores e regras de planos podem ser atualizados pela NovaesWeb, respeitando sempre os ciclos já contratados.</li>
       </ul>
-      <h3>5. Regras de uso do QR Code</h3>
+      <h3>5. Regras de uso do QR Code e uso em grupo</h3>
       <ul>
         <li>Cada QR Code ou código numérico é <strong>individual, temporário e de uso único</strong>.</li>
-        <li>Cada oferta segue suas próprias condições (validade, horário, valor mínimo, itens participantes e cumulatividade).</li>
+        <li><strong>Várias pessoas na mesa (ex.: 5 amigos):</strong> todas podem aproveitar o desconto, <strong>desde que cada pessoa apresente e valide o seu próprio QR Code individual</strong> no seu celular (não é permitido usar 1 código para a mesa inteira).</li>
+        <li>Cada oferta exibe claramente seu <strong>limite por cliente</strong> (uso único, diário, semanal ou mensal), <strong>dias permitidos</strong> e <strong>horário de utilização</strong>.</li>
         <li>É proibido tentar reutilizar, fraudar ou compartilhar códigos de benefício.</li>
       </ul>
       <h3>6. Responsabilidade das lojas parceiras</h3>
@@ -70,7 +71,8 @@ const legalDocs = (() => {
       <ul>
         <li><strong>Participação gratuita:</strong> você não paga mensalidade nem comissão para aparecer no clube, comprometendo-se a oferecer vantagens reais aos associados.</li>
         <li><strong>Honrar o desconto publicado:</strong> toda promoção com status <em>Ativa</em> deve ser cumprida exatamente como anunciada (percentual, itens participantes, horário e valor mínimo), sem taxas surpresa.</li>
-        <li><strong>Validação pelo QR Code:</strong> confira e valide o código do cliente sempre <strong>antes</strong> do pagamento, evitando uso duplicado.</li>
+        <li><strong>Validação pelo QR Code:</strong> confira e valide o código do cliente sempre <strong>antes</strong> do pagamento, evitando uso duplicado. Em mesas com várias pessoas (ex.: 5 amigos), cada pessoa com o app deve mostrar o <strong>próprio QR Code individual</strong>.</li>
+        <li><strong>Limite, dias e horários claros:</strong> defina exatamente o limite por cliente (uso único, diário, semanal ou mensal), os dias da semana e o horário permitido para cada promoção.</li>
         <li><strong>Cardápio, preços e fotos verdadeiros:</strong> as imagens e descrições devem corresponder ao seu estabelecimento real, sem violar marcas de terceiros.</li>
         <li><strong>Respeito a cupons já gerados:</strong> você pode pausar ou desativar promoções quando precisar, mas deve honrar quem já gerou um QR Code válido naquele momento.</li>
         <li><strong>Atendimento respeitoso:</strong> recusar benefício ativo sem justificativa pode resultar em suspensão ou remoção da loja.</li>

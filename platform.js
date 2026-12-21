@@ -213,7 +213,12 @@ const platformConfig = (() => {
       min: Math.max(0, Number(data.min) || 0),
       first: !!data.first,
       expires: data.expires || '31/12/2027',
-      limit: data.first ? 'Uma vez por associado' : 'Uma vez por dia por associado',
+      usageLimit: data.usageLimit || (data.first ? 'once' : 'daily'),
+      allowedDays: Array.isArray(data.allowedDays) && data.allowedDays.length ? [...data.allowedDays] : ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],
+      allowedStart: data.allowedStart || '',
+      allowedEnd: data.allowedEnd || '',
+      allowGroup: data.allowGroup !== false,
+      limit: data.limit || (data.first ? 'Uma vez por associado' : 'Uma vez por dia por associado'),
       active: true
     }
     state.customOffers.push(newOffer)
@@ -743,6 +748,16 @@ const panelScreens = (() => {
   })
   let leadDraft = emptyLeadDraft()
   let newStoreOcc = ['familia', 'amigos']
+  const weekDays = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']
+  const limitOptions = [
+    ['once', 'Uma vez por associado (uso único na loja)'],
+    ['daily', 'Uma vez por dia por associado'],
+    ['weekly', 'Uma vez por semana por associado'],
+    ['monthly', 'Uma vez por mês por associado']
+  ]
+  const limitLabelOf = (code, fallback) => (limitOptions.find(([k]) => k === code)?.[1]) || fallback || 'Uma vez por dia por associado'
+  const inferLimitCode = o => o.usageLimit || (o.first || /Uma vez por associado$/i.test(o.limit || '') ? 'once' : /mês/i.test(o.limit || '') ? 'monthly' : /semana/i.test(o.limit || '') ? 'weekly' : 'daily')
+  let newOfferDays = [...weekDays]
 
   function formatWhatsapp(val) {
     const d = String(val || '').replace(/\D/g, '').slice(0, 11)
@@ -1347,6 +1362,24 @@ const panelScreens = (() => {
           <label>Texto do benefício<input type="text" name="terms" value="${escapeHTML(d.terms)}" required></label>
           <label>Produtos participantes<input type="text" name="products" value="${escapeHTML(d.products)}"></label>
           <label>Regras<textarea name="rule" rows="2">${escapeHTML(d.rule)}</textarea></label>
+          <div class="pnGrid2">
+            <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${inferLimitCode(d)===k?'selected':''}>${lbl}</option>`).join('')}</select></label>
+            <label>Horário permitido (opcional)
+              <div class="pnHourRange">
+                <input type="time" name="allowedStart" value="${escapeHTML(d.allowedStart||'')}">
+                <span>até</span>
+                <input type="time" name="allowedEnd" value="${escapeHTML(d.allowedEnd||'')}">
+              </div>
+            </label>
+          </div>
+          <label>Dias permitidos (deixe todos marcados para todos os dias)</label>
+          <div class="pnCatChips">
+            ${weekDays.map(day => {
+              const curDays = Array.isArray(d.allowedDays) && d.allowedDays.length ? d.allowedDays : weekDays
+              return `<button type="button" class="pnCatChip" data-edit-day="${d.id}" data-day="${day}" aria-pressed="${curDays.includes(day)}">${day}</button>`
+            }).join('')}
+          </div>
+          <label class="acCheck"><input type="checkbox" name="allowGroup" ${d.allowGroup===false?'':'checked'}> Permitir em grupo na mesa (cada pessoa mostra seu próprio QR Code)</label>
           <label class="acCheck"><input type="checkbox" name="first" ${d.first?'checked':''}> Válido apenas na primeira compra</label>
           <button class="pnBtn" type="submit">Salvar alterações</button>
         </form>`
@@ -1361,6 +1394,21 @@ const panelScreens = (() => {
         <label>Texto do benefício<input type="text" name="terms" placeholder="Ex.: no combo família" required></label>
         <label>Produtos participantes<input type="text" name="products" placeholder="Ex.: Pizzas grandes e bebida"></label>
         <label>Regras<textarea name="rule" rows="2" placeholder="Ex.: Válido de terça a quinta."></textarea></label>
+        <div class="pnGrid2">
+          <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${k==='once'?'selected':''}>${lbl}</option>`).join('')}</select></label>
+          <label>Horário permitido (opcional)
+            <div class="pnHourRange">
+              <input type="time" name="allowedStart">
+              <span>até</span>
+              <input type="time" name="allowedEnd">
+            </div>
+          </label>
+        </div>
+        <label>Dias permitidos</label>
+        <div class="pnCatChips">
+          ${weekDays.map(day => `<button type="button" class="pnCatChip" data-new-day="${day}" aria-pressed="${newOfferDays.includes(day)}">${day}</button>`).join('')}
+        </div>
+        <label class="acCheck"><input type="checkbox" name="allowGroup" checked> Permitir em grupo na mesa (cada pessoa mostra seu próprio QR Code)</label>
         <div class="pnImgRowInline">
           <label>Imagem<select name="photo">${assetOptions(store.photo)}</select></label>
           <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" id="bizNewPhotoFile"></label>
@@ -1625,6 +1673,28 @@ const panelScreens = (() => {
       render(); return
     }
     if (e.target.closest('[data-lead-again]')) { leadSent = false; leadStep = 1; leadDraft = emptyLeadDraft(); render(); return }
+    const newDayBtn = e.target.closest('[data-new-day]')?.dataset.newDay
+    if (newDayBtn) {
+      const idx = newOfferDays.indexOf(newDayBtn)
+      if (idx >= 0 && newOfferDays.length > 1) newOfferDays.splice(idx, 1)
+      else if (idx < 0) newOfferDays.push(newDayBtn)
+      render(); return
+    }
+    const editDayBtn = e.target.closest('[data-edit-day]')
+    if (editDayBtn) {
+      const oid = editDayBtn.dataset.editDay
+      const day = editDayBtn.dataset.day
+      const target = offers.find(o => o.id === oid)
+      if (target) {
+        const cur = Array.isArray(target.allowedDays) && target.allowedDays.length ? [...target.allowedDays] : [...weekDays]
+        const idx = cur.indexOf(day)
+        if (idx >= 0 && cur.length > 1) cur.splice(idx, 1)
+        else if (idx < 0) cur.push(day)
+        platformConfig.updateOfferByOwner(oid, { allowedDays: cur })
+        render()
+      }
+      return
+    }
     const newStoreOccBtn = e.target.closest('[data-newstore-occ]')?.dataset.newstoreOcc
     if (newStoreOccBtn) {
       const idx = newStoreOcc.indexOf(newStoreOccBtn)
@@ -2003,28 +2073,42 @@ const panelScreens = (() => {
       }
     } else if (form.dataset.bizEdit) {
       e.preventDefault()
+      const usageLimit = form.elements.usageLimit?.value || 'daily'
       platformConfig.updateOfferByOwner(form.dataset.bizEdit, {
         discount: Math.max(1, Math.min(90, Number(form.elements.discount.value) || 10)),
         min: Math.max(0, Number(form.elements.min.value) || 0),
         terms: form.elements.terms.value.trim(),
         products: form.elements.products.value.trim(),
         rule: form.elements.rule.value.trim(),
+        usageLimit,
+        limit: limitLabelOf(usageLimit),
+        allowedStart: form.elements.allowedStart?.value || '',
+        allowedEnd: form.elements.allowedEnd?.value || '',
+        allowGroup: form.elements.allowGroup ? form.elements.allowGroup.checked : true,
         first: form.elements.first.checked
       })
-      notice('Promoção atualizada', '<p>As alterações já aparecem no app.</p>')
+      notice('Promoção atualizada', '<p>As alterações, limites, dias e horários já aparecem no app.</p>')
       render()
     } else if (form.id === 'bizNewOffer') {
       e.preventDefault()
+      const usageLimit = form.elements.usageLimit?.value || 'once'
       const created = platformConfig.addOfferByOwner(bizStore, {
         discount: form.elements.discount.value,
         min: form.elements.min.value,
         terms: form.elements.terms.value,
         products: form.elements.products.value,
         rule: form.elements.rule.value,
+        usageLimit,
+        limit: limitLabelOf(usageLimit),
+        allowedDays: [...newOfferDays],
+        allowedStart: form.elements.allowedStart?.value || '',
+        allowedEnd: form.elements.allowedEnd?.value || '',
+        allowGroup: form.elements.allowGroup ? form.elements.allowGroup.checked : true,
         photo: pendingNewOfferPhoto || form.elements.photo.value,
         first: form.elements.first.checked
       })
       pendingNewOfferPhoto = ''
+      newOfferDays = [...weekDays]
       if (created) {
         bizTab = 'offers'
         notice('Promoção publicada', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa no app.</p>`)

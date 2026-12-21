@@ -4,7 +4,14 @@ function storeOffers(o) {
 }
 
 function storeHours(o) {
+  if (o.allowedStart && o.allowedEnd) return `${o.allowedStart} – ${o.allowedEnd}`
   return [o.openHour, o.closeHour].map(hour => String(hour).padStart(2, '0') + 'h').join(' – ')
+}
+function storeDays(o) {
+  if (Array.isArray(o.allowedDays) && o.allowedDays.length && o.allowedDays.length < 7) {
+    return o.allowedDays.join(', ')
+  }
+  return 'Todos os dias'
 }
 
 function storeAddress(o) {
@@ -91,8 +98,10 @@ function detail(o) {
         <dl>
           <dt>Participam</dt><dd>${o.products}</dd>
           <dt>Válido até</dt><dd>${o.expires}</dd>
-          <dt>Horário diário</dt><dd>${storeHours(o)}</dd>
+          <dt>Dias permitidos</dt><dd>${storeDays(o)}</dd>
+          <dt>Horário permitido</dt><dd>${storeHours(o)}</dd>
           <dt>Limite</dt><dd>${o.limit}</dd>
+          <dt>Na mesa / em grupo</dt><dd>${o.allowGroup === false ? 'Apenas 1 uso por mesa/pedido' : 'Cada pessoa com o app pode usar (mostrando seu próprio QR Code)'}</dd>
           <dt>Compra mínima</dt><dd>${minimum}</dd>
           <dt>Primeira compra</dt><dd>${o.first?'Obrigatória':'Não exigida'}</dd>
         </dl>
