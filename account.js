@@ -19,7 +19,7 @@ const accountScreens = (() => {
   })
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
   let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = ''
-  let ledger = [], timer, pollTimer, billPollTimer, economyLoaded = false, economyLoading = false
+  let ledger = [], timer, pollTimer, billPollTimer, perkTimer, perkIdx = 0, economyLoaded = false, economyLoading = false
   let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false, cancelAtEnd = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = '', memberAvatar = '', memberUid = ''
   let deletionScheduledFor = ''
@@ -110,6 +110,7 @@ const accountScreens = (() => {
     clearInterval(timer)
     clearInterval(pollTimer)
     clearInterval(billPollTimer)
+    clearInterval(perkTimer)
     return `<div class="accountPage"><div class="acHead"><h1>${title}</h1></div>${content}</div>`
   }
   async function syncRealBilling(force = false) {
@@ -387,10 +388,11 @@ const accountScreens = (() => {
           <p><small>Não armazenamos seu CPF no nosso banco de dados — ele é enviado apenas ao Asaas para gerar a cobrança segura.</small></p>
           <label>Forma de pagamento
             <select name="billingType">
-              <option value="PIX">Pix (QR Code na hora · liberação imediata)</option>
-              <option value="UNDEFINED">Cartão de crédito ou Pix (link seguro Asaas)</option>
+              <option value="PIX">Pix (todo mês o Asaas gera nova fatura Pix por e-mail/WhatsApp)</option>
+              <option value="UNDEFINED">Cartão de crédito (cobrança 100% automática todo mês) ou Pix</option>
             </select>
           </label>
+          <p><small>💡 Por regra do Banco Central, o Pix tradicional não debita sozinho — para débito automático mensal sem precisar pagar manualmente, escolha <strong>Cartão de crédito</strong>.</small></p>
           <button type="submit" class="acMain">Gerar cobrança segura</button>
           ${action('cancelPending','Voltar aos planos')}
         </form>
@@ -425,6 +427,42 @@ const accountScreens = (() => {
       </section>`:''}
       <p style="font-size:12px;color:#6a5f7a;text-align:center;margin-top:8px">Pagamentos processados com segurança via <strong>Asaas</strong>. A liberação ocorre automaticamente assim que o servidor recebe a confirmação.</p>`
   }
+  function nextPerkHtml() {
+    const active = offers.filter((o, i) => !o.hiddenByAdmin && o.active !== false && offers.findIndex(x => x.name === o.name) === i)
+    if (!active.length) return ''
+    const list = active.slice(0, 6)
+    const cur = list[perkIdx % list.length]
+    const code = typeof getStoreCode === 'function' ? getStoreCode(cur.name) : ''
+    const hasLoc = typeof city === 'string' && city !== nationwide
+    return `<section class="acPanel nextPerk" id="nextPerkBox" aria-label="Sua próxima vantagem">
+      <div class="npHead">
+        <span class="npEyebrow">✨ SUA PRÓXIMA VANTAGEM</span>
+        <button type="button" class="npLocBtn" data-action="city">${icon('pin')}${hasLoc?escapeHTML(city.split(',')[0]):'Ativar localização'}</button>
+      </div>
+      <div class="npBody">
+        <div class="npImg">${photo(cur)}<span class="npOff">${cur.discount}% OFF</span></div>
+        <div class="npInfo">
+          <div class="npTitleRow">${code?`<span class="qrCodePill">#${escapeHTML(code)}</span>`:''}<strong>${escapeHTML(cur.name)}</strong></div>
+          <small>${escapeHTML(cur.category)} · ${escapeHTML(cur.neighborhood)}${hasLoc?' · '+cur.km+' km':''}</small>
+          <p>${escapeHTML(deal(cur))}</p>
+          <a class="npCta" href="#empresa/${escapeHTML(cur.id)}">Usar vantagem ${icon('right')}</a>
+        </div>
+      </div>
+      <div class="npDots" role="tablist" aria-label="Trocar loja em destaque">
+        ${list.map((_, i) => `<button type="button" data-perk-dot="${i}" aria-label="Ver loja ${i+1}" aria-pressed="${i === (perkIdx % list.length)}"></button>`).join('')}
+      </div>
+    </section>`
+  }
+  function startPerkTimer() {
+    clearInterval(perkTimer)
+    perkTimer = setInterval(() => {
+      const box = document.querySelector('#nextPerkBox')
+      if (!box) { clearInterval(perkTimer); return }
+      if (box.matches(':hover')) return
+      perkIdx += 1
+      box.outerHTML = nextPerkHtml()
+    }, 5000)
+  }
   function wallet() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
     if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 120)
@@ -444,7 +482,7 @@ const accountScreens = (() => {
         </div>
       </div>`).join('')}
     </section>` : ''
-    return wrap('Carteirinha e Planos',!signed?join():!hasActivePaidPlan()?plans():`
+    const out = wrap('Carteirinha e Planos',!signed?join():!hasActivePaidPlan()?plans():`
       <div class="vipCardWrap">
         <article class="vipCard" aria-label="Carteirinha digital Novaes Connect">
           <div class="vipSheen" aria-hidden="true"></div>
@@ -476,6 +514,7 @@ const accountScreens = (() => {
         <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
         <div class="acPanel"><small>Status</small><strong class="acGreen">${cancelAtEnd?'Ativo*':'Ativo'}</strong></div>
       </div>
+      ${nextPerkHtml()}
       ${link('qr','Gerar QR Code agora',true)}
       ${link('economia','Ver minha economia')}
       ${payHist}
@@ -483,6 +522,8 @@ const accountScreens = (() => {
         ? `<p style="font-size:12.5px;color:#6a5f7a;text-align:center;margin-top:8px">Renovação automática encerrada. Seu acesso segue liberado até <strong>${endStr}</strong>, sem nova cobrança.</p>`
         : `<button type="button" class="acLink" style="color:#b4234a;margin-top:4px" data-account="cancelMySub">Cancelar renovação automática</button>
            <p style="font-size:11.5px;color:#857996;text-align:center;margin:0">Ao cancelar, você continua usando normalmente até ${endStr} e não será cobrado novamente.</p>`}`)
+    if (signed && hasActivePaidPlan()) setTimeout(startPerkTimer, 50)
+    return out
   }
   const timeLeft=()=>Math.max(0,Math.ceil((expires-Date.now())/1000))
   const fmtCode = c => String(c || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})/, '$1 $2')
@@ -775,6 +816,14 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click',event=>{
+    const perkDot = event.target.closest('[data-perk-dot]')?.dataset.perkDot
+    if (perkDot !== undefined) {
+      perkIdx = Number(perkDot) || 0
+      const box = document.querySelector('#nextPerkBox')
+      if (box) box.outerHTML = nextPerkHtml()
+      startPerkTimer()
+      return
+    }
     const pickStore = event.target.closest('[data-qr-pick]')?.dataset.qrPick
     if (pickStore) { selected = pickStore; render(); return }
     const pickDeal = event.target.closest('[data-qr-deal]')?.dataset.qrDeal
