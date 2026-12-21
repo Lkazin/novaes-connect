@@ -20,12 +20,14 @@ const sharedFiles = [
   'storefront.css',
   'account.css',
   'panels.css',
+  'notifications.css',
   'icons.js',
   'cities.js',
   'coordinates.js',
   'catalog.js',
   'legal.js',
   'qrcode-svg.js',
+  'notifications.js',
   'account.js',
   'supabase-config.js',
   'platform.js',
@@ -36,6 +38,11 @@ const sharedFiles = [
 
 for (const file of sharedFiles) {
   if (existsSync(file)) cpSync(file, join(outDir, file))
+}
+if (target === 'cliente') {
+  for (const pwaFile of ['manifest.webmanifest', 'sw.js']) {
+    if (existsSync(pwaFile)) cpSync(pwaFile, join(outDir, pwaFile))
+  }
 }
 
 // Copia assets e remove imagens exclusivas dos outros portais
@@ -60,6 +67,7 @@ let html = readFileSync('index.html', 'utf8')
 html = html.replace('<html lang="pt-BR">', `<html lang="pt-BR" data-portal="${target}">`)
 html = html.replace(/<title>.*?<\/title>/, `<title>${titles[target]}</title>`)
 if (target !== 'cliente') {
+  html = html.replace(/\s*<link rel="manifest" href="manifest\.webmanifest">\r?\n?/, '\n')
   html = html.replace('</head>', '  <meta name="robots" content="noindex, nofollow, noarchive">\n</head>')
 }
 writeFileSync(join(outDir, 'index.html'), html, 'utf8')

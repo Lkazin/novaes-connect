@@ -141,6 +141,7 @@ function render(){
   }
   main.innerHTML=o?(main.className==='detail'?detail(o):storefront(o)):screens[tab]()
   if(!o && ['inicio','explorar'].includes(tab)) bindDiscovery()
+  if(typeof novaesNotify!=='undefined') novaesNotify.updateBellBadges()
   main.focus({preventScroll:true})
   window.scrollTo(0,history.state?.y||0)
 }

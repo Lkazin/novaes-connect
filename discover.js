@@ -108,6 +108,7 @@ function home(){
   const monthly = st ? money(st.monthlyCents/100) : 'R$ 12,00'
   const hasFree = st ? st.freeCouponsLimit > 0 : true
   return `${topBar()}
+    ${typeof novaesNotify!=='undefined'?novaesNotify.optInBarHtml():''}
     ${renderHeroCarousel()}
     <section class="occSection" aria-label="Pra onde vai hoje?">
       <div class="sectionTitle"><h2>Pra onde vai hoje?</h2><small class="occHint">Escolha a ocasião e veja lugares ideais</small></div>
@@ -160,6 +161,7 @@ function explore(){
     <div id="sections" aria-live="polite"></div>`
 }
 function notifications(){
+  if(typeof novaesNotify!=='undefined') return novaesNotify.renderScreen()
   return `${logo()}<h1>Notificações</h1><p>Prévia de avisos do clube · Demonstração</p>
     ${[offers.find(o=>o.discount===50),offers[0]].filter(Boolean).map(o=>`<section class="panel"><h3>${o.name}</h3><p>${deal(o)}</p><a class="cta" href="#oferta/${o.id}">Ver oferta ${icon('right')}</a></section>`).join('')}`
 }

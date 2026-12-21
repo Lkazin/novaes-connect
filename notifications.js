@@ -1,0 +1,551 @@
+/* Novaes Connect — Notificações reais (Desktop, Chrome, Android PWA) + Som + Toast */
+const novaesNotify = (() => {
+  const PREF_KEY = 'novaes.notifyPrefs'
+  const INBOX_KEY = 'novaes.notifyInbox'
+  const OPT_DISMISSED_KEY = 'novaes.notifyOptDismissed'
+
+  const isClientPortal = () => {
+    const mode = document.documentElement.dataset.portal || 'full'
+    return mode === 'full' || mode === 'cliente'
+  }
+
+  const defaultPrefs = {
+    sound: true,
+    vibrate: true,
+    offers: true,
+    account: true
+  }
+
+  function loadPrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREF_KEY) || '{}')
+      return { ...defaultPrefs, ...saved }
+    } catch {
+      return { ...defaultPrefs }
+    }
+  }
+  function savePrefs(p) {
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(p)) } catch {}
+  }
+
+  let prefs = loadPrefs()
+  let swReg = null
+  let deferredInstall = null
+  let audioCtx = null
+
+  function seedInbox() {
+    const top50 = typeof offers !== 'undefined' ? offers.find(o => !o.hiddenByAdmin && o.discount >= 50) : null
+    const first = typeof offers !== 'undefined' ? offers.find(o => !o.hiddenByAdmin) : null
+    const now = Date.now()
+    const list = [
+      {
+        id: 'welcome-notif',
+        kind: 'account',
+        title: 'Alertas do Novaes Connect prontos',
+        body: 'Ative as notificações do navegador para ouvir e receber avisos no celular ou computador.',
+        url: '#avisos',
+        ts: now - 1000 * 60 * 5,
+        read: false
+      }
+    ]
+    if (top50) {
+      list.push({
+        id: 'promo-' + top50.id,
+        kind: 'offers',
+        title: `${top50.name} · ${top50.discount}% OFF`,
+        body: typeof deal === 'function' ? deal(top50) : 'Oferta em destaque na sua cidade.',
+        url: `#oferta/${top50.id}`,
+        ts: now - 1000 * 60 * 42,
+        read: false
+      })
+    }
+    if (first && (!top50 || first.id !== top50.id)) {
+      list.push({
+        id: 'promo-' + first.id,
+        kind: 'offers',
+        title: `Novidade em ${first.name}`,
+        body: typeof deal === 'function' ? deal(first) : 'Confira esse desconto no clube.',
+        url: `#oferta/${first.id}`,
+        ts: now - 1000 * 60 * 180,
+        read: true
+      })
+    }
+    return list
+  }
+
+  function loadInbox() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(INBOX_KEY) || 'null')
+      if (Array.isArray(saved) && saved.length) return saved
+    } catch {}
+    const seeded = seedInbox()
+    saveInbox(seeded)
+    return seeded
+  }
+  function saveInbox(items) {
+    try { localStorage.setItem(INBOX_KEY, JSON.stringify(items.slice(0, 30))) } catch {}
+  }
+
+  let inbox = []
+  const ensureInbox = () => {
+    if (!inbox.length) inbox = loadInbox()
+    return inbox
+  }
+
+  const supported = () => typeof window !== 'undefined' && 'Notification' in window
+  const permission = () => (supported() ? Notification.permission : 'unsupported')
+  const unreadCount = () => ensureInbox().filter(i => !i.read).length
+
+  function timeAgo(ts) {
+    const min = Math.max(1, Math.round((Date.now() - ts) / 60000))
+    if (min < 2) return 'Agora'
+    if (min < 60) return `${min} min`
+    const h = Math.round(min / 60)
+    if (h < 24) return `${h} h`
+    return `${Math.round(h / 24)} d`
+  }
+
+  // Chime agradável via Web Audio API (sem arquivos externos, compatível com CSP)
+  function playChime() {
+    if (!prefs.sound) return
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext
+      if (!Ctx) return
+      if (!audioCtx) audioCtx = new Ctx()
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {})
+      const now = audioCtx.currentTime
+      const notes = [
+        { freq: 659.25, t: 0, dur: 0.14, gain: 0.11 },   // E5
+        { freq: 880.00, t: 0.11, dur: 0.22, gain: 0.12 }, // A5
+        { freq: 1174.66, t: 0.23, dur: 0.34, gain: 0.08 } // D6
+      ]
+      for (const n of notes) {
+        const osc = audioCtx.createOscillator()
+        const g = audioCtx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(n.freq, now + n.t)
+        g.gain.setValueAtTime(0.0001, now + n.t)
+        g.gain.exponentialRampToValueAtTime(n.gain, now + n.t + 0.02)
+        g.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur)
+        osc.connect(g)
+        g.connect(audioCtx.destination)
+        osc.start(now + n.t)
+        osc.stop(now + n.t + n.dur + 0.02)
+      }
+    } catch {}
+    if (prefs.vibrate && navigator.vibrate) {
+      try { navigator.vibrate([120, 60, 120]) } catch {}
+    }
+  }
+
+  function ensureToastStack() {
+    let el = document.querySelector('.nfToastStack')
+    if (!el) {
+      el = document.createElement('div')
+      el.className = 'nfToastStack'
+      el.setAttribute('aria-live', 'polite')
+      document.body.appendChild(el)
+    }
+    return el
+  }
+
+  function showToast(title, body, url = '#avisos') {
+    const stack = ensureToastStack()
+    const card = document.createElement('div')
+    card.className = 'nfToast'
+    const esc = typeof escapeHTML === 'function' ? escapeHTML : (s => String(s))
+    card.innerHTML = `
+      <img src="assets/icon-192.png" alt="">
+      <div class="nfToastBody">
+        <strong>${esc(title)}</strong>
+        <span>${esc(body)}</span>
+      </div>
+      <button type="button" class="nfToastClose" aria-label="Fechar">×</button>
+      <span class="nfToastBar"></span>`
+    const close = () => {
+      card.classList.add('isOut')
+      setTimeout(() => card.remove(), 220)
+    }
+    card.addEventListener('click', e => {
+      if (e.target.closest('.nfToastClose')) { close(); return }
+      close()
+      if (url && typeof navigate === 'function') navigate(url.startsWith('#') ? url : '#avisos')
+    })
+    stack.appendChild(card)
+    setTimeout(close, 5400)
+  }
+
+  async function showNativeNotification(title, body, url = '/#avisos', tag = 'novaes-alert') {
+    if (!supported() || Notification.permission !== 'granted') return false
+    const cleanUrl = url.startsWith('#') ? '/' + url : url
+    const opts = {
+      body,
+      icon: 'assets/icon-192.png',
+      badge: 'assets/icon-192.png',
+      tag,
+      renotify: true,
+      silent: !prefs.sound,
+      vibrate: prefs.vibrate ? [120, 60, 120] : undefined,
+      data: { url: cleanUrl }
+    }
+    try {
+      const reg = swReg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration())
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, opts)
+        return true
+      }
+    } catch {}
+    try {
+      const n = new Notification(title, opts)
+      n.onclick = () => {
+        window.focus()
+        if (url && typeof navigate === 'function') navigate(url.startsWith('#') ? url : '#avisos')
+        n.close()
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function updateBellBadges() {
+    const count = unreadCount()
+    document.querySelectorAll('.notify').forEach(btn => {
+      let badge = btn.querySelector('.notifyBadge')
+      if (count > 0) {
+        if (!badge) {
+          badge = document.createElement('span')
+          badge.className = 'notifyBadge'
+          badge.setAttribute('aria-label', `${count} não lidas`)
+          btn.appendChild(badge)
+        }
+        badge.textContent = count > 9 ? '9+' : String(count)
+      } else if (badge) {
+        badge.remove()
+      }
+    })
+  }
+
+  async function push({ title, body, url = '#avisos', kind = 'account', tag, silentToast = false, id }) {
+    if (!isClientPortal()) return
+    const items = ensureInbox()
+    if (id && items.some(i => i.id === id)) return
+    if (kind === 'offers' && !prefs.offers) return
+    if (kind === 'account' && !prefs.account) return
+
+    items.unshift({
+      id: id || ('n-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6)),
+      kind,
+      title,
+      body,
+      url,
+      ts: Date.now(),
+      read: false
+    })
+    saveInbox(items)
+    updateBellBadges()
+
+    if (!silentToast) showToast(title, body, url)
+    playChime()
+    await showNativeNotification(title, body, url, tag || ('novaes-' + kind))
+  }
+
+  function markAllRead() {
+    const items = ensureInbox()
+    items.forEach(i => { i.read = true })
+    saveInbox(items)
+    updateBellBadges()
+  }
+
+  function markRead(id) {
+    const items = ensureInbox()
+    const hit = items.find(i => i.id === id)
+    if (hit && !hit.read) {
+      hit.read = true
+      saveInbox(items)
+      updateBellBadges()
+    }
+  }
+
+  async function requestPermission() {
+    if (!supported()) {
+      showToast('Navegador sem suporte', 'Use Chrome, Edge ou instale o app no Android para receber alertas.')
+      return 'unsupported'
+    }
+    try {
+      const res = await Notification.requestPermission()
+      if (res === 'granted') {
+        try { localStorage.setItem(OPT_DISMISSED_KEY, '1') } catch {}
+        playChime()
+        await showNativeNotification(
+          'Notificações ativadas!',
+          'Você vai receber avisos de cupons, ofertas e confirmações de pagamento aqui.',
+          '/#avisos',
+          'novaes-enabled'
+        )
+        showToast('Notificações ativadas!', 'Tudo pronto no seu dispositivo.', '#avisos')
+      } else if (res === 'denied') {
+        showToast('Permissão bloqueada', 'Libere as notificações no cadeado do navegador para ativar.')
+      }
+      return res
+    } catch {
+      return 'denied'
+    }
+  }
+
+  async function sendTest() {
+    const item = {
+      title: 'Novaes Connect · Teste concluído',
+      body: 'Som, aviso interno e notificação do dispositivo funcionando perfeitamente!',
+      url: '#avisos',
+      kind: 'account',
+      tag: 'novaes-test-' + Date.now()
+    }
+    await push(item)
+    if (supported() && Notification.permission !== 'granted') {
+      showToast('Dica', 'Clique em "Ativar notificações" acima para receber fora da aba.', '#avisos')
+    }
+  }
+
+  function isStandalone() {
+    return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
+  }
+  function isIos() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent || '')
+  }
+
+  async function promptInstall() {
+    if (deferredInstall) {
+      try {
+        deferredInstall.prompt()
+        await deferredInstall.userChoice
+        deferredInstall = null
+        if (typeof render === 'function') render()
+      } catch {}
+    } else if (isIos()) {
+      if (typeof notice === 'function') {
+        notice('Instalar no iPhone', '<p>No Safari, toque em <strong>Compartilhar</strong> (ícone da seta para cima) e depois em <strong>Adicionar à Tela de Início</strong>.</p><p>Depois abra o app pela tela inicial para ativar as notificações.</p>')
+      }
+    } else {
+      if (typeof notice === 'function') {
+        notice('Instalar no Android ou PC', '<p>No menu do Chrome (<strong>⋮</strong>), toque em <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong> para usar o Novaes Connect como app.</p>')
+      }
+    }
+  }
+
+  function optInBarHtml() {
+    if (!isClientPortal() || !supported() || permission() !== 'default') return ''
+    try { if (localStorage.getItem(OPT_DISMISSED_KEY) === '1') return '' } catch {}
+    return `<div class="nfOptBar" role="region" aria-label="Ativar notificações">
+      <img src="assets/icon-192.png" alt="">
+      <div><strong>Ativar avisos e som?</strong><small>Receba promoções e confirmação de pagamento no celular ou PC.</small></div>
+      <button type="button" class="nfOptGo" data-nf="enable">Ativar</button>
+      <button type="button" class="nfOptNo" data-nf="dismissOpt" aria-label="Fechar">×</button>
+    </div>`
+  }
+
+  function renderScreen() {
+    const perm = permission()
+    const items = ensureInbox()
+    const unread = items.filter(i => !i.read).length
+    const esc = typeof escapeHTML === 'function' ? escapeHTML : (s => String(s))
+
+    const statusBadge = perm === 'granted'
+      ? '<span class="nfStatusPill isOk">● ATIVAS NESTE DISPOSITIVO</span>'
+      : perm === 'denied'
+        ? '<span class="nfStatusPill isWarn">● BLOQUEADAS NO NAVEGADOR</span>'
+        : perm === 'unsupported'
+          ? '<span class="nfStatusPill isWarn">● NÃO SUPORTADO NESTE NAVEGADOR</span>'
+          : '<span class="nfStatusPill">● FALTA ATIVAR</span>'
+
+    const heroTitle = perm === 'granted'
+      ? 'Notificações ativadas com sucesso'
+      : perm === 'denied'
+        ? 'Como liberar no navegador'
+        : perm === 'unsupported'
+          ? 'Use Chrome ou Android para alertas'
+          : 'Ative as notificações do Google / navegador'
+
+    const heroDesc = perm === 'granted'
+      ? 'Sempre que chegar um aviso importante ou confirmação de pagamento, seu dispositivo toca e exibe o alerta.'
+      : perm === 'denied'
+        ? 'O navegador bloqueou os alertas deste site. Siga os passos abaixo para liberar novamente:'
+        : 'Permita receber avisos de cupons, ofertas em destaque e confirmações de pagamento no celular ou computador.'
+
+    const deniedSteps = perm === 'denied'
+      ? `<ol class="nfHelpSteps">
+          <li>Toque no ícone de <strong>cadeado / ajustes</strong> ao lado do endereço do site.</li>
+          <li>Abra <strong>Permissões</strong> → <strong>Notificações</strong>.</li>
+          <li>Altere para <strong>Permitir</strong> e recarregue a página.</li>
+        </ol>`
+      : ''
+
+    const installCard = !isStandalone()
+      ? `<section class="nfCard nfInstall">
+          <div>
+            <strong>Instalar Novaes Connect como app</strong>
+            <small>${isIos() ? 'Adicione à Tela de Início do iPhone para acesso rápido.' : 'Experiência em tela cheia no Android e preparo para Play Store.'}</small>
+          </div>
+          <button type="button" data-nf="install">${deferredInstall ? 'Instalar agora' : 'Como instalar'}</button>
+        </section>`
+      : ''
+
+    const swLine = (typeof location !== 'undefined' && location.protocol === 'https:')
+      ? 'Pronto para <strong>Android / Chrome / Desktop</strong>. Avisos funcionam com o app aberto ou em segundo plano; alertas com o app totalmente fechado dependem do próximo passo (Web Push no servidor).'
+      : 'No ambiente local, som, toast e alertas nativos funcionam normalmente. No site publicado (<strong>HTTPS</strong>), o Service Worker também prepara a instalação no Android.'
+
+    const prefRow = (key, title, desc) => `
+      <div class="nfPrefRow">
+        <div><strong>${title}</strong><small>${desc}</small></div>
+        <button type="button" class="nfSwitch" role="switch" aria-checked="${!!prefs[key]}" aria-label="${title}" data-nf-pref="${key}"></button>
+      </div>`
+
+    return `<div class="nfPage">
+      ${typeof logo === 'function' ? logo() : ''}
+      <div class="nfHead">
+        <div>
+          <h1>Notificações</h1>
+          <p>${unread ? `${unread} aviso${unread > 1 ? 's' : ''} não lido${unread > 1 ? 's' : ''}` : 'Tudo em dia por aqui'}</p>
+        </div>
+        ${unread ? `<button type="button" class="nfMarkBtn" data-nf="markAll">Marcar todas como lidas</button>` : ''}
+      </div>
+
+      <section class="nfCard nfHero">
+        <div class="nfHeroTop">
+          <div class="nfIconCircle${perm === 'granted' ? ' isOk' : perm === 'denied' ? ' isWarn' : ''}">${typeof icon === 'function' ? icon('bell') : '🔔'}</div>
+          <div class="nfHeroBody">
+            ${statusBadge}
+            <strong>${heroTitle}</strong>
+            <p>${heroDesc}</p>
+            ${deniedSteps}
+          </div>
+        </div>
+        <div class="nfActions">
+          ${perm === 'default' ? `<button type="button" class="nfBtnPrimary" data-nf="enable">Ativar notificações</button>` : ''}
+          <button type="button" class="${perm === 'granted' ? 'nfBtnPrimary' : 'nfBtnSoft'}" data-nf="test">Testar som + alerta</button>
+          <button type="button" class="nfBtnSoft" data-nf="soundTest">Tocar som</button>
+        </div>
+      </section>
+
+      ${installCard}
+
+      <section class="nfCard nfPrefs">
+        <h3>Preferências de alerta</h3>
+        ${prefRow('sound', 'Som ao receber aviso', 'Toca um toque suave quando chega uma notificação.')}
+        ${prefRow('vibrate', 'Vibração no celular', 'Vibra rapidamente no Android junto com o alerta.')}
+        ${prefRow('offers', 'Ofertas e descontos', 'Avisos de novas promoções e grandes descontos.')}
+        ${prefRow('account', 'Assinatura e QR Code', 'Confirmação de pagamento, cupons e segurança.')}
+      </section>
+
+      <div class="nfListHead"><h2>Central de avisos (${items.length})</h2></div>
+      <div class="nfList">
+        ${items.map(i => `
+          <a class="nfItem${i.read ? '' : ' isUnread'}" href="${esc(i.url || '#inicio')}" data-nf-read="${esc(i.id)}">
+            <span class="nfDot" aria-hidden="true"></span>
+            <div class="nfItemBody">
+              <div class="nfItemTop"><strong>${esc(i.title)}</strong><small>${timeAgo(i.ts)}</small></div>
+              <p>${esc(i.body)}</p>
+              <span class="nfItemCta">Abrir ${typeof icon === 'function' ? icon('right') : '→'}</span>
+            </div>
+          </a>`).join('')}
+      </div>
+
+      <p class="nfNote">${swLine}</p>
+    </div>`
+  }
+
+  // Registro do Service Worker (somente no portal cliente)
+  function init() {
+    if (!isClientPortal()) return
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        swReg = reg
+      }).catch(() => {})
+      navigator.serviceWorker.addEventListener('message', event => {
+        if (event.data?.type === 'NOVAES_NAVIGATE' && event.data.url) {
+          const hash = event.data.url.includes('#') ? '#' + event.data.url.split('#')[1] : '#avisos'
+          if (typeof navigate === 'function') navigate(hash)
+        }
+      })
+    }
+
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault()
+      deferredInstall = e
+      if (typeof main !== 'undefined' && main.matches('.avisos') && typeof render === 'function') render()
+    })
+    window.addEventListener('appinstalled', () => {
+      deferredInstall = null
+      push({
+        id: 'app-installed',
+        title: 'App instalado!',
+        body: 'O Novaes Connect agora está na sua tela inicial.',
+        url: '#inicio',
+        kind: 'account'
+      })
+    })
+
+    // Cliques globais nos botões de notificação
+    document.addEventListener('click', async e => {
+      const readLink = e.target.closest('[data-nf-read]')
+      if (readLink) markRead(readLink.dataset.nfRead)
+
+      const prefBtn = e.target.closest('[data-nf-pref]')
+      if (prefBtn) {
+        const key = prefBtn.dataset.nfPref
+        prefs[key] = !prefs[key]
+        savePrefs(prefs)
+        prefBtn.setAttribute('aria-checked', String(!!prefs[key]))
+        if (key === 'sound' && prefs.sound) playChime()
+        return
+      }
+
+      const btn = e.target.closest('[data-nf]')
+      if (!btn) return
+      const act = btn.dataset.nf
+      if (act === 'enable') {
+        await requestPermission()
+        if (typeof render === 'function') render()
+      } else if (act === 'dismissOpt') {
+        try { localStorage.setItem(OPT_DISMISSED_KEY, '1') } catch {}
+        btn.closest('.nfOptBar')?.remove()
+      } else if (act === 'test') {
+        await sendTest()
+        if (typeof main !== 'undefined' && main.matches('.avisos') && typeof render === 'function') render()
+      } else if (act === 'soundTest') {
+        const prev = prefs.sound
+        prefs.sound = true
+        playChime()
+        prefs.sound = prev
+      } else if (act === 'markAll') {
+        markAllRead()
+        if (typeof render === 'function') render()
+      } else if (act === 'install') {
+        await promptInstall()
+      }
+    })
+
+    // Atualiza o sininho após cada renderização
+    setTimeout(updateBellBadges, 120)
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init)
+  } else {
+    init()
+  }
+
+  return {
+    push,
+    playChime,
+    requestPermission,
+    sendTest,
+    markAllRead,
+    unreadCount,
+    updateBellBadges,
+    optInBarHtml,
+    renderScreen,
+    permission,
+    promptInstall
+  }
+})()

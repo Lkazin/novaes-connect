@@ -151,6 +151,15 @@ const accountScreens = (() => {
       await syncRealBilling(true)
       if (manual && typeof pageLoader !== 'undefined') pageLoader.hide()
       if (v?.activated || paymentStatus === 'active') {
+        if (typeof novaesNotify !== 'undefined') {
+          novaesNotify.push({
+            id: 'pay-ok-' + (mySubEnd || 'active'),
+            title: 'Pagamento confirmado! 🎉',
+            body: 'Sua assinatura já está ativa e seus cupons foram liberados.',
+            url: '#carteira',
+            kind: 'account'
+          })
+        }
         notice('Pagamento confirmado! 🎉', '<p>Sua assinatura já está <strong>ativa</strong> e seus cupons foram liberados!</p>')
       } else if (manual) {
         notice('Ainda aguardando', `<p>Status atual no Asaas: <strong>${escapeHTML(v?.asaas_status || 'PENDING')}</strong>. Se você acabou de pagar, aguarde alguns segundos e toque novamente.</p>`)
@@ -588,6 +597,14 @@ const accountScreens = (() => {
               usedFree: st.used_free_coupon
             }
             if (st.used_free_coupon) freeCouponsUsed = Math.max(1, freeCouponsUsed)
+            if (typeof novaesNotify !== 'undefined') {
+              novaesNotify.push({
+                title: `Cupom validado em ${st.store_name}!`,
+                body: `Economia real de ${money((st.discount_cents || 0) / 100)} registrada na sua conta.`,
+                url: '#economia',
+                kind: 'account'
+              })
+            }
             activeToken = null; expires = 0; economyLoaded = false
             syncRealEconomy(true)
             render()
