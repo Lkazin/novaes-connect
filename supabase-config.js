@@ -13,13 +13,69 @@ const supabaseAdapter = (() => {
   const baseUrl = () => cfg.url.replace(/\/$/, '')
 
   function getAuthSession() {
-    try { return JSON.parse(sessionStorage.getItem(sessionKey)) || null } catch { return null }
+    try {
+      const fromLocal = localStorage.getItem(sessionKey)
+      if (fromLocal) return JSON.parse(fromLocal) || null
+      // Migra sessão antiga salva em sessionStorage para não deslogar ninguém
+      const fromOld = sessionStorage.getItem(sessionKey)
+      if (fromOld) {
+        localStorage.setItem(sessionKey, fromOld)
+        sessionStorage.removeItem(sessionKey)
+        return JSON.parse(fromOld) || null
+      }
+      return null
+    } catch { return null }
   }
   function setAuthSession(data) {
     try {
-      if (data) sessionStorage.setItem(sessionKey, JSON.stringify(data))
-      else sessionStorage.removeItem(sessionKey)
+      sessionStorage.removeItem(sessionKey)
+      if (data) {
+        const copy = { ...data }
+        if (!copy.expires_at && copy.expires_in) {
+          copy.expires_at = Math.floor(Date.now() / 1000) + Number(copy.expires_in)
+        }
+        localStorage.setItem(sessionKey, JSON.stringify(copy))
+      } else {
+        localStorage.removeItem(sessionKey)
+      }
     } catch {}
+  }
+
+  let refreshingPromise = null
+  async function refreshSession() {
+    if (refreshingPromise) return refreshingPromise
+    const auth = getAuthSession()
+    if (!auth?.refresh_token) return null
+    refreshingPromise = (async () => {
+      try {
+        const res = await fetch(`${baseUrl()}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: { apikey: cfg.anonKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: auth.refresh_token })
+        })
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 401) setAuthSession(null)
+          return null
+        }
+        const data = await res.json()
+        if (data?.access_token) {
+          setAuthSession(data)
+          return data
+        }
+        return null
+      } catch {
+        return null
+      } finally {
+        refreshingPromise = null
+      }
+    })()
+    return refreshingPromise
+  }
+
+  // Renova o token em segundo plano ao abrir a página se estiver vencido ou perto de vencer
+  const _bootAuth = getAuthSession()
+  if (_bootAuth?.refresh_token && (!_bootAuth.expires_at || _bootAuth.expires_at - Math.floor(Date.now() / 1000) < 180)) {
+    refreshSession()
   }
 
   function buildHeaders(extra = {}, useUserToken = true) {
@@ -33,12 +89,23 @@ const supabaseAdapter = (() => {
     return headers
   }
 
-  async function request(path, options = {}) {
+  async function request(path, options = {}, _retried = false) {
     if (!isConfigured()) throw new Error('Supabase não configurado.')
+    const useUserToken = options.useUserToken !== false
+    if (useUserToken && !_retried) {
+      const a = getAuthSession()
+      if (a?.refresh_token && a.expires_at && a.expires_at - Math.floor(Date.now() / 1000) < 30) {
+        await refreshSession()
+      }
+    }
     const res = await fetch(`${baseUrl()}${path}`, {
       ...options,
-      headers: buildHeaders(options.headers || {}, options.useUserToken !== false)
+      headers: buildHeaders(options.headers || {}, useUserToken)
     })
+    if (res.status === 401 && useUserToken && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return request(path, options, true)
+    }
     const text = await res.text()
     let data = null
     try { data = text ? JSON.parse(text) : null } catch { data = text }
@@ -423,8 +490,11 @@ const supabaseAdapter = (() => {
   }
 
   // --- Pagamentos e Assinaturas Reais (Asaas) ---
-  async function createAsaasCheckout({ planCode, billingType, cpf }) {
-    const auth = getAuthSession()
+  async function createAsaasCheckout({ planCode, billingType, cpf }, _retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
     if (!auth?.access_token) throw new Error('Faça login para continuar.')
     const res = await fetch(`${baseUrl()}/functions/v1/create-asaas-checkout`, {
       method: 'POST',
@@ -439,6 +509,10 @@ const supabaseAdapter = (() => {
         cpf: String(cpf || '').replace(/\D/g, '')
       })
     })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return createAsaasCheckout({ planCode, billingType, cpf }, true)
+    }
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível gerar a cobrança.')
     return data
@@ -461,6 +535,7 @@ const supabaseAdapter = (() => {
   return {
     isConfigured,
     getAuthSession,
+    refreshSession,
     getRecoveryToken,
     getRecoveryType,
     clearRecoveryToken,

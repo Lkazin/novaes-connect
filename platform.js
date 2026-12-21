@@ -499,13 +499,22 @@ const panelScreens = (() => {
     try {
       const sbSess = typeof supabaseAdapter !== 'undefined' ? supabaseAdapter.getAuthSession?.() : null
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured() && !sbSess?.access_token) return null
-      return JSON.parse(sessionStorage.getItem(roleKey)) || null
+      const fromLocal = localStorage.getItem(roleKey)
+      if (fromLocal) return JSON.parse(fromLocal) || null
+      const fromOld = sessionStorage.getItem(roleKey)
+      if (fromOld) {
+        localStorage.setItem(roleKey, fromOld)
+        sessionStorage.removeItem(roleKey)
+        return JSON.parse(fromOld) || null
+      }
+      return null
     } catch { return null }
   }
   function setSession(session) {
     try {
-      if (session) sessionStorage.setItem(roleKey, JSON.stringify(session))
-      else sessionStorage.removeItem(roleKey)
+      sessionStorage.removeItem(roleKey)
+      if (session) localStorage.setItem(roleKey, JSON.stringify(session))
+      else localStorage.removeItem(roleKey)
     } catch {}
   }
 
