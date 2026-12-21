@@ -58,8 +58,8 @@ Arquive em uma pasta privada uma cópia/PDF dos termos de processamento de dados
 - [ ] **Supabase** (banco de dados, autenticação e Edge Functions) — `supabase.com/legal/dpa`
 - [ ] **Vercel** (hospedagem dos 3 portais) — `vercel.com/legal/dpa`
 - [ ] **GitHub** (repositório privado de código) — `github.com/customer-terms/github-data-protection-agreement`
+- [ ] **Asaas** (processamento de pagamentos Pix/cartão e assinaturas — CPF enviado só no checkout, não salvo no banco do clube) — arquivar contrato e DPA da conta Asaas
 - [ ] **Provedor de SMTP / e-mails** *(quando ativar: Resend / Brevo)* — baixar DPA na área legal do provedor
-- [ ] **Gateway de pagamentos** *(quando ativar: Asaas / Mercado Pago)* — baixar contrato e DPA na área legal do provedor
 
 ---
 
