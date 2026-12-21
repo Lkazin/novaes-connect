@@ -138,7 +138,7 @@ const accountScreens = (() => {
     } catch {}
     economyLoading = false
   }
-  if (signed) setTimeout(() => syncRealEconomy(false), 120)
+  if (signed) setTimeout(() => { syncRealEconomy(false); syncRealBilling(false).then(() => { if (paymentStatus === 'pending') checkPaymentNow(false) }) }, 120)
   const hasActivePaidPlan = () => signed && plan && paymentStatus === 'active'
   const canUseFreeCoupon = () => signed && paymentStatus !== 'active' && freeCouponsUsed < planConfig.freeCouponsLimit
   const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
