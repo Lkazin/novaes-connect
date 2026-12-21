@@ -518,6 +518,28 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  async function verifyAsaasPayment(_retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) return { ok: false }
+    const res = await fetch(`${baseUrl()}/functions/v1/create-asaas-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({ action: 'verify' })
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return verifyAsaasPayment(true)
+    }
+    return res.json().catch(() => ({ ok: false }))
+  }
+
   async function getMyBillingStatus() {
     return request('/rest/v1/rpc/get_my_billing_status', {
       method: 'POST',
@@ -557,6 +579,7 @@ const supabaseAdapter = (() => {
     getMyEconomySummary,
     getPanelRedemptions,
     createAsaasCheckout,
+    verifyAsaasPayment,
     getMyBillingStatus,
     getAdminBillingOverview,
     request,

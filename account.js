@@ -78,7 +78,7 @@ const accountScreens = (() => {
           plan = sub.plan_code === 'individual_annual' ? 'Anual' : 'Mensal'
           const pendingPay = myPayments.find(p => p.status === 'pending')
           if (pendingPay && !activeCheckout) activeCheckout = pendingPay
-        } else if (sub?.status === 'past_due' || sub?.status === 'canceled') {
+        } else if (sub?.status === 'past_due' || sub?.status === 'canceled' || sub?.status === 'cancelled' || sub?.status === 'expired') {
           paymentStatus = 'none'
           plan = ''
         }
@@ -87,12 +87,29 @@ const accountScreens = (() => {
       }
     } catch {}
   }
+  async function checkPaymentNow(manual = false) {
+    if (!signed || paymentStatus === 'active') return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.verifyAsaasPayment) return
+    if (manual && typeof pageLoader !== 'undefined') pageLoader.show('Confirmando pagamento no Asaas…')
+    try {
+      const v = await supabaseAdapter.verifyAsaasPayment()
+      await syncRealBilling(true)
+      if (manual && typeof pageLoader !== 'undefined') pageLoader.hide()
+      if (v?.activated || paymentStatus === 'active') {
+        notice('Pagamento confirmado! 🎉', '<p>Sua assinatura já está <strong>ativa</strong> e seus cupons foram liberados!</p>')
+      } else if (manual) {
+        notice('Ainda aguardando', `<p>Status atual no Asaas: <strong>${escapeHTML(v?.asaas_status || 'PENDING')}</strong>. Se você acabou de pagar, aguarde alguns segundos e toque novamente.</p>`)
+      }
+    } catch {
+      if (manual && typeof pageLoader !== 'undefined') pageLoader.hide()
+    }
+  }
   function startBillingPoll() {
     clearInterval(billPollTimer)
     if (!signed || paymentStatus === 'active') return
     billPollTimer = setInterval(() => {
       if (!document.querySelector('#acPayPendingBox')) { clearInterval(billPollTimer); return }
-      syncRealBilling(true)
+      checkPaymentNow(false)
     }, 4000)
   }
   async function syncRealEconomy(force = false) {
@@ -272,9 +289,10 @@ const accountScreens = (() => {
 
     if (selectedPlanCode) {
       const isAnnual = selectedPlanCode === 'individual_annual'
-      const priceLabel = isAnnual ? `${annualVal}/ano (equiv. ${annualEquiv}/mês)` : `${monthlyVal}/mês`
+      const isTest = selectedPlanCode === 'test_pix_5'
+      const priceLabel = isTest ? 'R$ 5,00 (teste Pix)' : isAnnual ? `${annualVal}/ano (equiv. ${annualEquiv}/mês)` : `${monthlyVal}/mês`
       return `<section class="acPanel">
-        <h2>Finalizar assinatura · ${isAnnual?'Anual':'Mensal'}</h2>
+        <h2>Finalizar assinatura · ${isTest?'Teste Pix R$ 5':isAnnual?'Anual':'Mensal'}</h2>
         <p><strong>${priceLabel}</strong> · Pagamento processado com segurança pelo <strong>Asaas</strong>.</p>
         <ul style="font-size:13px;color:#4a3f5c;padding-left:18px;margin:8px 0 14px;display:grid;gap:4px">
           <li>Acesso ilimitado a todas as ofertas ativas após confirmação.</li>
@@ -314,6 +332,11 @@ const accountScreens = (() => {
         <strong>Individual · Anual — ${annualVal}/ano</strong>
         <p>Equivale a ${annualEquiv}/mês — você garante <strong>2 meses de economia</strong> no plano anual.</p>
         ${action('Anual','Assinar Anual')}
+      </section>
+      <section class="acPanel acFreeBox">
+        <strong class="acGreen">Promoção Teste Pix — R$ 5,00</strong>
+        <p>Opção econômica exclusiva para testar o fluxo completo do Pix e liberação automática no Asaas (valor mínimo do Asaas).</p>
+        ${action('Teste5','Testar Pix de R$ 5,00')}
       </section>
       ${canUseFreeCoupon()?`<section class="acPanel acFreeBox">
         <strong class="acGreen">Testar com 1 cupom grátis</strong>
@@ -637,7 +660,8 @@ const accountScreens = (() => {
       case 'change': case 'cancelPending': selectedPlanCode='';activeCheckout=null;if(paymentStatus!=='active')paymentStatus='none';render();break
       case 'Mensal': selectedPlanCode='individual_monthly';render();break
       case 'Anual': selectedPlanCode='individual_annual';render();break
-      case 'refreshBilling': billingLoaded=false;syncRealBilling(true);break
+      case 'Teste5': selectedPlanCode='test_pix_5';render();break
+      case 'refreshBilling': checkPaymentNow(true);break
       case 'copyPix': {
         const inp = document.querySelector('#pixCopyInput')
         if (inp) {

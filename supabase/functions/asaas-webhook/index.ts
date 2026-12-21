@@ -50,15 +50,18 @@ Deno.serve(async (req) => {
     const userId = payRow?.user_id || subRow?.user_id || pay?.externalReference || sub?.externalReference || null
     const planCode = payRow?.plan_code || subRow?.plan_code || 'individual_monthly'
     const isAnnual = planCode === 'individual_annual'
+    const { data: planRow } = await sb.from('plans').select('id').eq('code', planCode).maybeSingle()
+    const planId = planRow?.id || subRow?.plan_id || null
 
     if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
       const paidAt = new Date().toISOString()
       const periodEnd = new Date(Date.now() + (isAnnual ? 365 : 31) * 86400000).toISOString()
 
       if (payRow) {
-        await sb.from('payments').update({ status: 'confirmed', paid_at: paidAt, updated_at: paidAt }).eq('id', payRow.id)
+        const { error: pErr } = await sb.from('payments').update({ status: 'confirmed', paid_at: paidAt, updated_at: paidAt }).eq('id', payRow.id)
+        if (pErr) console.error('payments update error:', pErr)
       } else if (userId && asaasPayId) {
-        await sb.from('payments').upsert({
+        const { error: pErr } = await sb.from('payments').upsert({
           user_id: userId,
           plan_code: planCode,
           asaas_subscription_id: asaasSubId || null,
@@ -69,12 +72,18 @@ Deno.serve(async (req) => {
           paid_at: paidAt,
           due_date: pay.dueDate || paidAt.slice(0, 10)
         }, { onConflict: 'asaas_payment_id' })
+        if (pErr) console.error('payments upsert error:', pErr)
       }
 
       if (userId) {
-        await sb.from('subscriptions').upsert({
+        if (!subRow) {
+          const { data: existingByUser } = await sb.from('subscriptions').select('id, plan_id').eq('user_id', userId).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+          subRow = existingByUser
+        }
+        const subPayload: Record<string, any> = {
           ...(subRow?.id ? { id: subRow.id } : {}),
           user_id: userId,
+          plan_id: planId || subRow?.plan_id,
           plan_code: planCode,
           asaas_subscription_id: asaasSubId || subRow?.asaas_subscription_id || null,
           asaas_customer_id: pay?.customer || subRow?.asaas_customer_id || null,
@@ -82,7 +91,12 @@ Deno.serve(async (req) => {
           current_period_end: periodEnd,
           cancel_at_period_end: false,
           updated_at: paidAt
-        })
+        }
+        const { error: sErr } = await sb.from('subscriptions').upsert(subPayload)
+        if (sErr) {
+          console.error('subscriptions upsert error:', sErr)
+          throw new Error('subscriptions upsert failed: ' + sErr.message)
+        }
 
         await sb.from('audit_logs').insert({
           actor_id: userId,
@@ -99,22 +113,22 @@ Deno.serve(async (req) => {
         await sb.from('payments').update({ status: 'overdue', updated_at: new Date().toISOString() }).eq('id', payRow.id)
       }
       if (subRow) {
-        await sb.from('subscriptions').update({ status: 'past_due', updated_at: new Date().toISOString() }).eq('id', subRow.id)
+        await sb.from('subscriptions').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', subRow.id)
       }
     } else if (event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED' || event === 'PAYMENT_DELETED') {
-      const nextStatus = event === 'PAYMENT_DELETED' ? 'canceled' : 'refunded'
+      const nextPayStatus = event === 'PAYMENT_DELETED' ? 'canceled' : 'refunded'
       if (payRow) {
-        await sb.from('payments').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('id', payRow.id)
+        await sb.from('payments').update({ status: nextPayStatus, updated_at: new Date().toISOString() }).eq('id', payRow.id)
       }
       if (subRow) {
-        await sb.from('subscriptions').update({ status: 'canceled', updated_at: new Date().toISOString() }).eq('id', subRow.id)
+        await sb.from('subscriptions').update({ status: 'cancelled', updated_at: new Date().toISOString() }).eq('id', subRow.id)
       }
       if (userId) {
         await sb.from('audit_logs').insert({
           actor_id: userId,
           actor_email: 'asaas-webhook',
           actor_role: 'system',
-          event: 'payment_' + nextStatus,
+          event: 'payment_' + nextPayStatus,
           target_type: 'payment',
           target_id: asaasPayId || asaasSubId,
           metadata: { event }
