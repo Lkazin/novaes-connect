@@ -6,7 +6,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const allowedOrigins = [
-  'https://novaes-connect.vercel.app',
+  'https://novaes-admweb.vercel.app',
   'http://127.0.0.1:4173',
   'http://localhost:4173'
 ]

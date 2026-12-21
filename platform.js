@@ -873,7 +873,7 @@ const panelScreens = (() => {
         <input type="email" name="bizEmail" required placeholder="email-do-lojista@loja.com.br">
         <button type="submit" class="pnBtn pnNoMargin">Liberar acesso Business</button>
       </form>
-      <small style="color:#6a5f7a">Link do portal do lojista: <code>${escapeHTML(location.origin)}/#login-business</code></small>
+      <small style="color:#6a5f7a">Link do portal do lojista: <code>https://novaes-parceiros.vercel.app/</code></small>
     </section>
     <h2 class="pnSectionH2">Promoções desta loja (${storeDeals.length})</h2>
     <p class="pnHint">🔒 Você pode <strong>trocar a imagem</strong> e <strong>ativar/desativar</strong> cada promoção. O texto, desconto e regras só podem ser alterados pelo lojista.</p>
@@ -1141,7 +1141,7 @@ const panelScreens = (() => {
       body = `<div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminCreateBizForm">
           <div class="pnCardHead"><h2>Criar login do lojista</h2><span class="pnPill pnActive">Exclusivo Admin</span></div>
-          <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o e-mail e a senha inicial aqui — eles entram direto em <code>#login-business</code>.</p>
+          <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o e-mail e a senha inicial aqui — eles entram direto em <code>https://novaes-parceiros.vercel.app/</code>.</p>
           <label>Nome do responsável<input type="text" name="fullName" required placeholder="Ex.: Carlos Souza"></label>
           <label>Loja vinculada<select name="storeName">${storeOpts}</select></label>
           <label>E-mail de acesso *<input type="email" name="email" required placeholder="loja@sualoja.com.br"></label>
@@ -1875,7 +1875,7 @@ const panelScreens = (() => {
       supabaseAdapter.manageMerchant({
         action: 'send_reset',
         email: bizSendReset,
-        redirect_to: `${location.origin}/#nova-senha`
+        redirect_to: 'https://novaes-parceiros.vercel.app/#nova-senha'
       })
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
@@ -2127,7 +2127,7 @@ const panelScreens = (() => {
         email: form.elements.email.value.trim(),
         password: sendInvite ? '' : (form.elements.password?.value || ''),
         send_invite: sendInvite,
-        redirect_to: `${location.origin}/#nova-senha`
+        redirect_to: 'https://novaes-parceiros.vercel.app/#nova-senha'
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show(sendInvite ? 'Enviando convite por e-mail…' : 'Criando login Business…')
       supabaseAdapter.manageMerchant(payload)
@@ -2141,8 +2141,8 @@ const panelScreens = (() => {
             store_name: payload.store_name
           })
           notice('Login criado!', sendInvite
-            ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>#login-business</code>.</p>`
-            : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>${escapeHTML(location.origin)}/#login-business</code> com a senha definida.</p>`)
+            ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
+            : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`)
           render()
         })
         .catch(err => {
@@ -2162,7 +2162,7 @@ const panelScreens = (() => {
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
-          notice('Senha atualizada!', '<p>O lojista já pode entrar com a nova senha em <code>#login-business</code>.</p>')
+          notice('Senha atualizada!', '<p>O lojista já pode entrar com a nova senha em <code>https://novaes-parceiros.vercel.app/</code>.</p>')
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
@@ -2182,7 +2182,7 @@ const panelScreens = (() => {
         .then(msg => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
-          notice('Acesso liberado!', `<p>${escapeHTML(typeof msg==='string'?msg:'Permissão Business concedida para '+email)}</p><p>O lojista já pode entrar em <code>${escapeHTML(location.origin)}/#login-business</code>.</p>`)
+          notice('Acesso liberado!', `<p>${escapeHTML(typeof msg==='string'?msg:'Permissão Business concedida para '+email)}</p><p>O lojista já pode entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`)
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
