@@ -94,13 +94,43 @@ function benefits() {
     `<div class="empty panel">${icon('heart')}<h3>Salve suas ofertas favoritas</h3><p>Toque no coração para encontrar a oferta aqui.</p><a href="#explorar">Explorar ofertas</a></div>`}
     <a class="primary" href="#qr">${st.signed?'Ir para Meu QR Code':'Usar meu 1º cupom grátis'}</a>`
 }
+const portalMode = document.documentElement.dataset.portal || 'full'
+const publicSiteUrl = 'https://novaes-connect.vercel.app/'
 function render(){
   const route=location.hash.slice(1)
-  const screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,...accountScreens,...panelScreens,...(typeof legalDocs!=='undefined'?legalDocs.screens:{})}
-  const o=offers.find(item=>route==='empresa/'+item.id || route==='oferta/'+item.id)
-  const tab=Object.hasOwn(screens,route)?route:'inicio'
+  const legal=typeof legalDocs!=='undefined'?legalDocs.screens:{}
+  let screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,...accountScreens,...panelScreens,...legal}
+  let defaultTab='inicio'
+  if(portalMode==='cliente'){
+    delete screens.admin
+    delete screens.business
+    delete screens['login-admin']
+    delete screens['login-business']
+    delete screens['recuperar-admin']
+    delete screens['recuperar-business']
+  } else if(portalMode==='business'){
+    defaultTab='business'
+    screens={
+      business:panelScreens.business,
+      'login-business':panelScreens['login-business'],
+      'recuperar-business':panelScreens['recuperar-business'],
+      'nova-senha':panelScreens['nova-senha'],
+      ...legal
+    }
+  } else if(portalMode==='admin'){
+    defaultTab='admin'
+    screens={
+      admin:panelScreens.admin,
+      'login-admin':panelScreens['login-admin'],
+      'recuperar-admin':panelScreens['recuperar-admin'],
+      'nova-senha':panelScreens['nova-senha'],
+      ...legal
+    }
+  }
+  const o=(portalMode==='full'||portalMode==='cliente')?offers.find(item=>route==='empresa/'+item.id || route==='oferta/'+item.id):null
+  const tab=Object.hasOwn(screens,route)?route:defaultTab
   const active=Object.hasOwn(tabs,tab)?tab:'perfil'
-  nav.hidden=!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
+  nav.hidden=portalMode==='business'||portalMode==='admin'||!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
   nav.innerHTML=Object.entries(tabs).map(([key,[label,symbol]])=>
     `<a href="#${key}" ${key===active?'aria-current="page"':''}>${icon(symbol)}${label}</a>`).join('')
   main.className=o?(route.startsWith('empresa/')?'storefront':'detail'):tab
@@ -229,7 +259,7 @@ if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase)
     if(ok && main.matches('.inicio,.carteira,.admin')) render()
   })
 }
-// Abre o card de boas-vindas apenas na primeira visita à página inicial
-if((!location.hash || location.hash==='#inicio') && !localStorage.getItem('novaes.welcomeSeen')){
+// Abre o card de boas-vindas apenas na primeira visita à página inicial do site do cliente
+if((portalMode==='full'||portalMode==='cliente') && (!location.hash || location.hash==='#inicio') && !localStorage.getItem('novaes.welcomeSeen')){
   setTimeout(()=>{ if(main.matches('.inicio') && !dialog.open) openWelcome() }, 950)
 }

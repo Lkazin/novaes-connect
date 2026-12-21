@@ -577,6 +577,9 @@ const panelScreens = (() => {
 
   function roleLogin(role) {
     const isAdmin = role === 'admin'
+    const isSeparated = ['business', 'admin'].includes(document.documentElement.dataset.portal || '')
+    const siteHomeHref = isSeparated ? 'https://novaes-connect.vercel.app/' : '#inicio'
+    const sitePartnerHref = isSeparated ? 'https://novaes-connect.vercel.app/#seja-parceiro' : '#seja-parceiro'
     if (!isAdmin) {
       let rememberedEmail = ''
       try { rememberedEmail = localStorage.getItem('novaes.rememberBizEmail') || '' } catch {}
@@ -625,9 +628,9 @@ const panelScreens = (() => {
                 <span>Acesso exclusivo para parceiros autorizados.</span>
               </div>
               <div class="bzDivider">
-                <p>Sua empresa ainda não participa?<br><a href="#seja-parceiro">Quero cadastrar minha loja</a></p>
+                <p>Sua empresa ainda não participa?<br><a href="${sitePartnerHref}">Quero cadastrar minha loja</a></p>
               </div>
-              <a class="bzBack" href="#inicio">Voltar para o site</a>
+              <a class="bzBack" href="${siteHomeHref}">Voltar para o site</a>
             </form>
           </div>
         </section>
@@ -681,7 +684,7 @@ const panelScreens = (() => {
             <div class="bzDivider">
               <p class="admSupportLine">Problemas para acessar? <button type="button" class="admSupportBtn" data-admin-support>Fale com o suporte NovaesWeb</button></p>
             </div>
-            <a class="admBack" href="#inicio">← Voltar para o site</a>
+            <a class="admBack" href="${siteHomeHref}">← Voltar para o site</a>
           </form>
         </div>
       </section>
