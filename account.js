@@ -18,7 +18,7 @@ const accountScreens = (() => {
     }
   })
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
-  let selected = '', expires = 0, confirmed = null, activeToken = null
+  let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = ''
   let ledger = [], timer, pollTimer, billPollTimer, economyLoaded = false, economyLoading = false
   let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
@@ -425,12 +425,53 @@ const accountScreens = (() => {
       return page
     }
     const isFreeRun = !hasActivePaidPlan()
+    const uniqueStores = offers.filter((o, i) => offers.findIndex(x => x.name === o.name) === i)
+    const codeOf = name => (typeof getStoreCode === 'function' ? getStoreCode(name) : '')
+    const rawQ = qrStoreQuery.trim()
+    const normQ = rawQ.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^#/, '')
+    const matchedStores = rawQ
+      ? uniqueStores.filter(o => {
+          const code = codeOf(o.name)
+          const nm = o.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+          const cat = (o.category || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+          return code === normQ || code.includes(normQ) || nm.includes(normQ) || cat.includes(normQ)
+        })
+      : uniqueStores
+    const storeDeals = offers.filter(o => o.name === item.name)
     return wrap(title,`<section class="acPanel acForm">
-      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> escolha um estabelecimento para gerar seu QR Code real.</p>':''}
+      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> busque pelo nome ou código da loja para gerar seu QR Code real.</p>':''}
       ${expires && !timeLeft()?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
-      <label>1. Estabelecimento<select id="acStore">${offers.filter((o,i)=>offers.findIndex(x=>x.name===o.name)===i).map(o=>`<option value="${o.id}" ${item.name===o.name?'selected':''}>${escapeHTML(o.name)}</option>`).join('')}</select></label>
-      <label>2. Benefício<select id="acDeal">${offers.filter(o=>o.name===item.name).map(o=>`<option value="${o.id}" ${o.id===item.id?'selected':''}>${o.discount}% de desconto ${escapeHTML(o.terms)}</option>`).join('')}</select></label>
-      <p><small>O código é individual, temporário e de uso único (sem dados pessoais dentro do QR Code).</small></p>
+      <label>1. Buscar estabelecimento (nome ou código)
+        <div class="qrSearchWrap">
+          ${icon('search')}
+          <input type="search" id="acStoreSearch" value="${escapeHTML(qrStoreQuery)}" placeholder="Digite o nome ou código (ex.: 101)" autocomplete="off">
+        </div>
+      </label>
+      <div class="qrStoreList" role="listbox" aria-label="Estabelecimentos encontrados">
+        ${matchedStores.length ? matchedStores.slice(0, 6).map(o => {
+          const c = codeOf(o.name)
+          const isSel = o.name === item.name
+          return `<button type="button" class="qrStoreItem${isSel?' isSel':''}" data-qr-pick="${escapeHTML(o.id)}" aria-selected="${isSel}">
+            <span class="qrCodePill">#${escapeHTML(c)}</span>
+            <span class="qrStoreMeta"><strong>${escapeHTML(o.name)}</strong><small>${escapeHTML(o.category)} · ${escapeHTML(o.neighborhood)}</small></span>
+            <b class="qrDisc">${o.discount}% OFF</b>
+          </button>`
+        }).join('') : '<p class="qrEmpty">Nenhum estabelecimento encontrado. Confira o código ou nome.</p>'}
+      </div>
+      ${matchedStores.length > 6 ? `<small style="color:#6a5f7a">Mostrando 6 de ${matchedStores.length} lojas. Digite o nome ou código para filtrar.</small>` : ''}
+      <div class="qrSelectedBar">
+        <small>Loja selecionada:</small>
+        <strong><span class="qrCodePill">#${escapeHTML(codeOf(item.name))}</span> ${escapeHTML(item.name)}</strong>
+      </div>
+      <div class="qrDealsWrap">
+        <small style="font-weight:700;color:#3d3152">2. Escolha o benefício</small>
+        ${storeDeals.map(o => `<button type="button" class="qrDealBtn${o.id===item.id?' isSel':''}" data-qr-deal="${escapeHTML(o.id)}" aria-pressed="${o.id===item.id}">
+          <span><b>${o.discount}% OFF</b> ${escapeHTML(o.terms)}</span>
+          ${o.id===item.id?'<small>✓</small>':''}
+        </button>`).join('')}
+      </div>
+      <input type="hidden" id="acDeal" value="${escapeHTML(item.id)}">
+      <p><small>O código gerado é individual, temporário e de uso único (sem dados pessoais dentro do QR Code).</small></p>
       ${action('generate','Gerar QR Code',true)}${link('carteira','Ver assinatura e carteirinha')}</section>`)
   }
   function economy() {
@@ -450,6 +491,18 @@ const accountScreens = (() => {
       ${action('reset',signed?'Gerar novo QR Code':'Conhecer benefícios',true)}${link('explorar','Explorar ofertas')}`)
   }
   document.addEventListener('input',e=>{
+    if(e.target.id==='acStoreSearch') {
+      qrStoreQuery = e.target.value
+      const qClean = qrStoreQuery.trim().replace(/^#/, '')
+      if (/^\d{3,}$/.test(qClean) && typeof getStoreCode === 'function') {
+        const exact = offers.find(o => getStoreCode(o.name) === qClean)
+        if (exact) selected = exact.id
+      }
+      render()
+      const el = document.querySelector('#acStoreSearch')
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
+      return
+    }
     if(e.target.id!=='monthlyFee')return
     const today=new Date()
     const total=ledger.filter(r=>r.at.getMonth()===today.getMonth()&&r.at.getFullYear()===today.getFullYear()).reduce((n,r)=>n+r.saving,0)
@@ -579,6 +632,10 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click',event=>{
+    const pickStore = event.target.closest('[data-qr-pick]')?.dataset.qrPick
+    if (pickStore) { selected = pickStore; render(); return }
+    const pickDeal = event.target.closest('[data-qr-deal]')?.dataset.qrDeal
+    if (pickDeal) { selected = pickDeal; render(); return }
     const key=event.target.closest('[data-account]')?.dataset.account
     if(!key) return
     if(Object.hasOwn(info,key)) {

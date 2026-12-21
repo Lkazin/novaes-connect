@@ -554,6 +554,37 @@ const supabaseAdapter = (() => {
     })
   }
 
+  async function getAdminMembers() {
+    return request('/rest/v1/rpc/get_admin_members', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function manageSubscription(payload, _retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) throw new Error('Faça login no Admin para continuar.')
+    const res = await fetch(`${baseUrl()}/functions/v1/admin-manage-subscription`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify(payload)
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return manageSubscription(payload, true)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.error) throw new Error(data?.error || 'Falha ao gerenciar assinatura.')
+    return data
+  }
+
   return {
     isConfigured,
     getAuthSession,
@@ -582,6 +613,8 @@ const supabaseAdapter = (() => {
     verifyAsaasPayment,
     getMyBillingStatus,
     getAdminBillingOverview,
+    getAdminMembers,
+    manageSubscription,
     request,
     signIn,
     signUp,

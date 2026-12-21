@@ -54,7 +54,7 @@ function storefront(o) {
   <div class="nc-shop">
     <header class="nc-heading">
       <span aria-hidden="true" class="nc-logo">${initials}</span>
-      <div><small>${o.category} · ${o.km} km</small><h1>${o.name}</h1></div>
+      <div><small>${o.category} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${o.name}</h1></div>
     </header>
     <p>${o.description}</p>
     ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}

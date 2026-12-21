@@ -472,6 +472,10 @@ const panelScreens = (() => {
   let bizMetricsLoaded = false
   let adminBilling = null
   let adminBillingLoaded = false
+  let adminMembers = []
+  let adminMembersLoaded = false
+  let adminMemberFilter = 'all' // all | active | free | inactive
+  let adminMemberSearch = ''
   const rulesAcceptedKey = 'novaes.bizRulesAccepted'
   const rulesVer = () => (typeof legalDocs !== 'undefined' && legalDocs.partnerRulesVersion) || '1.0'
   function hasAcceptedRules(email) {
@@ -839,7 +843,7 @@ const panelScreens = (() => {
       return `<div class="pnRow" role="button" tabindex="0" data-admin-open-store="${escapeHTML(c.name)}">
         <div class="pnRowThumb">${thumb(c.photo)}</div>
         <div class="pnRowInfo">
-          <strong>${escapeHTML(c.name)}</strong>
+          <strong>${escapeHTML(c.name)} <span class="qrCodePill">#${typeof getStoreCode==='function'?getStoreCode(c.name):''}</span></strong>
           <small>${escapeHTML(c.category)} · ${escapeHTML(c.neighborhood)}</small>
         </div>
         <span class="pnRowCount">${activeCount}/${deals.length} ${activeCount===1?'ativa':'ativas'}</span>
@@ -869,6 +873,7 @@ const panelScreens = (() => {
       <div class="pnThumb pnThumbXl">${thumb(company.photo)}</div>
       <div class="pnGrow">
         <span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Loja pausada':'Loja ativa'}</span>
+        <span class="qrCodePill" style="margin-left:6px">Código #${typeof getStoreCode==='function'?getStoreCode(company.name):''}</span>
         <h2>${escapeHTML(company.name)}</h2>
         <p>${escapeHTML(company.category)} · ${escapeHTML(company.neighborhood)} · ${escapeHTML(company.address)}</p>
         <div class="pnImgControl pnCompactImg">
@@ -1118,6 +1123,7 @@ const panelScreens = (() => {
     const activeOffers = offers.filter(o => !o.hiddenByAdmin && o.active !== false).length
     const navItems = [
       ['stores',`Lojas (${companies.length})`,'grid'],
+      ['members',adminMembersLoaded?`Associados (${adminMembers.length})`:'Associados','users'],
       ['bizAccounts','Acessos Business','users'],
       ['leads',newLeadsCount?`Leads (${newLeadsCount} novo${newLeadsCount===1?'':'s'})`:`Leads (${st.leads.length})`,'bell'],
       ['feedback',newFbCount?`Feedbacks (${newFbCount})`:`Feedbacks (${st.feedbacks.length})`,'heart'],
@@ -1156,6 +1162,73 @@ const panelScreens = (() => {
         <div class="pnFilterBar">${filterChips}</div>
         <div id="adminStoreGrid">${adminStoreListHtml()}</div>`
       }
+    } else if (adminTab === 'members') {
+      const q = normalize(adminMemberSearch.trim())
+      const activeCount = adminMembers.filter(m => m.is_active_subscriber).length
+      const freeCount = adminMembers.filter(m => !m.is_active_subscriber && m.sub_status === 'free').length
+      const inactiveCount = adminMembers.filter(m => !m.is_active_subscriber && m.sub_status !== 'free').length
+      const filtered = adminMembers.filter(m => {
+        if (adminMemberFilter === 'active' && !m.is_active_subscriber) return false
+        if (adminMemberFilter === 'free' && (m.is_active_subscriber || m.sub_status !== 'free')) return false
+        if (adminMemberFilter === 'inactive' && (m.is_active_subscriber || m.sub_status === 'free')) return false
+        if (q && !normalize(`${m.full_name} ${m.email} ${m.city}`).includes(q)) return false
+        return true
+      })
+      const chips = [
+        ['all', `Todos (${adminMembers.length})`],
+        ['active', `Assinantes (${activeCount})`],
+        ['free', `Gratuitos (${freeCount})`],
+        ['inactive', `Cancelados/Vencidos (${inactiveCount})`]
+      ].map(([id, lbl]) => `<button type="button" data-member-filter="${id}" aria-pressed="${adminMemberFilter===id}">${lbl}</button>`).join('')
+      const planLabel = code => code === 'individual_annual' ? 'Anual' : code === 'test_pix_5' ? 'Teste R$ 5' : 'Mensal'
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Total cadastrados</small><strong>${adminMembers.length}</strong></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Assinantes ativos</small><strong class="pnGreen">${activeCount}</strong></div>
+        <div class="pnCard pnStatCard"><small>Contas gratuitas</small><strong>${freeCount}</strong></div>
+        <div class="pnCard pnStatCard"><small>Cancelados / vencidos</small><strong>${inactiveCount}</strong></div>
+      </div>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Clientes e assinaturas</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-members>${adminMembersLoaded?'Atualizar':'Carregar do Supabase'}</button>
+        </div>
+        <div class="pnToolbar" style="margin:10px 0 12px">
+          <input type="search" id="adminMemberSearch" placeholder="Buscar por nome ou e-mail…" value="${escapeHTML(adminMemberSearch)}" style="flex:1;min-width:200px">
+          <div class="pnChips" style="margin:0">${chips}</div>
+        </div>
+        ${filtered.length ? `<div class="pnRefList">${filtered.map(m => {
+          const isAct = !!m.is_active_subscriber
+          const endStr = m.current_period_end ? new Date(m.current_period_end).toLocaleDateString('pt-BR') : ''
+          const statusBadge = isAct
+            ? (m.cancel_at_period_end ? `<span class="pnPill pnPaused">Cancela em ${endStr}</span>` : `<span class="pnPill pnActive">Ativo · ${planLabel(m.plan_code)}</span>`)
+            : m.sub_status === 'pending'
+              ? `<span class="pnPill pnLeadNew">Pendente</span>`
+              : m.sub_status === 'cancelled' || m.sub_status === 'expired'
+                ? `<span class="pnPill pnPaused">${m.sub_status==='expired'?'Vencido':'Cancelado'}</span>`
+                : `<span class="pnPill">Gratuito</span>`
+          return `<article class="pnRowCard" style="padding:12px;border:1px solid #ece5f6;border-radius:14px;margin-top:8px">
+            <div class="pnCardHead" style="gap:8px;flex-wrap:wrap">
+              <div>
+                <strong>${escapeHTML(m.full_name || 'Sem nome')}</strong>
+                <small style="display:block;color:#6a5f7a">${escapeHTML(m.email)}${m.city?' · '+escapeHTML(m.city):''}</small>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                ${statusBadge}
+                ${m.free_coupon_used?'<span class="pnChip">1º cupom usado</span>':''}
+                ${m.deletion_scheduled_for?'<span class="pnPill pnPaused">Exclusão agendada</span>':''}
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:#5a4d6e">
+              <span>${endStr?`Validade: <b>${endStr}</b> · `:''}Cupons usados: <b>${m.redemptions_count||0}</b> · Economia: <b>${money((m.saved_cents||0)/100)}</b>${m.asaas_subscription_id?` · <small>Asaas vinculado</small>`:''}</span>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-grant-days="${escapeHTML(m.user_id)}" data-grant-name="${escapeHTML(m.full_name||m.email)}">+30 dias grátis</button>
+                ${isAct && !m.cancel_at_period_end?`<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-cancel-sub="${escapeHTML(m.user_id)}" data-cancel-mode="end_of_period" data-cancel-name="${escapeHTML(m.full_name||m.email)}">Cancelar no fim</button>`:''}
+                ${isAct || m.sub_status==='pending'?`<button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-cancel-sub="${escapeHTML(m.user_id)}" data-cancel-mode="immediate" data-cancel-name="${escapeHTML(m.full_name||m.email)}">Cancelar agora</button>`:''}
+              </div>
+            </div>
+          </article>`
+        }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar do Supabase" para ver todos os clientes, planos ativos e contas gratuitas.'}</p>`}
+      </section>`
     } else if (adminTab === 'bizAccounts') {
       const storeOpts = companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')
       body = `<div class="pnSplit2">
@@ -1505,7 +1578,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">NOVAESWEB · ADMIN</span>
-            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':'Planos e Banner'}</h1>
+            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='members'?'Associados':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':'Planos e Banner'}</h1>
           </div>
           <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-admin">Sair</button>
         </div>
@@ -1773,7 +1846,7 @@ const panelScreens = (() => {
 
     return `<div class="pnShell">
       <aside class="pnSide pnSideBiz">
-        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Business</strong><small>${escapeHTML(store?.name||'Loja')}</small></div></div>
+        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Business</strong><small>${escapeHTML(store?.name||'Loja')}${store?.name&&typeof getStoreCode==='function'?' · #'+getStoreCode(store.name):''}</small></div></div>
         <div class="pnSideNav" role="navigation" aria-label="Menu Business">${tabsHtml}</div>
         <button type="button" class="pnSideLogout" data-panel-logout="login-business">${icon('back')}<span>Sair</span></button>
       </aside>
@@ -1835,6 +1908,13 @@ const panelScreens = (() => {
       const metaEl = document.querySelector('#prevStoreMeta')
       if (nameEl) nameEl.textContent = form.elements.name.value.trim() || 'Nome da loja'
       if (metaEl) metaEl.textContent = `${form.elements.category.value} · ${form.elements.neighborhood.value.trim() || 'Bairro'}`
+      return
+    }
+    if (e.target.id === 'adminMemberSearch') {
+      adminMemberSearch = e.target.value
+      render()
+      const el = document.querySelector('#adminMemberSearch')
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
       return
     }
     if (e.target.id === 'adminStoreSearch') {
@@ -1967,6 +2047,69 @@ const panelScreens = (() => {
         .catch(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           notice('Erro ao carregar', '<p>Não foi possível carregar as validações agora.</p>')
+        })
+      return
+    }
+    if (e.target.closest('[data-refresh-members]')) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando associados…')
+      supabaseAdapter.getAdminMembers()
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          if (res?.ok) { adminMembers = Array.isArray(res.members) ? res.members : []; adminMembersLoaded = true; render() }
+          else notice('Erro', `<p>${escapeHTML(res?.message || 'Não foi possível carregar associados.')}</p>`)
+        })
+        .catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao carregar', '<p>Confirme se supabase/setup-admin-members.sql foi executado no Supabase.</p>')
+        })
+      return
+    }
+    const memFilter = e.target.closest('[data-member-filter]')?.dataset.memberFilter
+    if (memFilter) { adminMemberFilter = memFilter; render(); return }
+    const cancelBtn = e.target.closest('[data-cancel-sub]')
+    if (cancelBtn) {
+      const user_id = cancelBtn.dataset.cancelSub
+      const mode = cancelBtn.dataset.cancelMode || 'end_of_period'
+      const name = cancelBtn.dataset.cancelName || 'este cliente'
+      const msg = mode === 'immediate'
+        ? `Cancelar IMEDIATAMENTE a assinatura de ${name} (também para a renovação no Asaas)?`
+        : `Cancelar a renovação de ${name} no Asaas (cliente usa até o fim do período já pago)?`
+      if (!confirm(msg)) return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Cancelando assinatura no Asaas…')
+      supabaseAdapter.manageSubscription({ action: 'cancel', user_id, mode })
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          const item = adminMembers.find(m => m.user_id === user_id)
+          if (item) {
+            item.cancel_at_period_end = true
+            if (mode === 'immediate') { item.sub_status = 'cancelled'; item.is_active_subscriber = false; item.current_period_end = new Date().toISOString() }
+          }
+          notice('Assinatura atualizada', `<p>${mode==='immediate'?'Cancelada imediatamente.':'Renovação encerrada — acesso mantido até o fim do ciclo.'}${res?.asaas_cancelled?' Recorrência cancelada também no Asaas.':''}</p>`)
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao cancelar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    const grantBtn = e.target.closest('[data-grant-days]')
+    if (grantBtn) {
+      const user_id = grantBtn.dataset.grantDays
+      const name = grantBtn.dataset.grantName || 'este cliente'
+      if (!confirm(`Conceder +30 dias grátis para ${name}?`)) return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Concedendo dias grátis…')
+      supabaseAdapter.manageSubscription({ action: 'grant_days', user_id, days: 30, plan_code: 'individual_monthly' })
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          const item = adminMembers.find(m => m.user_id === user_id)
+          if (item) { item.sub_status = 'active'; item.is_active_subscriber = true; item.cancel_at_period_end = false; item.current_period_end = res.current_period_end }
+          notice('Cortesia aplicada!', `<p>+30 dias concedidos. Nova validade: <strong>${new Date(res.current_period_end).toLocaleDateString('pt-BR')}</strong>.</p>`)
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro', `<p>${escapeHTML(err.message)}</p>`)
         })
       return
     }

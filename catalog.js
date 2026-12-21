@@ -197,3 +197,16 @@ const offers = (() => {
   })))
 })()
 
+// Código numérico curto e estável por estabelecimento (ex.: 101, 102, 103...)
+const storeCodeMap = new Map()
+function getStoreCode(name) {
+  if (!name) return ''
+  if (storeCodeMap.has(name)) return storeCodeMap.get(name)
+  const uniqueNames = []
+  offers.forEach(o => { if (!uniqueNames.includes(o.name)) uniqueNames.push(o.name) })
+  uniqueNames.forEach((n, i) => { if (!storeCodeMap.has(n)) storeCodeMap.set(n, String(101 + i)) })
+  if (!storeCodeMap.has(name)) storeCodeMap.set(name, String(101 + storeCodeMap.size))
+  return storeCodeMap.get(name)
+}
+offers.forEach(o => { o.storeCode = getStoreCode(o.name) })
+
