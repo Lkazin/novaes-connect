@@ -1,0 +1,27 @@
+name: Supabase Keepalive Ping
+
+on:
+  schedule:
+    # A cada 4 horas (6x/dia = 42x por semana): impede o pause de 7 dias do plano Free
+    # e gasta só ~180 min/mês dos 2.000 min gratuitos do GitHub Actions (repo privado).
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping Supabase PostgREST (consulta leve em public.plans)
+        run: |
+          set -euo pipefail
+          STATUS=$(curl -sS -o /tmp/sb_ping.json -w "%{http_code}" \
+            -H "apikey: sb_publishable_Xn0Qw_MCQ6vt0CV7Q1UIfw_242EcdWu" \
+            "https://dlwmieuyezqnwdqvajrb.supabase.co/rest/v1/plans?select=code&limit=1")
+          echo "HTTP status: $STATUS"
+          cat /tmp/sb_ping.json
+          echo ""
+          if [ "$STATUS" -lt 200 ] || [ "$STATUS" -ge 300 ]; then
+            echo "Erro ao fazer ping no Supabase!"
+            exit 1
+          fi

@@ -21,7 +21,55 @@ const accountScreens = (() => {
   let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = ''
   let ledger = [], timer, pollTimer, billPollTimer, perkTimer, perkIdx = 0, economyLoaded = false, economyLoading = false
   let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false, cancelAtEnd = false
+  let myRefData = null, refLoaded = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = '', memberAvatar = '', memberUid = ''
+  // Captura automaticamente ?ref=NC-XXXXXX quando o amigo abre o link compartilhado
+  try {
+    const urlRef = new URLSearchParams(location.search).get('ref')
+    if (urlRef && /^NC-[A-Z0-9]{4,12}$/i.test(urlRef.trim())) {
+      localStorage.setItem('novaes.pendingRef', urlRef.trim().toUpperCase())
+    }
+  } catch {}
+  const getPendingRef = () => { try { return localStorage.getItem('novaes.pendingRef') || '' } catch { return '' } }
+  const setPendingRef = val => { try { if (val) localStorage.setItem('novaes.pendingRef', val.trim().toUpperCase()); else localStorage.removeItem('novaes.pendingRef') } catch {} }
+  const GIFT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>'
+  async function syncRealReferrals(force = false) {
+    if (!signed || (refLoaded && !force)) return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token) return
+    try {
+      const res = await supabaseAdapter.getMyReferralDashboard()
+      if (res?.ok) {
+        myRefData = res
+        refLoaded = true
+        if (main.matches('.carteira,.economia,.perfil')) render()
+      }
+    } catch {}
+  }
+  const activeRefInfo = () => {
+    const fallback = typeof platformConfig !== 'undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
+    if (myRefData?.ok) {
+      return {
+        code: myRefData.code,
+        count: Number(myRefData.qualified_count) || 0,
+        pending: Number(myRefData.pending_count) || 0,
+        goal: Math.max(1, Number(myRefData.goal_count) || 8),
+        rewardLabel: myRefData.reward_label || '1 mês grátis',
+        enabled: myRefData.enabled !== false,
+        applied: myRefData.applied_code || null,
+        isLive: true
+      }
+    }
+    return {
+      code: fallback.code,
+      count: Number(fallback.count) || 0,
+      pending: 0,
+      goal: 8,
+      rewardLabel: '1 mês grátis',
+      enabled: true,
+      applied: null,
+      isLive: false
+    }
+  }
   let deletionScheduledFor = ''
   const avatarKey = () => memberUid ? `novaes.avatar.${memberUid}` : 'novaes.avatar.guest'
   function loadLocalAvatar() {
@@ -321,13 +369,25 @@ const accountScreens = (() => {
         <button type="button" class="acMain" data-account="confirmDeleteNow">Confirmar exclusão agora</button>`
     }],
     invite:['Indicar amigos',() => {
-      const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
-      const nextGoal = Math.max(0, 3 - (ref.count % 3))
-      return `<p><strong>Indique 3 amigos e ganhe 1 mês grátis!</strong></p>
-        <p>Seu código exclusivo: <strong>${escapeHTML(ref.code)}</strong></p>
-        <p>Pessoas indicadas pela sua conta: <strong class="acGreen">${ref.count}</strong> (faltam ${nextGoal===3?3:nextGoal} para o próximo mês grátis).</p>
-        <p><small>Valem apenas amigos com assinatura paga confirmada (sem contas duplicadas). <a href="#termos" style="color:#7900ff;text-decoration:underline">Ver regras completas</a>.</small></p>
-        <button type="button" class="acMain" data-account="simRef">Simular 1 nova indicação (teste)</button>`
+      if (signed && !refLoaded) setTimeout(() => syncRealReferrals(false), 60)
+      const r = activeRefInfo()
+      const earned = Math.floor(r.count / r.goal)
+      const inCycle = r.count % r.goal
+      const remaining = r.goal - inCycle
+      const inviteUrl = `https://novaes-connect.vercel.app/?ref=${encodeURIComponent(r.code)}#cadastro`
+      const waMsg = `Use meu código ${r.code} no Novaes Connect e economize até 50% OFF no comércio local! ${inviteUrl}`
+      return `<p><strong>Indique ${r.goal} amigos e ganhe ${escapeHTML(r.rewardLabel)}!</strong></p>
+        <p>A cada ${r.goal} amigos que assinarem o clube, você ganha mais <strong>${escapeHTML(r.rewardLabel)}</strong> (${r.goal} = 1, ${r.goal*2} = 2 e assim por diante).</p>
+        <p>Seu código exclusivo e único: <strong class="nc-code">${escapeHTML(r.code)}</strong></p>
+        <p>Confirmados: <strong class="acGreen">${inCycle} / ${r.goal}</strong> · Faltam <strong>${remaining}</strong>${r.pending?` · <small>${r.pending} aguardando pagamento</small>`:''}${earned?` · <strong>${earned} ganho(s)!</strong>`:''}</p>
+        <div style="display:grid;gap:8px;margin-top:12px">
+          <a class="nc-waBtn" style="margin-top:0" href="https://wa.me/?text=${encodeURIComponent(waMsg)}" target="_blank" rel="noopener noreferrer">Convidar no WhatsApp</a>
+          <button type="button" class="acLink" style="border:1.5px solid #d5c2f5;border-radius:12px;margin:0" data-account="copyRefCode">Copiar meu código (${escapeHTML(r.code)})</button>
+        </div>
+        ${r.applied
+          ? `<div class="refApplyOk">✓ Sua conta já ativou o código <strong>${escapeHTML(r.applied.code)}</strong> (${r.applied.status==='qualified'?'confirmado':'aguardando assinatura'}).</div>`
+          : `<div class="refApplyBox"><small>Foi indicado por um amigo? Ative o código aqui (1 vez por conta):</small><form class="refApplyForm" data-apply-ref><input type="text" name="code" placeholder="Ex.: NC-AB12CD" maxlength="14" value="${escapeHTML(getPendingRef())}" required><button type="submit">Ativar</button></form></div>`}
+        <p style="margin-top:10px"><small>Valem apenas amigos com assinatura paga confirmada (bloqueio automático contra autoindicação e códigos repetidos). <a href="#termos" style="color:#7900ff;text-decoration:underline">Ver regras completas</a>.</small></p>`
     }]
   }
   function auth(mode) {
@@ -338,7 +398,7 @@ const accountScreens = (() => {
       ${logo(false)}<p>${signup?'Crie sua conta gratuita para testar seu 1º cupom e acompanhar sua economia.':recovery?'Informe seu e-mail para receber o link de redefinição de senha.':'Entre na sua conta Novaes Connect para acessar sua carteirinha e QR Code.'}</p>
       ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
       ${input('E-mail','email','name="email" placeholder="voce@email.com"')}
-      ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"'):''}
+      ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"')+`<label>Código de indicação (opcional)<input type="text" name="refCode" maxlength="14" value="${escapeHTML(getPendingRef())}" placeholder="Ex.: NC-AB12CD" style="text-transform:uppercase"></label>`:''}
       ${recovery?'':input('Senha','password','name="password" minlength="6" placeholder="Mínimo de 6 caracteres" autocomplete="'+(signup?'new-password':'current-password')+'"')}
       ${signup?`<label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
       <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
@@ -533,35 +593,57 @@ const accountScreens = (() => {
       box.outerHTML = nextPerkHtml()
     }, 5000)
   }
-  function memberLevelHtml() {
-    const used = ledger.length
-    const refBonus = (typeof platformConfig !== 'undefined' && memberEmail)
-      ? ((platformConfig.state.referrals || []).find(r => (r.email || '').toLowerCase() === memberEmail.toLowerCase())?.count || 0)
-      : 0
-    const pts = used + refBonus * 2
-    const tiers = [
-      { key: 'Bronze', min: 0, icon: '🥉', cls: 'isBronze', next: 3 },
-      { key: 'Prata', min: 3, icon: '🥈', cls: 'isPrata', next: 8 },
-      { key: 'Ouro', min: 8, icon: '🥇', cls: 'isOuro', next: 15 },
-      { key: 'VIP', min: 15, icon: '👑', cls: 'isVip', next: 15 }
-    ]
-    const cur = [...tiers].reverse().find(t => pts >= t.min) || tiers[0]
-    const idx = tiers.indexOf(cur)
-    const nextTier = tiers[idx + 1]
-    const pct = nextTier ? Math.min(100, Math.round(((pts - cur.min) / (nextTier.min - cur.min)) * 100)) : 100
-    const hint = nextTier
-      ? `Faltam ${Math.max(1, nextTier.min - pts)} ponto${nextTier.min - pts === 1 ? '' : 's'} para ${nextTier.key}`
-      : 'Você atingiu o nível máximo do clube!'
-    return `<section class="acPanel lvlCard" aria-label="Nível de associado">
-      <div class="lvlTop">
-        <div class="lvlBadgeWrap">
-          <span class="lvlIcon ${cur.cls}" aria-hidden="true">${cur.icon}</span>
-          <div><strong>Nível ${cur.key}</strong><small>${hint}</small></div>
+  function referralBarHtml() {
+    if (signed && !refLoaded) setTimeout(() => syncRealReferrals(false), 120)
+    const r = activeRefInfo()
+    if (!r.enabled) return ''
+    const total = r.count
+    const goal = r.goal
+    const earned = Math.floor(total / goal)
+    const inCycle = total % goal
+    const remaining = goal - inCycle
+    const pct = Math.round((inCycle / goal) * 100)
+    const inviteUrl = `https://novaes-connect.vercel.app/?ref=${encodeURIComponent(r.code)}#cadastro`
+    const waMsg = `Use meu código ${r.code} no Novaes Connect e economize até 50% OFF no comércio local! ${inviteUrl}`
+    const maxDots = Math.min(goal, 12)
+    const dots = Array.from({ length: maxDots }, (_, i) => {
+      const n = i + 1
+      const reached = n <= Math.round((inCycle / goal) * maxDots)
+      const isGoal = n === maxDots
+      return `<span class="refStep${reached ? ' isDone' : ''}${isGoal ? ' isGoal' : ''}">${isGoal ? GIFT_SVG : n}</span>`
+    }).join('')
+    return `<section class="acPanel refCard" aria-label="Indique amigos e ganhe">
+      <div class="refTop">
+        <div class="refTitleRow">
+          <span class="refIcon" aria-hidden="true">${GIFT_SVG}</span>
+          <div>
+            <strong>Indique ${goal} amigos = ${escapeHTML(r.rewardLabel)}</strong>
+            <small>Faltam <b>${remaining}</b> ${remaining === 1 ? 'amigo' : 'amigos'} para o próximo prêmio</small>
+          </div>
         </div>
-        <span class="lvlPts">${pts} pt${pts === 1 ? '' : 's'} · ${used} cupo${used === 1 ? 'm' : 'ns'}</span>
+        <span class="refCountPill">${inCycle} / ${goal}</span>
       </div>
-      <div class="lvlTrack" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="lvlFill" style="width:${pct}%"></div></div>
-      <div class="lvlTiers">${tiers.map(t => `<div class="lvlTier${pts >= t.min ? ' isReached' : ''}"><b>${t.icon} ${t.key}</b><span>${t.min}+ pts</span></div>`).join('')}</div>
+      ${earned > 0 ? `<div class="refEarnedPill">Você já conquistou <b>${earned}× ${escapeHTML(r.rewardLabel)}</b>! (Próximo em ${(earned + 1) * goal} amigos)</div>` : ''}
+      <div class="refTrack" role="progressbar" aria-valuenow="${inCycle}" aria-valuemin="0" aria-valuemax="${goal}"><div class="refFill" style="width:${pct}%"></div></div>
+      <div class="refSteps" aria-hidden="true">${dots}</div>
+      ${r.pending > 0 ? `<p class="refPendingNote">${r.pending} amigo${r.pending === 1 ? '' : 's'} já usou seu código e ${r.pending === 1 ? 'aguarda' : 'aguardam'} confirmação da assinatura.</p>` : ''}
+      <div class="refCodeRow">
+        <span>Seu código: <b>${escapeHTML(r.code)}</b></span>
+        <small>${goal} amigos = 1 prêmio · ${goal * 2} = 2…</small>
+      </div>
+      <div class="refActions">
+        <a class="nc-waBtn refWaBtn" href="https://wa.me/?text=${encodeURIComponent(waMsg)}" target="_blank" rel="noopener noreferrer">Convidar no WhatsApp</a>
+        <button type="button" class="refCopyBtn" data-account="copyRefCode">Copiar código</button>
+      </div>
+      ${r.applied
+        ? `<div class="refApplyOk">✓ Código <strong>${escapeHTML(r.applied.code)}</strong> ativado na sua conta (${r.applied.status==='qualified'?'confirmado':'aguardando assinatura'}).</div>`
+        : `<div class="refApplyBox">
+            <small>Tem o código de um amigo? Ative uma única vez aqui:</small>
+            <form class="refApplyForm" data-apply-ref>
+              <input type="text" name="code" placeholder="Ex.: NC-AB12CD" maxlength="14" value="${escapeHTML(getPendingRef())}" required>
+              <button type="submit">Ativar</button>
+            </form>
+          </div>`}
     </section>`
   }
   function wallet() {
@@ -615,7 +697,7 @@ const accountScreens = (() => {
         <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
         <div class="acPanel"><small>Status</small><strong class="acGreen">${cancelAtEnd?'Ativo*':'Ativo'}</strong></div>
       </div>
-      ${memberLevelHtml()}
+      ${referralBarHtml()}
       ${nextPerkHtml()}
       ${link('qr','Gerar QR Code agora',true)}
       ${link('economia','Ver minha economia')}
@@ -783,7 +865,7 @@ const accountScreens = (() => {
       <section class="acPanel acHero"><p>${signed?'Economia total validada':'Economia do clube'}</p><strong class="acTotal">${sum(ledger)}</strong>
       <p>${signed?'Valores reais confirmados pelos estabelecimentos no servidor.':'Entre na sua conta para acompanhar sua economia real.'}</p></section>
       <div class="acStats">${[['Neste mês',sum(month)],['Neste ano',sum(year)],['Benefícios',ledger.length],['Empresas',new Set(ledger.map(r=>r.name)).size]].map(([label,value])=>`<div class="acPanel"><p>${label}</p><strong>${value}</strong></div>`).join('')}</div>
-      ${signed?memberLevelHtml():''}
+      ${signed?referralBarHtml():''}
       <details class="acPanel acForm"><summary>Comparar economia e mensalidade</summary>
       <label>Mensalidade (R$)<input type="number" min="0" step="0.01" id="monthlyFee" value="${(planConfig.monthlyCents/100).toFixed(2)}"></label>
       <output id="netSaving" aria-live="polite">Informe o valor do plano para comparar com sua economia deste mês.</output></details>
@@ -823,6 +905,28 @@ const accountScreens = (() => {
   })
   document.addEventListener('submit',event=>{
     const form=event.target
+    if (form.matches('[data-apply-ref]')) {
+      event.preventDefault()
+      if (!signed) { notice('Entre na conta', '<p>Faça login para ativar o código de indicação.</p>'); return }
+      const code = form.elements.code.value.trim().toUpperCase()
+      if (!code) return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando código de indicação…')
+      supabaseAdapter.applyReferralCode(code).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          setPendingRef('')
+          refLoaded = false
+          syncRealReferrals(true)
+          notice('Código ativado! 🎉', `<p>${escapeHTML(res.message || 'Código registrado com sucesso.')}</p>`)
+        } else {
+          notice('Não foi possível ativar', `<p>${escapeHTML(res?.error || 'Confira o código e tente novamente.')}</p>`)
+        }
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Erro ao validar', `<p>${escapeHTML(err?.message || 'Tente novamente em instantes.')}</p>`)
+      })
+      return
+    }
     if(form.id==='asaasCheckoutForm') {
       event.preventDefault()
       const cpf = form.elements.cpf.value.replace(/\D/g, '')
@@ -874,6 +978,8 @@ const accountScreens = (() => {
     const phoneVal = form.elements.phone?.value?.trim() || ''
     const cityVal = form.elements.city?.value?.trim() || ''
     const neighVal = form.elements.neighborhood?.value?.trim() || ''
+    const refInputVal = form.elements.refCode?.value?.trim().toUpperCase() || ''
+    if (mode === 'cadastro' && refInputVal) setPendingRef(refInputVal)
     const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
 
     if(mode==='recuperar') {
@@ -915,6 +1021,12 @@ const accountScreens = (() => {
           if (mode === 'cadastro' || hasPending) {
             supabaseAdapter.recordTermsAcceptance?.(uid, ['terms', 'privacy', 'age_18_plus'], legalVer).catch(() => {})
           }
+          const pendRef = getPendingRef()
+          if (pendRef) {
+            supabaseAdapter.applyReferralCode?.(pendRef).then(r => { if (r?.ok) setPendingRef('') }).catch(() => {})
+          }
+          refLoaded = false
+          syncRealReferrals(true)
           supabaseAdapter.logAccessEvent?.(mode === 'cadastro' ? 'consumer_signup' : 'consumer_login', 'profile', uid, {})
         }
         economyLoaded = false
@@ -1072,6 +1184,14 @@ const accountScreens = (() => {
         clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
         signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';go('perfil');break
+      case 'copyRefCode': {
+        const r = activeRefInfo()
+        navigator.clipboard?.writeText(r.code).then(() => {
+          if (typeof novaesNotify !== 'undefined') novaesNotify.push({ title: 'Código copiado!', body: `Compartilhe ${r.code} com seus amigos.`, url: '#carteira', kind: 'account' })
+          else notice('Código copiado!', `<p>Seu código <strong>${escapeHTML(r.code)}</strong> foi copiado.</p>`)
+        }).catch(() => notice('Seu código', `<p>Copie seu código: <strong>${escapeHTML(r.code)}</strong></p>`))
+        break
+      }
       case 'simRef':
         if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
         dialog.close()

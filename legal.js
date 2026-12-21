@@ -1,7 +1,7 @@
 // Documentos legais oficiais do Novaes Connect by NovaesWeb (adequados à LGPD — Lei 13.709/2018)
 const legalDocs = (() => {
   const updatedAt = '21/12/2026'
-  const termsVersion = '1.1'
+  const termsVersion = '1.2'
   const privacyVersion = '1.1'
 
   const termsHtml = `
@@ -24,7 +24,7 @@ const legalDocs = (() => {
       <h3>5. Programa “Indique e Ganhe” (Regras de Indicação)</h3>
       <ul>
         <li>Cada associado recebe um código exclusivo para convidar amigos.</li>
-        <li>A cada <strong>3 (três) amigos indicados</strong> que criarem conta e <strong>confirmarem assinatura paga</strong>, o associado indicador ganha <strong>1 (um) mês grátis</strong> de assinatura.</li>
+        <li>A cada <strong>8 (oito) amigos indicados</strong> que criarem conta e <strong>confirmarem assinatura paga</strong>, o associado indicador ganha <strong>1 (um) mês grátis</strong> de assinatura (8 amigos = 1 mês, 16 amigos = 2 meses, e assim por diante).</li>
         <li><strong>Antifraude:</strong> não valem indicações para si mesmo, contas duplicadas (mesmo e-mail/telefone) ou assinaturas canceladas/reembolsadas nos primeiros 7 dias.</li>
         <li>O mês grátis é pessoal, intransferível e não pode ser convertido em dinheiro.</li>
         <li>A NovaesWeb pode auditar indicações e recusar ou cancelar créditos em caso de indício de fraude.</li>

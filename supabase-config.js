@@ -444,6 +444,47 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  // --- Sistema real de Indicação de Amigos ---
+  async function getReferralSettings() {
+    try {
+      return await request('/rest/v1/rpc/get_referral_settings', { method: 'POST', body: '{}' })
+    } catch { return null }
+  }
+
+  async function getMyReferralDashboard() {
+    return request('/rest/v1/rpc/get_my_referral_dashboard', { method: 'POST', body: '{}' })
+  }
+
+  async function applyReferralCode(code) {
+    return request('/rest/v1/rpc/apply_referral_code', {
+      method: 'POST',
+      body: JSON.stringify({ p_code: String(code || '').trim().toUpperCase() })
+    })
+  }
+
+  async function getAdminReferralsOverview() {
+    return request('/rest/v1/rpc/get_admin_referrals_overview', { method: 'POST', body: '{}' })
+  }
+
+  async function adminUpdateReferralSettings({ enabled, goal_count, reward_days, reward_label }) {
+    return request('/rest/v1/rpc/admin_update_referral_settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_enabled: !!enabled,
+        p_goal_count: Number(goal_count) || 8,
+        p_reward_days: Number(reward_days) || 30,
+        p_reward_label: String(reward_label || '1 mês grátis').trim()
+      })
+    })
+  }
+
+  async function adminUpdateReferralStatus(id, status) {
+    return request('/rest/v1/rpc/admin_update_referral_status', {
+      method: 'POST',
+      body: JSON.stringify({ p_id: id, p_status: status })
+    })
+  }
+
   async function updatePrivacyRequest(id, patch) {
     return request(`/rest/v1/privacy_requests?id=eq.${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -669,6 +710,12 @@ const supabaseAdapter = (() => {
     manageSubscription,
     fetchPushBroadcasts,
     sendAdminPush,
+    getReferralSettings,
+    getMyReferralDashboard,
+    applyReferralCode,
+    getAdminReferralsOverview,
+    adminUpdateReferralSettings,
+    adminUpdateReferralStatus,
     request,
     signIn,
     signUp,

@@ -469,6 +469,10 @@ const panelScreens = (() => {
   let pushList = []
   let pushLoaded = false
   let pushError = ''
+  let adminRefSettings = { enabled: true, goal_count: 8, reward_days: 30, reward_label: '1 mês grátis' }
+  let adminRefItems = []
+  let adminRefLoaded = false
+  let adminRefError = ''
   let bizPreviewToken = null
   let bizLastReceipt = null
   let bizMetricsItems = []
@@ -1497,18 +1501,43 @@ const panelScreens = (() => {
         </section>
       </div>`
     } else if (adminTab === 'referrals') {
-      const sorted = [...st.referrals].sort((a, b) => b.count - a.count)
-      body = `<section class="pnCard">
-        <h2>Indicação de amigos</h2>
-        <p>Acompanhe quantas pessoas cada conta já indicou para o Novaes Connect (dados demonstrativos).</p>
-        <div class="pnRefList">
-          ${sorted.length ? sorted.map((r, i) => `<div class="pnRefRow">
-            <span class="pnRank">${i+1}º</span>
-            <div class="pnGrow"><strong>${escapeHTML(r.name)}</strong><small>Código: ${escapeHTML(r.code)}</small></div>
-            <span class="pnRefBadge">${r.count} ${r.count===1?'indicação':'indicações'}</span>
-          </div>`).join('') : '<p>Nenhuma indicação registrada ainda.</p>'}
-        </div>
-      </section>`
+      const statusLbl = { pending: 'Aguardando pgto', qualified: 'Confirmado', cancelled: 'Cancelado' }
+      body = `<div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="adminRefSettingsForm">
+          <div class="pnCardHead">
+            <h2>Regras de indicação</h2>
+            <span class="pnPill ${adminRefSettings.enabled?'pnActive':'pnPaused'}">${adminRefSettings.enabled?'Ativo':'Pausado'}</span>
+          </div>
+          <p>Defina quantos amigos pagos liberam o prêmio. Alterações valem imediatamente para todos os clientes.</p>
+          <label class="acCheck"><input type="checkbox" name="enabled" ${adminRefSettings.enabled?'checked':''}> Programa de indicações ativo</label>
+          <div class="pnGrid2">
+            <label>Meta de amigos<input type="number" name="goal_count" min="1" max="50" required value="${Number(adminRefSettings.goal_count)||8}"></label>
+            <label>Dias grátis do prêmio<input type="number" name="reward_days" min="1" max="365" required value="${Number(adminRefSettings.reward_days)||30}"></label>
+          </div>
+          <label>Texto do prêmio<input type="text" name="reward_label" required maxlength="60" value="${escapeHTML(adminRefSettings.reward_label||'1 mês grátis')}" placeholder="Ex.: 1 mês grátis"></label>
+          <button class="pnBtn pnBtnWide" type="submit">Salvar regras de indicação</button>
+          ${adminRefError?`<p class="pnHint" style="color:#b4234a">${escapeHTML(adminRefError)}</p>`:''}
+        </form>
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead">
+            <h2>Indicações reais (${adminRefItems.length})</h2>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-refs>${adminRefLoaded?'Atualizar':'Carregar do Supabase'}</button>
+          </div>
+          <p class="pnHint">Cada código é único por usuário, autoindicação é bloqueada e cada indicado só pode ativar 1 código na vida.</p>
+          ${adminRefItems.length ? `<div class="pnRefList">${adminRefItems.map(r => `<div class="pnRefRow" style="flex-wrap:wrap;gap:8px">
+            <div class="pnGrow">
+              <strong>${escapeHTML(r.referrer_name)} → ${escapeHTML(r.referred_name)}</strong>
+              <small>Código: <b>${escapeHTML(r.code)}</b> · ${escapeHTML(r.referred_email||'')}</small>
+            </div>
+            <span class="pnPill ${r.status==='qualified'?'pnActive':r.status==='cancelled'?'pnPaused':''}">${statusLbl[r.status]||r.status}</span>
+            <div style="display:flex;gap:5px;width:100%;justify-content:flex-end">
+              ${r.status!=='qualified'?`<button type="button" class="pnBtnGhost pnNoMargin" data-ref-status="qualified" data-ref-id="${escapeHTML(r.id)}">Confirmar</button>`:''}
+              ${r.status!=='pending'?`<button type="button" class="pnBtnGhost pnNoMargin" data-ref-status="pending" data-ref-id="${escapeHTML(r.id)}">Pendente</button>`:''}
+              ${r.status!=='cancelled'?`<button type="button" class="pnBtnDanger pnNoMargin" data-ref-status="cancelled" data-ref-id="${escapeHTML(r.id)}">Cancelar</button>`:''}
+            </div>
+          </div>`).join('')}</div>` : `<p class="pnHint">${adminRefLoaded?'Nenhuma indicação registrada ainda.':'Clique em "Carregar do Supabase" para consultar as indicações reais.'}</p>`}
+        </section>
+      </div>`
     } else if (adminTab === 'lgpd') {
       const statusLbl = { open: 'Aberto', in_progress: 'Em análise', done: 'Concluído' }
       const openCount = lgpdRequests.filter(r => r.status !== 'done').length
@@ -2231,6 +2260,45 @@ const panelScreens = (() => {
         })
       return
     }
+    if (e.target.closest('[data-refresh-refs]')) {
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para carregar indicações.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando indicações…')
+      supabaseAdapter.getAdminReferralsOverview().then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          if (res.settings) adminRefSettings = res.settings
+          adminRefItems = Array.isArray(res.items) ? res.items : []
+          adminRefLoaded = true; adminRefError = ''
+        } else adminRefError = res?.error || 'Não foi possível carregar indicações.'
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        adminRefError = err.message || 'Execute supabase/setup-referrals.sql no Supabase.'
+        render()
+      })
+      return
+    }
+    const refStBtn = e.target.closest('[data-ref-status]')
+    if (refStBtn) {
+      const id = refStBtn.dataset.refId
+      const status = refStBtn.dataset.refStatus
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Atualizando status…')
+      supabaseAdapter.adminUpdateReferralStatus(id, status).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          const hit = adminRefItems.find(x => x.id === id)
+          if (hit) hit.status = status
+          render()
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao atualizar status.')}</p>`)
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Erro', `<p>${escapeHTML(err.message || 'Falha ao atualizar status.')}</p>`)
+      })
+      return
+    }
     if (e.target.closest('[data-refresh-push]')) {
       if (typeof supabaseAdapter === 'undefined') return
       if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando avisos…')
@@ -2493,6 +2561,33 @@ const panelScreens = (() => {
 
   document.addEventListener('submit', e => {
     const form = e.target
+    if (form.id === 'adminRefSettingsForm') {
+      e.preventDefault()
+      const payload = {
+        enabled: !!form.elements.enabled.checked,
+        goal_count: Number(form.elements.goal_count.value) || 8,
+        reward_days: Number(form.elements.reward_days.value) || 30,
+        reward_label: form.elements.reward_label.value.trim() || '1 mês grátis'
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando regras de indicação…')
+      supabaseAdapter.adminUpdateReferralSettings(payload).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          adminRefSettings = { enabled: res.enabled, goal_count: res.goal_count, reward_days: res.reward_days, reward_label: res.reward_label }
+          adminRefError = ''
+          notice('Regras salvas! 🎉', `<p>Meta atual: <strong>${res.goal_count} amigos = ${escapeHTML(res.reward_label)}</strong> (${res.enabled?'Ativo':'Pausado'}).</p>`)
+          render()
+        } else {
+          adminRefError = res?.error || 'Falha ao salvar regras.'
+          notice('Erro', `<p>${escapeHTML(adminRefError)}</p>`)
+          render()
+        }
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Erro', `<p>${escapeHTML(err.message || 'Execute supabase/setup-referrals.sql primeiro.')}</p>`)
+      })
+      return
+    }
     if (form.id === 'adminPushForm') {
       e.preventDefault()
       const payload = {
