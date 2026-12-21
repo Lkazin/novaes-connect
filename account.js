@@ -407,27 +407,44 @@ const accountScreens = (() => {
         <p>${planConfig.freeCouponsLimit>0&&!usedAll?'Teste seu 1º cupom grátis! Depois, assine para continuar economizando em todas as lojas parceiras.':'Use descontos exclusivos no comércio local pagando apenas uma mensalidade simbólica — 100% da sua compra na loja fica com o comerciante.'}</p>
         <p class="acFreeTag">${monthlyVal}/mês · Cancele quando quiser · Garantia de 7 dias</p>
       </section>
-      <section class="acPanel">
-        <strong>Individual · Mensal — ${monthlyVal}/mês</strong>
-        <p>Ideal para começar: pague mês a mês via Pix ou cartão e libere todos os cupons do clube após confirmação.</p>
-        ${action('Mensal','Assinar Mensal',true)}
+      <div class="planGrid">
+        <section class="acPanel planCard isFeatured">
+          <div class="planTop"><span class="planBadge">MAIS POPULAR</span><span class="planCycle">Mensal</span></div>
+          <div class="planPrice"><b>${monthlyVal}</b><span>/mês</span></div>
+          <ul class="planPerks">
+            <li>Cupons ilimitados em lojas parceiras</li>
+            <li>Cartão automático ou Pix mensal</li>
+            <li>Cancele quando quiser (sem multa)</li>
+          </ul>
+          ${action('Mensal','Assinar Mensal',true)}
+        </section>
+        <section class="acPanel planCard">
+          <div class="planTop"><span class="planBadge isSave">2 MESES GRÁTIS</span><span class="planCycle">Anual</span></div>
+          <div class="planPrice"><b>${annualVal}</b><span>/ano</span></div>
+          <small class="planEquiv">Equivale a apenas <b>${annualEquiv}/mês</b></small>
+          <ul class="planPerks">
+            <li>Tudo do plano Mensal por 12 meses</li>
+            <li>Garantia de arrependimento (7 dias)</li>
+            <li>100% da compra na loja vai ao lojista</li>
+          </ul>
+          ${action('Anual','Assinar Anual')}
+        </section>
+      </div>
+      <section class="acPanel acFreeBox planTestBox">
+        <div>
+          <strong class="acGreen">Teste Pix — R$ 5,00</strong>
+          <small>Valor mínimo do Asaas para testar pagamento e liberação automática.</small>
+        </div>
+        <button type="button" class="planTestBtn" data-account="Teste5">Testar R$ 5</button>
       </section>
-      <section class="acPanel">
-        <strong>Individual · Anual — ${annualVal}/ano</strong>
-        <p>Equivale a ${annualEquiv}/mês — você garante <strong>2 meses de economia</strong> no plano anual.</p>
-        ${action('Anual','Assinar Anual')}
-      </section>
-      <section class="acPanel acFreeBox">
-        <strong class="acGreen">Promoção Teste Pix — R$ 5,00</strong>
-        <p>Opção econômica exclusiva para testar o fluxo completo do Pix e liberação automática no Asaas (valor mínimo do Asaas).</p>
-        ${action('Teste5','Testar Pix de R$ 5,00')}
-      </section>
-      ${canUseFreeCoupon()?`<section class="acPanel acFreeBox">
-        <strong class="acGreen">Testar com 1 cupom grátis</strong>
-        <p>Experimente o QR Code real no caixa antes de assinar (limitado a 1 uso por pessoa, WhatsApp, e-mail e aparelho).</p>
-        ${action('useFree','Usar meu 1º cupom grátis')}
+      ${canUseFreeCoupon()?`<section class="acPanel acFreeBox planTestBox">
+        <div>
+          <strong class="acGreen">1º cupom grátis disponível</strong>
+          <small>Experimente o QR Code real no caixa antes de assinar.</small>
+        </div>
+        <button type="button" class="planTestBtn" data-account="useFree">Usar grátis</button>
       </section>`:''}
-      <p style="font-size:12px;color:#6a5f7a;text-align:center;margin-top:8px">Pagamentos processados com segurança via <strong>Asaas</strong>. A liberação ocorre automaticamente assim que o servidor recebe a confirmação.</p>`
+      <p class="planTrustNote">🔒 Pagamento processado com segurança pelo <strong>Asaas</strong> · Sem fidelidade · Garantia CDC de 7 dias</p>`
   }
   function nextPerkHtml() {
     const active = offers.filter((o, i) => !o.hiddenByAdmin && o.active !== false && offers.findIndex(x => x.name === o.name) === i)
@@ -520,10 +537,21 @@ const accountScreens = (() => {
       ${link('qr','Gerar QR Code agora',true)}
       ${link('economia','Ver minha economia')}
       ${payHist}
-      ${cancelAtEnd
-        ? `<p style="font-size:12.5px;color:#6a5f7a;text-align:center;margin-top:8px">Renovação automática encerrada. Seu acesso segue liberado até <strong>${endStr}</strong>, sem nova cobrança.</p>`
-        : `<button type="button" class="acLink" style="color:#b4234a;margin-top:4px" data-account="cancelMySub">Cancelar renovação automática</button>
-           <p style="font-size:11.5px;color:#857996;text-align:center;margin:0">Ao cancelar, você continua usando normalmente até ${endStr} e não será cobrado novamente.</p>`}`)
+      <section class="acPanel subManageCard${cancelAtEnd?' isCancelled':''}">
+        <div class="smHead">
+          <span class="smDot"></span>
+          <div>
+            <strong>${cancelAtEnd?'Renovação automática encerrada':'Gerenciar assinatura'}</strong>
+            <small>${cancelAtEnd?`Acesso liberado até ${endStr}, sem novas cobranças.`:`Sem fidelidade · Plano válido até ${endStr}`}</small>
+          </div>
+        </div>
+        ${cancelAtEnd
+          ? `<a class="smLinkBtn" href="#perfil">Ver meu perfil e opções de conta</a>`
+          : `<div class="smActions">
+              <button type="button" class="smCancelBtn" data-account="cancelMySub">Cancelar renovação automática</button>
+              <a class="smLinkBtn" href="#perfil">Excluir conta no perfil</a>
+            </div>`}
+      </section>`)
     if (signed && hasActivePaidPlan()) setTimeout(startPerkTimer, 50)
     return out
   }
