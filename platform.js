@@ -470,6 +470,8 @@ const panelScreens = (() => {
   let bizLastReceipt = null
   let bizMetricsItems = []
   let bizMetricsLoaded = false
+  let adminBilling = null
+  let adminBillingLoaded = false
   const rulesAcceptedKey = 'novaes.bizRulesAccepted'
   const rulesVer = () => (typeof legalDocs !== 'undefined' && legalDocs.partnerRulesVersion) || '1.0'
   function hasAcceptedRules(email) {
@@ -1331,47 +1333,48 @@ const panelScreens = (() => {
         </aside>
       </div>`
     } else if (adminTab === 'finance') {
-      const monthlyFee = st.monthlyCents / 100
-      const demoPaying = 18
-      const demoFree = 27
-      const subRevenue = demoPaying * monthlyFee
-      const partnerSales = 6420
-      const totalSavings = 1284
+      const b = adminBilling || { confirmed_cents: 0, pending_cents: 0, overdue_cents: 0, refunded_cents: 0, active_subscriptions: 0, partner_sales_cents: 0, partner_discounts_cents: 0, payments: [] }
+      const payStatusLbl = { pending:'Pendente', confirmed:'Pago', overdue:'Atrasado', refunded:'Estornado', canceled:'Cancelado' }
+      const payList = Array.isArray(b.payments) ? b.payments : []
       body = `<div class="pnStats">
-        <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (mês)</small><strong class="pnGreen">${money(subRevenue)}</strong><span>${demoPaying} assinantes ativos</span></div>
-        <div class="pnCard pnStatCard"><small>Vendas nos parceiros</small><strong>${money(partnerSales)}</strong><span>não entra como receita</span></div>
-        <div class="pnCard pnStatCard"><small>Economia dos clientes</small><strong class="pnGreen">${money(totalSavings)}</strong><span>descontos acumulados</span></div>
-        <div class="pnCard pnStatCard"><small>Contas gratuitas</small><strong>${demoFree}</strong><span>potencial de conversão</span></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (Asaas)</small><strong class="pnGreen">${money((b.confirmed_cents||0)/100)}</strong><span>${b.active_subscriptions||0} assinantes ativos</span></div>
+        <div class="pnCard pnStatCard"><small>Pendente / a receber</small><strong>${money((b.pending_cents||0)/100)}</strong><span>atrasados: ${money((b.overdue_cents||0)/100)}</span></div>
+        <div class="pnCard pnStatCard"><small>Vendas nas lojas parceiras</small><strong>${money((b.partner_sales_cents||0)/100)}</strong><span>100% pertence aos lojistas</span></div>
+        <div class="pnCard pnStatCard"><small>Economia dos clientes</small><strong class="pnGreen">${money((b.partner_discounts_cents||0)/100)}</strong><span>estornos: ${money((b.refunded_cents||0)/100)}</span></div>
       </div>
       <div class="pnSplit2">
         <section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Comparativo do mês</h2><span class="pnPill pnActive">Prévia</span></div>
-          <p>Separação entre receita da NovaesWeb e volume movimentado nas lojas parceiras.</p>
-          <div class="pnBarList">
-            <div class="pnBarRow"><span>Assinaturas NovaesWeb (${demoPaying} × ${money(monthlyFee)})</span><b class="pnGreen">${money(subRevenue)}</b><div class="pnBar"><i style="width:28%"></i></div></div>
-            <div class="pnBarRow"><span>Economia gerada aos clientes</span><b>${money(totalSavings)}</b><div class="pnBar"><i class="isPink" style="width:45%"></i></div></div>
-            <div class="pnBarRow"><span>Faturamento nas lojas parceiras</span><b>${money(partnerSales)}</b><div class="pnBar"><i class="isDark" style="width:100%"></i></div></div>
+          <div class="pnCardHead">
+            <h2>Pagamentos Asaas (${payList.length})</h2>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-billing>${adminBillingLoaded?'Atualizar':'Carregar do Supabase'}</button>
           </div>
-          <p class="pnHint" style="margin-top:16px">Com o Supabase + Pix/cartão conectados, estes números passam a atualizar automaticamente via servidor.</p>
+          ${payList.length ? `<div class="pnRefList">${payList.map(p => `<div class="pnRefRow">
+            <div class="pnGrow">
+              <strong>${escapeHTML(p.user_email||'Associado')} · ${escapeHTML(p.billing_type)}</strong>
+              <small>${escapeHTML(p.plan_code)} · ${new Date(p.created_at).toLocaleString('pt-BR')}</small>
+            </div>
+            <div style="text-align:right">
+              <b>${money((p.amount_cents||0)/100)}</b><br>
+              <span class="pnPill ${p.status==='confirmed'?'pnActive':'pnPaused'}">${payStatusLbl[p.status]||p.status}</span>
+            </div>
+          </div>`).join('')}</div>` : `<p class="pnHint">${adminBillingLoaded?'Nenhum pagamento registrado no Asaas ainda.':'Clique em "Carregar do Supabase" para ver receita real de assinaturas e vendas validadas.'}</p>`}
         </section>
         <section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Planos configurados</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
+          <div class="pnCardHead"><h2>Planos e Asaas</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
           <div class="pnPlanRow">
-            <div><strong>1º Cupom Grátis</strong><small>${st.freeCouponsLimit>0?'Liberado para novos cadastros':'Desativado (só pago)'}</small></div>
+            <div><strong>1º Cupom Grátis</strong><small>${st.freeCouponsLimit>0?'Liberado com trava antifraude':'Desativado (só pago)'}</small></div>
             <span class="pnPill ${st.freeCouponsLimit>0?'pnActive':'pnPaused'}">${st.freeCouponsLimit>0?'Ativo':'Off'}</span>
           </div>
           <div class="pnPlanRow">
-            <div><strong>Individual Mensal</strong><small>Cobrança mensal recorrente</small></div>
+            <div><strong>Individual Mensal</strong><small>Recorrência mensal via Asaas</small></div>
             <b class="pnGreen">${money(st.monthlyCents/100)}/mês</b>
           </div>
           <div class="pnPlanRow">
             <div><strong>Individual Anual</strong><small>2 meses de economia</small></div>
             <b>${money(st.annualCents/100)}/ano</b>
           </div>
-          <div class="pnPlanRow">
-            <div><strong>Dupla / Família</strong><small>Planejado · até 4 contas</small></div>
-            <b>R$ 19,90/mês</b>
-          </div>
+          <p class="pnHint" style="margin-top:12px"><strong>Separação financeira:</strong> a mensalidade é 100% da NovaesWeb. O faturamento das lojas parceiras nunca entra como receita da plataforma.</p>
+          <p class="pnHint" style="margin-top:8px"><strong>Webhook Asaas:</strong><br><code style="word-break:break-all;font-size:11px">https://dlwmieuyezqnwdqvajrb.supabase.co/functions/v1/asaas-webhook</code></p>
         </section>
       </div>`
     } else if (adminTab === 'referrals') {
@@ -1955,6 +1958,19 @@ const panelScreens = (() => {
         .catch(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           notice('Erro ao carregar', '<p>Não foi possível carregar as validações agora.</p>')
+        })
+      return
+    }
+    if (e.target.closest('[data-refresh-billing]')) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando financeiro Asaas…')
+      supabaseAdapter.getAdminBillingOverview()
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          if (res?.ok) { adminBilling = res; adminBillingLoaded = true; render() }
+        })
+        .catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao carregar', '<p>Confirme se supabase/setup-asaas.sql já foi executado no Supabase.</p>')
         })
       return
     }

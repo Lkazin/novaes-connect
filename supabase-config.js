@@ -422,6 +422,42 @@ const supabaseAdapter = (() => {
     })
   }
 
+  // --- Pagamentos e Assinaturas Reais (Asaas) ---
+  async function createAsaasCheckout({ planCode, billingType, cpf }) {
+    const auth = getAuthSession()
+    if (!auth?.access_token) throw new Error('Faça login para continuar.')
+    const res = await fetch(`${url}/functions/v1/create-asaas-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({
+        plan_code: planCode,
+        billing_type: billingType,
+        cpf: String(cpf || '').replace(/\D/g, '')
+      })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível gerar a cobrança.')
+    return data
+  }
+
+  async function getMyBillingStatus() {
+    return request('/rest/v1/rpc/get_my_billing_status', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function getAdminBillingOverview() {
+    return request('/rest/v1/rpc/get_admin_billing_overview', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
   return {
     isConfigured,
     getAuthSession,
@@ -445,6 +481,9 @@ const supabaseAdapter = (() => {
     redeemLiveQr,
     getMyEconomySummary,
     getPanelRedemptions,
+    createAsaasCheckout,
+    getMyBillingStatus,
+    getAdminBillingOverview,
     request,
     signIn,
     signUp,

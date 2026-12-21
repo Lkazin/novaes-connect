@@ -19,7 +19,8 @@ const accountScreens = (() => {
   })
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
   let selected = '', expires = 0, confirmed = null, activeToken = null
-  let ledger = [], timer, pollTimer, economyLoaded = false, economyLoading = false
+  let ledger = [], timer, pollTimer, billPollTimer, economyLoaded = false, economyLoading = false
+  let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
   let deletionScheduledFor = ''
   try { deletionScheduledFor = localStorage.getItem('novaes.deletionScheduledFor') || '' } catch {}
@@ -55,7 +56,44 @@ const accountScreens = (() => {
   const wrap = (title,content) => {
     clearInterval(timer)
     clearInterval(pollTimer)
+    clearInterval(billPollTimer)
     return `<div class="accountPage"><div class="acHead"><h1>${title}</h1></div>${content}</div>`
+  }
+  async function syncRealBilling(force = false) {
+    if (!signed || (billingLoaded && !force)) return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token) return
+    try {
+      const res = await supabaseAdapter.getMyBillingStatus()
+      if (res?.ok) {
+        myPayments = Array.isArray(res.payments) ? res.payments : []
+        const sub = res.subscription
+        if (sub?.status === 'active' && (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now())) {
+          paymentStatus = 'active'
+          plan = sub.plan_code === 'individual_annual' ? 'Anual' : 'Mensal'
+          mySubEnd = sub.current_period_end || ''
+          activeCheckout = null
+          clearInterval(billPollTimer)
+        } else if (sub?.status === 'pending') {
+          paymentStatus = 'pending'
+          plan = sub.plan_code === 'individual_annual' ? 'Anual' : 'Mensal'
+          const pendingPay = myPayments.find(p => p.status === 'pending')
+          if (pendingPay && !activeCheckout) activeCheckout = pendingPay
+        } else if (sub?.status === 'past_due' || sub?.status === 'canceled') {
+          paymentStatus = 'none'
+          plan = ''
+        }
+        billingLoaded = true
+        if (main.matches('.carteira,.qr,.perfil')) render()
+      }
+    } catch {}
+  }
+  function startBillingPoll() {
+    clearInterval(billPollTimer)
+    if (!signed || paymentStatus === 'active') return
+    billPollTimer = setInterval(() => {
+      if (!document.querySelector('#acPayPendingBox')) { clearInterval(billPollTimer); return }
+      syncRealBilling(true)
+    }, 4000)
   }
   async function syncRealEconomy(force = false) {
     if (!signed || economyLoading || (economyLoaded && !force)) return
@@ -203,48 +241,96 @@ const accountScreens = (() => {
       ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}`
   }
   function plans() {
+    if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
     const usedAll = freeCouponsUsed >= planConfig.freeCouponsLimit
-    return `<section class="acPanel acWarn">
-        <strong>${paymentStatus==='pending'?'Aguardando confirmação do pagamento':usedAll?'Cupom grátis utilizado':'Assinatura necessária para cupons'}</strong>
-        <p>${paymentStatus==='pending'
-          ? `Seu plano ${plan} está pendente. Na versão real, o cupom só é liberado depois que o servidor confirmar o pagamento via Pix ou cartão.`
-          : usedAll
-            ? `Você já usou seu benefício gratuito. Para continuar usando cupons, ative o plano de ${money(planConfig.monthlyCents/100)}/mês.`
-            : `Para liberar cupons ilimitados, escolha um plano. Valores de referência, sem cobrança real nesta demonstração.`}</p>
-      </section>
-      ${paymentStatus==='pending'?`<section class="acPanel">
-        <strong>Confirmar pagamento (apenas teste)</strong>
-        <p>Não há cobrança real nesta prévia. Este botão simula a confirmação vinda do servidor para você testar o desbloqueio.</p>
-        ${action('confirmPayment','Simular pagamento confirmado',true)}
+    const monthlyVal = money(planConfig.monthlyCents / 100)
+    const annualVal = money(planConfig.annualCents / 100)
+    const annualEquiv = money(planConfig.annualCents / 1200)
+
+    if (activeCheckout) {
+      const hasPix = !!activeCheckout.pix_qr_code
+      const page = `<section class="acPanel" id="acPayPendingBox">
+        <div class="pnCardHead">
+          <strong>${activeCheckout.sandbox?'🧪 Pagamento Teste (Asaas Sandbox)':'Aguardando confirmação do pagamento'}</strong>
+          <span class="acBadgeFree">Pendente</span>
+        </div>
+        <p>${escapeHTML(activeCheckout.plan_name || ('Individual ' + plan))} · <b>${money((activeCheckout.amount_cents||planConfig.monthlyCents)/100)}</b></p>
+        ${hasPix?`<div class="acQrBox"><img src="data:image/png;base64,${escapeHTML(activeCheckout.pix_qr_code)}" alt="QR Code Pix Asaas" width="212" height="212" style="display:block"></div>
+        <p><small>Escaneie com o app do seu banco ou copie o código Pix abaixo:</small></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+          <input type="text" readonly value="${escapeHTML(activeCheckout.pix_payload||'')}" id="pixCopyInput" style="flex:1;min-width:180px;padding:10px;border:1px solid #dfd6ee;border-radius:10px;font-size:12px">
+          <button type="button" class="acMain" style="width:auto;padding:10px 16px" data-account="copyPix">Copiar Pix</button>
+        </div>`:''}
+        ${activeCheckout.invoice_url?`<a class="acMain" href="${escapeHTML(activeCheckout.invoice_url)}" target="_blank" rel="noopener">Abrir fatura segura no Asaas</a>`:''}
+        <p><small>Assim que o Asaas confirmar o pagamento, sua carteirinha e seus cupons são liberados <strong>automaticamente</strong> (atualiza a cada 4 segundos).</small></p>
+        ${action('refreshBilling','Já paguei — verificar agora')}
         ${action('cancelPending','Escolher outro plano')}
-      </section>`:`
-      <section class="acPanel">
-        <strong>Individual · Mensal — ${planConfig.firstMonthPromoCents>0?`${money(planConfig.firstMonthPromoCents/100)} no 1º mês`:`${money(planConfig.monthlyCents/100)}/mês`}</strong>
-        <p>${planConfig.firstMonthPromoCents>0?`Após o 1º mês promocional, ${money(planConfig.monthlyCents/100)}/mês. `:''}Acesso a todos os cupons do clube após confirmação do pagamento.</p>
-        ${action('Mensal','Selecionar plano mensal',true)}
+      </section>`
+      startBillingPoll()
+      return page
+    }
+
+    if (selectedPlanCode) {
+      const isAnnual = selectedPlanCode === 'individual_annual'
+      const priceLabel = isAnnual ? `${annualVal}/ano (equiv. ${annualEquiv}/mês)` : `${monthlyVal}/mês`
+      return `<section class="acPanel">
+        <h2>Finalizar assinatura · ${isAnnual?'Anual':'Mensal'}</h2>
+        <p><strong>${priceLabel}</strong> · Pagamento processado com segurança pelo <strong>Asaas</strong>.</p>
+        <ul style="font-size:13px;color:#4a3f5c;padding-left:18px;margin:8px 0 14px;display:grid;gap:4px">
+          <li>Acesso ilimitado a todas as ofertas ativas após confirmação.</li>
+          <li><strong>Sem pegadinhas:</strong> cancele quando quiser em Meu Perfil.</li>
+          <li><strong>Direito de arrependimento (CDC Art. 49):</strong> até 7 dias corridos.</li>
+          <li><strong>Transparência:</strong> a assinatura é exclusiva do clube; 100% da compra na loja fica com o lojista.</li>
+        </ul>
+        <form class="acForm" id="asaasCheckoutForm">
+          <label>CPF do titular (exigência do Asaas/Banco Central para emitir a cobrança)
+            <input type="text" name="cpf" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
+          </label>
+          <p><small>Não armazenamos seu CPF no nosso banco de dados — ele é enviado apenas ao Asaas para gerar a cobrança segura.</small></p>
+          <label>Forma de pagamento
+            <select name="billingType">
+              <option value="PIX">Pix (QR Code na hora · liberação imediata)</option>
+              <option value="UNDEFINED">Cartão de crédito ou Pix (link seguro Asaas)</option>
+            </select>
+          </label>
+          <button type="submit" class="acMain">Gerar cobrança segura</button>
+          ${action('cancelPending','Voltar aos planos')}
+        </form>
+      </section>`
+    }
+
+    return `<section class="acPanel acHero">
+        ${logo(true)}
+        <h2>Como funciona o Clube</h2>
+        <p>${planConfig.freeCouponsLimit>0&&!usedAll?'Teste seu 1º cupom grátis! Depois, assine para continuar economizando em todas as lojas parceiras.':'Use descontos exclusivos no comércio local pagando apenas uma mensalidade simbólica — 100% da sua compra na loja fica com o comerciante.'}</p>
+        <p class="acFreeTag">${monthlyVal}/mês · Cancele quando quiser · Garantia de 7 dias</p>
       </section>
       <section class="acPanel">
-        <strong>Individual · Anual — ${money(planConfig.annualCents/100)}/ano</strong>
-        <p>Equivale a ${money(planConfig.annualCents/1200)}/mês (2 meses de economia).</p>
-        ${action('Anual','Selecionar plano anual')}
-      </section>`}
+        <strong>Individual · Mensal — ${monthlyVal}/mês</strong>
+        <p>Ideal para começar: pague mês a mês via Pix ou cartão e libere todos os cupons do clube após confirmação.</p>
+        ${action('Mensal','Assinar Mensal',true)}
+      </section>
+      <section class="acPanel">
+        <strong>Individual · Anual — ${annualVal}/ano</strong>
+        <p>Equivale a ${annualEquiv}/mês — você garante <strong>2 meses de economia</strong> no plano anual.</p>
+        ${action('Anual','Assinar Anual')}
+      </section>
       ${canUseFreeCoupon()?`<section class="acPanel acFreeBox">
         <strong class="acGreen">Testar com 1 cupom grátis</strong>
-        <p>Experimente o fluxo real antes de pagar. Após usar este cupom, os próximos exigirão assinatura ativa.</p>
-        ${action('useFree','Usar meu cupom grátis')}
+        <p>Experimente o QR Code real no caixa antes de assinar (limitado a 1 uso por pessoa, WhatsApp, e-mail e aparelho).</p>
+        ${action('useFree','Usar meu 1º cupom grátis')}
       </section>`:''}
-      <details class="acPanel acForm"><summary>Testar regra: ${planConfig.freeCouponsLimit?'Com 1 cupom grátis':'Somente após pagamento'}</summary>
-        <p>Alterne para comparar a experiência antes de decidir o modelo oficial.</p>
-        ${action('toggleFreeRule', planConfig.freeCouponsLimit?'Mudar para: só após pagamento':'Mudar para: liberar 1 cupom grátis')}
-      </details>`
+      <p style="font-size:12px;color:#6a5f7a;text-align:center;margin-top:8px">Pagamentos processados com segurança via <strong>Asaas</strong>. A liberação ocorre automaticamente assim que o servidor recebe a confirmação.</p>`
   }
   function wallet() {
-    return wrap('Carteirinha',!signed?join():!hasActivePaidPlan()?plans():`
+    if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
+    const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : new Date(Date.now()+(plan==='Anual'?365:30)*86400000).toLocaleDateString('pt-BR')
+    return wrap('Carteirinha e Planos',!signed?join():!hasActivePaidPlan()?plans():`
       <section class="acPanel acHero">${logo(true)}
         <div class="acAvatar">${escapeHTML(initialsOf(member))}</div><h2>${escapeHTML(member)}</h2>
-        <p>Nº DEMO 0042 · Individual ${plan}</p>
-        <p>Ativa na simulação · Até ${new Date(Date.now()+(plan==='Mensal'?30:365)*86400000).toLocaleDateString('pt-BR')}</p>
-      </section>${link('qr','Gerar QR Code',true)}${link('economia','Ver economia')}${action('change','Testar outro plano')}`)
+        <p>Associado ativo · Plano Individual ${escapeHTML(plan)}</p>
+        <p>Válida até <strong>${endStr}</strong></p>
+      </section>${link('qr','Gerar QR Code',true)}${link('economia','Ver minha economia')}`)
   }
   const timeLeft=()=>Math.max(0,Math.ceil((expires-Date.now())/1000))
   const fmtCode = c => String(c || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})/, '$1 $2')
@@ -350,6 +436,26 @@ const accountScreens = (() => {
   })
   document.addEventListener('submit',event=>{
     const form=event.target
+    if(form.id==='asaasCheckoutForm') {
+      event.preventDefault()
+      const cpf = form.elements.cpf.value.replace(/\D/g, '')
+      const billingType = form.elements.billingType.value
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando cobrança segura no Asaas…')
+      supabaseAdapter.createAsaasCheckout({ planCode: selectedPlanCode, billingType, cpf })
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          activeCheckout = res
+          paymentStatus = 'pending'
+          plan = selectedPlanCode === 'individual_annual' ? 'Anual' : 'Mensal'
+          selectedPlanCode = ''
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível gerar', `<p>${escapeHTML(err?.message || 'Confira o CPF informado e tente novamente.')}</p>`)
+        })
+      return
+    }
     if(form.id==='lgpdReqForm') {
       event.preventDefault()
       const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
@@ -520,17 +626,26 @@ const accountScreens = (() => {
         break
       }
       case 'logout':
-        clearInterval(timer);clearInterval(pollTimer)
+        clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
+        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
       case 'simRef':
         if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
         dialog.close()
         render()
         break
-      case 'change': case 'cancelPending': plan='';paymentStatus='none';expires=0;confirmed=null;render();break
-      case 'Mensal': case 'Anual': plan=key;paymentStatus='pending';render();break
-      case 'confirmPayment': paymentStatus='active';go(selected?'qr':'carteira');break
+      case 'change': case 'cancelPending': selectedPlanCode='';activeCheckout=null;if(paymentStatus!=='active')paymentStatus='none';render();break
+      case 'Mensal': selectedPlanCode='individual_monthly';render();break
+      case 'Anual': selectedPlanCode='individual_annual';render();break
+      case 'refreshBilling': billingLoaded=false;syncRealBilling(true);break
+      case 'copyPix': {
+        const inp = document.querySelector('#pixCopyInput')
+        if (inp) {
+          inp.select()
+          navigator.clipboard?.writeText(inp.value).then(() => notice('Pix copiado!', '<p>Cole o código no app do seu banco para concluir o pagamento.</p>')).catch(() => {})
+        }
+        break
+      }
       case 'useFree': go('qr');break
       case 'toggleFreeRule': planConfig.freeCouponsLimit = planConfig.freeCouponsLimit ? 0 : 1; render(); break
       case 'generate': {
