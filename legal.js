@@ -1,12 +1,14 @@
 // Documentos legais oficiais do Novaes Connect by NovaesWeb (adequados à LGPD — Lei 13.709/2018)
 const legalDocs = (() => {
-  const updatedAt = '20/12/2026'
+  const updatedAt = '21/12/2026'
+  const termsVersion = '1.1'
+  const privacyVersion = '1.1'
 
   const termsHtml = `
     <div class="legalBody">
-      <p><small>Última atualização: ${updatedAt} · Responsável: NovaesWeb</small></p>
-      <h3>1. Aceitação dos Termos</h3>
-      <p>Ao acessar ou criar uma conta no <strong>Novaes Connect</strong>, você concorda integralmente com estes Termos de Uso. Caso não concorde com alguma condição, não utilize os serviços exclusivos de associados.</p>
+      <p><small>Versão ${termsVersion} · Última atualização: ${updatedAt} · Responsável: NovaesWeb</small></p>
+      <h3>1. Aceitação dos Termos e Idade Mínima (+18)</h3>
+      <p>Ao acessar ou criar uma conta no <strong>Novaes Connect</strong>, você concorda integralmente com estes Termos de Uso e declara ter <strong>18 (dezoito) anos ou mais</strong> (capacidade civil plena para contratação). Não permitimos cadastro de menores de 18 anos sem autorização legal. O registro do seu aceite (data, hora e versão) fica armazenado para fins de comprovação.</p>
       <h3>2. Como funciona o clube</h3>
       <p>O Novaes Connect conecta consumidores a estabelecimentos comerciais parceiros que oferecem descontos e benefícios exclusivos. A navegação pública por lojas e ofertas é gratuita e não exige cadastro.</p>
       <h3>3. Conta e segurança</h3>
@@ -41,36 +43,40 @@ const legalDocs = (() => {
       <h3>9. Alterações, encerramento e lei aplicável</h3>
       <p>Estes termos são regidos pelas leis brasileiras (incluindo o <strong>Código de Defesa do Consumidor — Lei nº 8.078/1990</strong>, o <strong>Marco Civil da Internet — Lei nº 12.965/2014</strong> e a <strong>LGPD — Lei nº 13.709/2018</strong>). Atualizações serão informadas na plataforma. Contas que violarem estas regras poderão ser suspensas ou encerradas.</p>
       <h3>10. Contato</h3>
-      <p>Dúvidas ou solicitações relacionadas a estes termos podem ser enviadas pelos canais oficiais da <strong>NovaesWeb</strong>.</p>
+      <p>Dúvidas ou solicitações relacionadas a estes termos podem ser enviadas pelo canal de suporte em <strong>Meu Perfil → Meus dados (LGPD)</strong> ou pelos canais oficiais da <strong>NovaesWeb</strong>.</p>
     </div>`
 
   const privacyHtml = `
     <div class="legalBody">
-      <p><small>Última atualização: ${updatedAt} · Conformidade com a LGPD (Lei nº 13.709/2018)</small></p>
-      <h3>1. Dados que coletamos</h3>
+      <p><small>Versão ${privacyVersion} · Última atualização: ${updatedAt} · Conformidade com a LGPD (Lei nº 13.709/2018) e Marco Civil (Lei nº 12.965/2014)</small></p>
+      <h3>1. Dados que coletamos e Base Legal (LGPD, Art. 7º)</h3>
+      <p>Coletamos apenas o mínimo necessário (<strong>não exigimos CPF</strong> e <strong>não permitimos cadastro de menores de 18 anos</strong>):</p>
       <ul>
-        <li><strong>Consumidores:</strong> nome completo, e-mail, telefone/WhatsApp, cidade e bairro (não solicitamos CPF sem necessidade legal).</li>
-        <li><strong>Empresas interessadas (#seja-parceiro):</strong> nome comercial, categoria, endereço, responsável, WhatsApp, e-mail opcional e Instagram/site opcional.</li>
-        <li><strong>Preferências locais no navegador:</strong> cidade selecionada, ofertas salvas (favoritas) e aviso inicial já visualizado.</li>
+        <li><strong>Cadastro do consumidor</strong> (nome, e-mail, WhatsApp, cidade e bairro): <em>execução de contrato</em> (Art. 7º, V) para criar sua conta, autenticar acesso e liberar benefícios da sua região.</li>
+        <li><strong>Identificador técnico de aparelho e normalização de contato</strong>: <em>legítimo interesse</em> (Art. 7º, IX) para prevenção a fraudes no 1º cupom grátis e no programa Indique e Ganhe.</li>
+        <li><strong>Prova de aceite e registros de acesso</strong> (data, hora, versão dos documentos e eventos de segurança): <em>obrigação legal</em> (Marco Civil, Art. 15 — retenção mínima de <strong>6 meses</strong>; LGPD Art. 7º, II).</li>
+        <li><strong>Empresas interessadas (#seja-parceiro)</strong> (nome comercial, endereço, responsável, WhatsApp, e-mail/site opcionais): <em>procedimentos preliminares de contrato</em> (Art. 7º, V) para contato comercial.</li>
+        <li><strong>Preferências locais no navegador</strong> (cidade, favoritos e aviso inicial): funcionamento essencial e melhoria da experiência.</li>
       </ul>
       <h3>2. Para que usamos seus dados</h3>
       <ul>
         <li>Autenticar seu acesso com segurança (via <strong>Supabase Auth</strong>).</li>
         <li>Exibir estabelecimentos e benefícios da sua região.</li>
-        <li>Registrar indicações, assinaturas e validações de QR Code.</li>
+        <li>Registrar indicações, assinaturas, validações de QR Code e provas de aceite.</li>
         <li>Entrar em contato pelo WhatsApp quando uma empresa solicita parceria.</li>
         <li>Receber sugestões privadas dos lojistas no painel administrativo (nunca publicadas no site).</li>
       </ul>
-      <h3>3. Com quem compartilhamos</h3>
-      <p><strong>Não vendemos seus dados.</strong> Compartilhamos apenas o estritamente necessário com serviços essenciais de infraestrutura (como o <strong>Supabase</strong> para banco de dados e autenticação) e, durante a validação de um cupom, o mínimo necessário para o funcionário da loja confirmar o benefício.</p>
-      <h3>4. Armazenamento e segurança</h3>
-      <p>Utilizamos comunicação criptografada (HTTPS), políticas de isolamento por usuário no banco de dados (Row Level Security — RLS) e armazenamento seguro de senhas. Nunca expomos chaves administrativas no navegador.</p>
-      <h3>5. Seus direitos e exclusão da conta (LGPD)</h3>
-      <p>A qualquer momento você pode solicitar acesso, correção ou exclusão da sua conta direto em <strong>Meu Perfil → Excluir minha conta</strong>. Se você possuir um plano pago ativo, sua conta continua disponível até o último dia do período já pago e é <strong>excluída automaticamente após o vencimento</strong>, sem nova cobrança. Registros estritamente exigidos por obrigação legal/fiscal são mantidos apenas pelo prazo determinado em lei.</p>
+      <h3>3. Com quem compartilhamos (Operadores)</h3>
+      <p><strong>Não vendemos seus dados.</strong> Compartilhamos apenas o estritamente necessário com provedores essenciais de infraestrutura sob cláusulas de proteção de dados (DPA): <strong>Supabase</strong> (banco de dados e autenticação), <strong>Vercel</strong> (hospedagem) e, futuramente, o gateway de pagamentos/SMTP autorizado. Durante a validação de um cupom, a loja parceira vê apenas o mínimo necessário para confirmar o benefício.</p>
+      <h3>4. Armazenamento, segurança e incidentes</h3>
+      <p>Utilizamos comunicação criptografada (HTTPS/HSTS), cabeçalhos de segurança (CSP), políticas de isolamento por usuário no banco de dados (Row Level Security — RLS), separação de ambientes e armazenamento seguro de senhas. Em caso de incidente relevante de segurança, seguimos nosso plano de resposta com comunicação à ANPD e aos usuários afetados no prazo legal de até <strong>3 dias úteis</strong> (Resolução CD/ANPD nº 15/2024).</p>
+      <h3>5. Seus direitos, prazo de 15 dias e exclusão (LGPD, Art. 18 e 19)</h3>
+      <p>Você pode solicitar acesso, correção, exportação, oposição ou exclusão dos seus dados diretamente em <strong>Meu Perfil → Meus dados (LGPD)</strong>, com número de protocolo e resposta em até <strong>15 (quinze) dias corridos</strong>.</p>
+      <p>Para encerrar sua conta, acesse <strong>Meu Perfil → Excluir minha conta</strong>. Se você possuir um plano pago ativo, sua conta continua disponível até o último dia do período já pago e é <strong>excluída automaticamente após o vencimento</strong>, sem nova cobrança. Registros de acesso e comprovação exigidos por lei permanecem retidos apenas pelo prazo legal (mínimo de 6 meses no Marco Civil).</p>
       <h3>6. Cookies e armazenamento local</h3>
-      <p>Usamos armazenamento local do navegador apenas para manter suas preferências de cidade, favoritos e sessão autenticada de forma rápida e segura.</p>
-      <h3>7. Contato do responsável</h3>
-      <p>Para exercer seus direitos de privacidade ou solicitar exclusão de dados, entre em contato com a equipe <strong>NovaesWeb</strong>.</p>
+      <p>Usamos armazenamento local do navegador apenas para manter suas preferências de cidade, favoritos, preferência de som no login e sessão autenticada de forma rápida e segura.</p>
+      <h3>7. Canal do Encarregado de Dados (DPO) e Contato</h3>
+      <p>Para exercer seus direitos de privacidade ou tirar dúvidas sobre proteção de dados, envie uma solicitação pelo módulo <strong>Meu Perfil → Meus dados (LGPD)</strong> (com protocolo e acompanhamento) ou entre em contato com o responsável da <strong>NovaesWeb</strong>.</p>
     </div>`
 
   const partnerRulesVersion = '1.0'
@@ -115,6 +121,8 @@ const legalDocs = (() => {
     termsHtml,
     privacyHtml,
     partnerRulesHtml,
+    termsVersion,
+    privacyVersion,
     partnerRulesVersion,
     screens: {
       termos: () => page('Termos de Uso', 'NOVAES CONNECT · LEGAL', termsHtml),

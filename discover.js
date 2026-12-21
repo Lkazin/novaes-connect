@@ -131,32 +131,18 @@ function home(){
       ${pass()}
     </section>${steps}
     <footer class="siteFooter">
-      <div class="sfGrid">
-        <div>
-          ${logo(false)}
-          <p>Conectando pessoas, empresas e oportunidades no comércio local.</p>
-        </div>
-        <div>
-          <b>Plataforma</b>
-          <a href="#inicio">Início</a>
-          <a href="#explorar">Explorar empresas</a>
-          <a href="#qr">Meu QR Code</a>
-          <a href="#economia">Minha economia</a>
-        </div>
-        <div>
-          <b>Informações</b>
-          <a href="#perfil">Meu perfil</a>
-          <a href="#avisos">Notificações</a>
-          <a href="#beneficios">Ofertas salvas</a>
-          <a href="#seja-parceiro">Cadastrar minha empresa</a>
-          <a href="#regras-parceria">Regras da Parceria</a>
-          <a href="#termos">Termos de Uso</a>
-          <a href="#privacidade">Política de Privacidade</a>
+      <div class="sfTop">
+        <div class="sfBrand">${logo(false)}<span>Conectando pessoas, empresas e oportunidades.</span></div>
+        <div class="sfLinks">
+          <a href="#explorar">Explorar</a>
+          <a href="#seja-parceiro">Seja parceiro</a>
+          <a href="#regras-parceria">Regras</a>
+          <a href="#termos">Termos</a>
+          <a href="#privacidade">Privacidade</a>
         </div>
       </div>
       <div class="sfBottom">
-        <span>© 2026 NovaesWeb · Todos os direitos reservados.</span>
-        <span>Novaes Connect · Clube de benefícios</span>
+        <span>© 2026 NovaesWeb · Novaes Connect</span>
       </div>
     </footer>`
 }

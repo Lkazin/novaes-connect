@@ -43,5 +43,6 @@ Object.assign(iconPaths,{
   cut:'<circle cx="6" cy="6" r="3.5"/><circle cx="6" cy="18" r="3.5"/><path d="M9 8l12 12M9 16 21 4"/>',
   coffee:'<path d="M3 9h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zm14 1h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2"/>',
   bread:'<path d="M6 11a4 4 0 0 1 0-8h12a4 4 0 0 1 0 8v10H6zM10 6v2m4-2v2"/>',
-  screen:'<rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4m-5 0h10"/>'
+  screen:'<rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4m-5 0h10"/>',
+  shield:'<path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/>'
 })

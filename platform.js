@@ -462,6 +462,10 @@ const panelScreens = (() => {
   let bizAccountsLoaded = false
   let bizAccountsError = ''
   let ruleAcceptMap = {}
+  let lgpdRequests = []
+  let auditLogs = []
+  let lgpdLoaded = false
+  let lgpdError = ''
   const rulesAcceptedKey = 'novaes.bizRulesAccepted'
   const rulesVer = () => (typeof legalDocs !== 'undefined' && legalDocs.partnerRulesVersion) || '1.0'
   function hasAcceptedRules(email) {
@@ -1105,6 +1109,7 @@ const panelScreens = (() => {
       ['newStore','Nova loja','tag'],
       ['finance','Financeiro','wallet'],
       ['referrals',`Indicações (${totalRefs})`,'users'],
+      ['lgpd','LGPD & Auditoria','shield'],
       ['settings','Planos e banner','gift']
     ]
     const tabsHtml = navItems.map(([id,label,sym]) =>
@@ -1378,6 +1383,51 @@ const panelScreens = (() => {
           </div>`).join('') : '<p>Nenhuma indicação registrada ainda.</p>'}
         </div>
       </section>`
+    } else if (adminTab === 'lgpd') {
+      const statusLbl = { open: 'Aberto', in_progress: 'Em análise', done: 'Concluído' }
+      const openCount = lgpdRequests.filter(r => r.status !== 'done').length
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Solicitações em aberto</small><strong class="${openCount?'pnWarn':'pnGreen'}">${openCount}</strong></div>
+        <div class="pnCard pnStatCard"><small>Prazo legal (LGPD)</small><strong>15 dias</strong></div>
+        <div class="pnCard pnStatCard"><small>Retenção de logs</small><strong>6 meses</strong></div>
+        <div class="pnCard pnStatCard"><small>Incidentes (ANPD)</small><strong>3 dias úteis</strong></div>
+      </div>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Solicitações LGPD (${lgpdRequests.length})</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-lgpd>${lgpdLoaded?'Atualizar':'Carregar do Supabase'}</button>
+        </div>
+        ${lgpdError?`<p class="pnHint">${escapeHTML(lgpdError)}</p>`:''}
+        ${lgpdRequests.length ? lgpdRequests.map(r => `<article class="pnRowCard" style="margin-top:10px;padding:12px;border:1px solid #ece5f6;border-radius:14px">
+          <div class="pnCardHead">
+            <strong>${escapeHTML(r.protocol)} · ${escapeHTML(r.request_type)}</strong>
+            <span class="pnPill ${r.status==='done'?'pnActive':'pnPaused'}">${statusLbl[r.status]||r.status}</span>
+          </div>
+          <p style="margin:6px 0"><b>Titular:</b> ${escapeHTML(r.email)} · <b>Prazo:</b> ${new Date(r.due_at).toLocaleDateString('pt-BR')}</p>
+          <p style="margin:6px 0">${escapeHTML(r.details)}</p>
+          <form class="pnInlineAdd" data-lgpd-reply="${escapeHTML(r.id)}" style="margin-top:8px">
+            <input type="text" name="response" value="${escapeHTML(r.admin_response||'')}" placeholder="Escreva a resposta ao titular…" required>
+            <select name="status">
+              <option value="in_progress" ${r.status==='in_progress'?'selected':''}>Em análise</option>
+              <option value="done" ${r.status==='done'?'selected':''}>Concluído</option>
+            </select>
+            <button type="submit" class="pnBtn pnNoMargin">Salvar</button>
+          </form>
+        </article>`).join('') : `<p class="pnHint">${lgpdLoaded?'Nenhuma solicitação LGPD registrada até o momento.':'Clique em "Carregar do Supabase" para listar protocolos LGPD e logs de auditoria.'}</p>`}
+      </section>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Registro de auditoria e acessos (${auditLogs.length})</h2>
+          <small>Marco Civil, Art. 15 — retenção mínima de 6 meses</small>
+        </div>
+        ${auditLogs.length ? `<div class="pnRefList">${auditLogs.slice(0, 50).map(l => `<div class="pnRefRow">
+          <div class="pnGrow">
+            <strong>${escapeHTML(l.event)}</strong>
+            <small>${escapeHTML(l.actor_email||'sistema')} (${escapeHTML(l.actor_role)}) ${l.target_id?'· '+escapeHTML(l.target_id):''}</small>
+          </div>
+          <small>${new Date(l.created_at).toLocaleString('pt-BR')}</small>
+        </div>`).join('')}</div>` : `<p class="pnHint">${lgpdLoaded?'Nenhum evento registrado ainda.':'Clique em "Carregar do Supabase" acima para visualizar os eventos.'}</p>`}
+      </section>`
     } else if (adminTab === 'settings') {
       const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
       body = `<div class="pnSplit2">
@@ -1439,7 +1489,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">NOVAESWEB · ADMIN</span>
-            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':'Planos e Banner'}</h1>
+            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':'Planos e Banner'}</h1>
           </div>
           <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-admin">Sair</button>
         </div>
@@ -1843,6 +1893,29 @@ const panelScreens = (() => {
       }
       return
     }
+    if (e.target.closest('[data-refresh-lgpd]')) {
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para carregar dados de LGPD e auditoria.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando registros LGPD…')
+      Promise.all([
+        supabaseAdapter.listAllPrivacyRequests().catch(() => []),
+        supabaseAdapter.listAuditLogs().catch(() => [])
+      ]).then(([reqs, logs]) => {
+        lgpdRequests = Array.isArray(reqs) ? reqs : []
+        auditLogs = Array.isArray(logs) ? logs : []
+        lgpdLoaded = true
+        lgpdError = ''
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        lgpdError = err.message || 'Rode supabase/setup-lgpd.sql no Supabase.'
+        render()
+      })
+      return
+    }
     const refreshBiz = e.target.closest('[data-refresh-biz-accounts]')
     if (refreshBiz) {
       if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
@@ -1879,6 +1952,7 @@ const panelScreens = (() => {
       })
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          supabaseAdapter.logAccessEvent?.('biz_reset_sent', 'business_account', bizSendReset, {})
           notice('E-mail enviado!', `<p>O Supabase enviou um link para <strong>${escapeHTML(bizSendReset)}</strong> definir uma nova senha.</p>`)
         })
         .catch(err => {
@@ -1894,6 +1968,7 @@ const panelScreens = (() => {
         .then(() => {
           bizAccounts = bizAccounts.filter(a => a.user_id !== bizDel)
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          supabaseAdapter.logAccessEvent?.('biz_account_deleted', 'business_account', bizDel, {})
           notice('Acesso removido', '<p>O login Business foi excluído com segurança.</p>')
           render()
         })
@@ -2113,6 +2188,27 @@ const panelScreens = (() => {
         })
       return
     }
+    if (form.dataset.lgpdReply) {
+      e.preventDefault()
+      const id = form.dataset.lgpdReply
+      const admin_response = form.elements.response.value.trim()
+      const status = form.elements.status.value
+      const patch = {
+        admin_response,
+        status,
+        resolved_at: status === 'done' ? new Date().toISOString() : null
+      }
+      supabaseAdapter.updatePrivacyRequest(id, patch)
+        .then(() => {
+          const item = lgpdRequests.find(r => r.id === id)
+          if (item) Object.assign(item, patch)
+          supabaseAdapter.logAccessEvent?.('lgpd_request_updated', 'privacy_request', id, { status })
+          notice('Resposta salva', '<p>O titular verá a atualização no protocolo em <strong>Meu Perfil → Meus dados (LGPD)</strong>.</p>')
+          render()
+        })
+        .catch(err => notice('Erro ao salvar', `<p>${escapeHTML(err.message)}</p>`))
+      return
+    }
     if (form.id === 'adminCreateBizForm') {
       e.preventDefault()
       if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
@@ -2140,6 +2236,7 @@ const panelScreens = (() => {
             email: payload.email,
             store_name: payload.store_name
           })
+          supabaseAdapter.logAccessEvent?.('biz_account_created', 'business_account', payload.email, { store: payload.store_name, invite: sendInvite })
           notice('Login criado!', sendInvite
             ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
             : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`)
@@ -2162,6 +2259,7 @@ const panelScreens = (() => {
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
+          supabaseAdapter.logAccessEvent?.('biz_password_updated', 'business_account', user_id, {})
           notice('Senha atualizada!', '<p>O lojista já pode entrar com a nova senha em <code>https://novaes-parceiros.vercel.app/</code>.</p>')
         })
         .catch(err => {
@@ -2275,6 +2373,7 @@ const panelScreens = (() => {
               if (accepted) markRulesAccepted(email)
             }
             setSession({ role, email, store: resolvedStore, supabaseUid: auth?.user?.id || '' })
+            supabaseAdapter.logAccessEvent?.(role === 'admin' ? 'admin_login' : 'business_login', 'panel', role, {})
             if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
             authFx.play('success')
             authFx.flashCard(form, 'isSuccess')

@@ -303,6 +303,65 @@ const supabaseAdapter = (() => {
     })
   }
 
+  // --- LGPD: prova de aceite, auditoria/acesso (6 meses) e solicitações (15 dias) ---
+  async function recordTermsAcceptance(userId, docTypes = ['terms', 'privacy', 'age_18_plus'], version = '1.1') {
+    if (!userId) return null
+    const ua = (navigator.userAgent || '').slice(0, 240)
+    const rows = docTypes.map(doc_type => ({ user_id: userId, doc_type, doc_version: version, user_agent: ua }))
+    return request('/rest/v1/terms_acceptances', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      body: JSON.stringify(rows)
+    })
+  }
+
+  async function logAccessEvent(event, targetType = '', targetId = '', metadata = {}) {
+    if (!getAuthSession()?.access_token) return null
+    return request('/rest/v1/rpc/log_access_event', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_event: event,
+        p_target_type: targetType,
+        p_target_id: String(targetId || ''),
+        p_metadata: metadata || {}
+      })
+    }).catch(() => null)
+  }
+
+  async function createPrivacyRequest({ userId, email, requestType, details }) {
+    return request('/rest/v1/privacy_requests', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        user_id: userId,
+        email,
+        request_type: requestType,
+        details: (details || '').trim()
+      })
+    })
+  }
+
+  async function listMyPrivacyRequests(userId) {
+    if (!userId) return []
+    return request(`/rest/v1/privacy_requests?select=id,protocol,request_type,status,due_at,admin_response,created_at&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=20`)
+  }
+
+  async function listAllPrivacyRequests() {
+    return request('/rest/v1/privacy_requests?select=*&order=created_at.desc&limit=100')
+  }
+
+  async function updatePrivacyRequest(id, patch) {
+    return request(`/rest/v1/privacy_requests?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(patch)
+    })
+  }
+
+  async function listAuditLogs() {
+    return request('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100')
+  }
+
   return {
     isConfigured,
     getAuthSession,
@@ -312,6 +371,13 @@ const supabaseAdapter = (() => {
     captureRecoveryFromHash,
     getDeviceId,
     checkFreeCouponEligibility,
+    recordTermsAcceptance,
+    logAccessEvent,
+    createPrivacyRequest,
+    listMyPrivacyRequests,
+    listAllPrivacyRequests,
+    updatePrivacyRequest,
+    listAuditLogs,
     request,
     signIn,
     signUp,

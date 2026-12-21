@@ -89,6 +89,9 @@ const accountScreens = (() => {
         ${row('#economia','Minha economia','tag')}
         ${row('#avisos','Notificações','bell')}
         ${row('invite',`Indicar amigos (${ref.count} ${ref.count===1?'indicado':'indicados'})`,'users')}
+        ${row('lgpd','Meus dados (LGPD · 15 dias)','shield')}
+        ${row('#termos','Termos de Uso','grid')}
+        ${row('#privacidade','Política de Privacidade','shield')}
         ${signed?row('logout','Sair da conta','back'):''}
         ${signed && !deletionScheduledFor?row('delete','Excluir minha conta','tag'):''}
       </div>
@@ -106,6 +109,25 @@ const accountScreens = (() => {
     security:['Segurança','As permissões e sessões são validadas diretamente pelo Supabase Auth.'],
     support:['Ajuda e suporte','Escolha uma oferta, gere seu QR Code e apresente no caixa do estabelecimento parceiro.'],
     terms:['Termos de Uso', () => typeof legalDocs!=='undefined' ? legalDocs.termsHtml : 'Ao criar uma conta, você concorda com os Termos de Uso.'],
+    lgpd:['Meus dados (LGPD)', () => {
+      if (!signed) return '<p>Entre na sua conta para abrir uma solicitação LGPD com número de protocolo e resposta em até <strong>15 dias</strong>.</p><p><a class="acMain" href="#login">Entrar na conta</a></p>'
+      return `<p>Exerça seus direitos da LGPD (acesso, correção, exportação, oposição ou exclusão). Geramos um <strong>protocolo</strong> e respondemos em até <strong>15 dias corridos</strong>.</p>
+        <form class="acForm" id="lgpdReqForm" style="margin-top:10px">
+          <label>Tipo de solicitação
+            <select name="requestType">
+              <option value="acesso">Acesso aos meus dados</option>
+              <option value="correcao">Correção de dados</option>
+              <option value="exportacao">Exportação / portabilidade</option>
+              <option value="exclusao">Exclusão de dados</option>
+              <option value="oposicao">Revogar consentimento / oposição</option>
+              <option value="duvida">Dúvida sobre privacidade</option>
+            </select>
+          </label>
+          <label>Detalhes<textarea name="details" rows="3" required minlength="6" placeholder="Explique o que você precisa…"></textarea></label>
+          <button type="submit" class="acMain">Enviar solicitação LGPD</button>
+        </form>
+        <div id="lgpdReqHistory" style="margin-top:14px"><small>Carregando protocolos anteriores…</small></div>`
+    }],
     delete:['Excluir minha conta', () => {
       if (hasActivePaidPlan()) {
         const end = planEndDate().toLocaleDateString('pt-BR')
@@ -137,8 +159,9 @@ const accountScreens = (() => {
       ${input('E-mail','email','name="email" placeholder="voce@email.com"')}
       ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"'):''}
       ${recovery?'':input('Senha','password','name="password" minlength="6" placeholder="Mínimo de 6 caracteres" autocomplete="'+(signup?'new-password':'current-password')+'"')}
-      ${signup?`<label class="acCheck"><input type="checkbox" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
-      ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
+      ${signup?`<label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
+      <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
+      ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" name="acceptPrivacy" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
       <button class="acMain" type="submit">${recovery?'Enviar link de recuperação':title}</button>
       ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta'):link('login','Voltar para entrar')}
       ${link('explorar','Continuar explorando')}</form>`)
@@ -260,6 +283,28 @@ const accountScreens = (() => {
   })
   document.addEventListener('submit',event=>{
     const form=event.target
+    if(form.id==='lgpdReqForm') {
+      event.preventDefault()
+      const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
+      const sbUser = hasSb ? supabaseAdapter.getAuthSession?.()?.user : null
+      if (!sbUser?.id) return notice('Entre na conta','<p>Faça login para enviar uma solicitação LGPD autenticada.</p>')
+      const requestType = form.elements.requestType.value
+      const details = form.elements.details.value.trim()
+      if (typeof pageLoader!=='undefined') pageLoader.show('Registrando protocolo LGPD…')
+      supabaseAdapter.createPrivacyRequest({ userId: sbUser.id, email: memberEmail || sbUser.email, requestType, details })
+        .then(rows => {
+          if (typeof pageLoader!=='undefined') pageLoader.hide()
+          const proto = Array.isArray(rows) && rows[0]?.protocol ? rows[0].protocol : 'registrado'
+          const due = Array.isArray(rows) && rows[0]?.due_at ? new Date(rows[0].due_at).toLocaleDateString('pt-BR') : 'em até 15 dias'
+          supabaseAdapter.logAccessEvent?.('lgpd_request_created', 'privacy_request', proto, { request_type: requestType })
+          notice('Protocolo gerado!', `<p>Sua solicitação LGPD foi registrada com o protocolo <strong>${escapeHTML(proto)}</strong>.</p><p>Prazo máximo de resposta: <strong>${escapeHTML(due)}</strong> (Art. 19 da LGPD).</p>`)
+        })
+        .catch(() => {
+          if (typeof pageLoader!=='undefined') pageLoader.hide()
+          notice('Não foi possível enviar','<p>Verifique sua conexão ou tente novamente em instantes.</p>')
+        })
+      return
+    }
     if(!form.dataset.auth) return
     event.preventDefault()
     const mode = form.dataset.auth
@@ -286,7 +331,9 @@ const accountScreens = (() => {
         : supabaseAdapter.signIn(emailVal, passVal)
       req.then(res => {
         if(typeof pageLoader!=='undefined') pageLoader.hide()
+        const legalVer = (typeof legalDocs !== 'undefined' && legalDocs.termsVersion) || '1.1'
         if(mode==='cadastro' && !res?.access_token) {
+          try { localStorage.setItem('novaes.pendingAccept', JSON.stringify({ email: emailVal, version: legalVer })) } catch {}
           form.reset()
           go('login')
           notice('Confirme seu e-mail','<p>Enviamos um link de confirmação para <strong>'+escapeHTML(emailVal)+'</strong>. Após confirmar, volte aqui e entre com sua senha.</p>')
@@ -295,6 +342,18 @@ const accountScreens = (() => {
         member = nameVal || res?.user?.user_metadata?.full_name || emailVal.split('@')[0]
         memberEmail = emailVal
         signed = true
+        const uid = res?.user?.id || supabaseAdapter.getAuthSession?.()?.user?.id
+        if (uid) {
+          let hasPending = false
+          try {
+            const p = JSON.parse(localStorage.getItem('novaes.pendingAccept') || 'null')
+            if (p && p.email === emailVal) { hasPending = true; localStorage.removeItem('novaes.pendingAccept') }
+          } catch {}
+          if (mode === 'cadastro' || hasPending) {
+            supabaseAdapter.recordTermsAcceptance?.(uid, ['terms', 'privacy', 'age_18_plus'], legalVer).catch(() => {})
+          }
+          supabaseAdapter.logAccessEvent?.(mode === 'cadastro' ? 'consumer_signup' : 'consumer_login', 'profile', uid, {})
+        }
         form.reset()
         go(selected ? 'qr' : 'carteira')
       }).catch(() => {
@@ -326,7 +385,23 @@ const accountScreens = (() => {
     if(!key) return
     if(Object.hasOwn(info,key)) {
       const [title, body] = info[key]
-      return notice(title, typeof body === 'function' ? body() : body)
+      notice(title, typeof body === 'function' ? body() : body)
+      if (key === 'lgpd' && signed && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.listMyPrivacyRequests) {
+        const uid = supabaseAdapter.getAuthSession?.()?.user?.id
+        const box = document.querySelector('#lgpdReqHistory')
+        if (uid && box) {
+          supabaseAdapter.listMyPrivacyRequests(uid).then(rows => {
+            if (!box.isConnected) return
+            const statusLbl = { open: 'Aberto', in_progress: 'Em análise', done: 'Concluído' }
+            box.innerHTML = Array.isArray(rows) && rows.length
+              ? `<strong>Meus protocolos (${rows.length})</strong>` + rows.map(r =>
+                  `<div style="border-top:1px solid #ece5f6;padding:8px 0;font-size:13px"><b>${escapeHTML(r.protocol)}</b> · ${escapeHTML(r.request_type)} · <span>${statusLbl[r.status]||r.status}</span><br><small>Prazo: ${new Date(r.due_at).toLocaleDateString('pt-BR')}${r.admin_response ? ' · Resposta: '+escapeHTML(r.admin_response) : ''}</small></div>`
+                ).join('')
+              : '<small>Nenhuma solicitação enviada ainda.</small>'
+          }).catch(() => { if (box.isConnected) box.innerHTML = '<small>Não foi possível carregar o histórico agora.</small>' })
+        }
+      }
+      return
     }
     switch(key) {
       case 'scheduleDelete': {
