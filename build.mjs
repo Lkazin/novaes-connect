@@ -29,7 +29,6 @@ const sharedFiles = [
   'legal.js',
   'qrcode-svg.js',
   'celebrate.js',
-  'real-map.js',
   'notifications.js',
   'account.js',
   'supabase-config.js',
@@ -91,7 +90,7 @@ const headers = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   {
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; img-src 'self' data: blob: https://*.tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    value: "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   }
 ]
 if (target !== 'cliente') {

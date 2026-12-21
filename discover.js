@@ -148,7 +148,7 @@ function home(){
     </footer>`
 }
 function explore(){
-  return `${topBar()}<div class="sectionTitle"><h1>Explorar empresas</h1><button data-map>${icon(options.map?'grid':'pin')}${options.map?'Lista':'Mapa'}</button></div>
+  return `${topBar()}<div class="sectionTitle"><h1>Explorar empresas</h1></div>
     <div class="refine">
       <label>Categoria<select data-filter="category">${['Todos',...Object.keys(categories)].map(c=>`<option ${c===category?'selected':''}>${c}</option>`).join('')}</select></label>
       <label>Ideal para<select data-filter="occasion"><option value="">Qualquer ocasião</option>${occasionOptions.map(([k,l])=>`<option value="${k}" ${options.occasion===k?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -164,10 +164,6 @@ function notifications(){
   if(typeof novaesNotify!=='undefined') return novaesNotify.renderScreen()
   return `${logo()}<h1>Notificações</h1><p>Prévia de avisos do clube · Demonstração</p>
     ${[offers.find(o=>o.discount===50),offers[0]].filter(Boolean).map(o=>`<section class="panel"><h3>${o.name}</h3><p>${deal(o)}</p><a class="cta" href="#oferta/${o.id}">Ver oferta ${icon('right')}</a></section>`).join('')}`
-}
-function demoMap(items){
-  return `<p class="mapHint">Mapa ilustrativo · Posições fictícias em ${city}. Toque no desconto para abrir a empresa.</p>
-    <div class="mapView">${items.map((o,i)=>`<a href="#empresa/${o.id}" title="${o.name}" aria-label="${o.name}, ${o.discount}%" style="transform:translateY(${i%2?9:-6}px)">${o.discount}%</a>`).join('')}</div>`
 }
 function results(){
   const listing=main.matches('.explorar')
@@ -189,12 +185,9 @@ function results(){
   const near=(a,b)=>km(a)-km(b)
   if(listing||term){
     companies.sort(!listing||order==='discount'?rank:order==='distance'?near:(a,b)=>a.name.localeCompare(b.name,'pt-BR'))
-    const useRealMap = listing && options.map && typeof novaesMap !== 'undefined'
-    output.innerHTML=(useRealMap?novaesMap.renderHtml(companies,city):(listing&&options.map?demoMap(companies):''))+
-      (!listing?'<h2>Resultados da busca</h2>':'')+
+    output.innerHTML=(!listing?'<h2>Resultados da busca</h2>':'')+
       `<div class="grid">${companies.slice(0,pageSize).map(o=>card(o,listing)).join('')}</div>`+
       (companies.length>pageSize?'<button class="more" data-more>Mostrar mais</button>':'')
-    if(useRealMap) novaesMap.mount(companies,city)
     return
   }
   const shelf=(title,list,extra='',idAttr='')=>list.length?`<section><div class="sectionTitle"><h2>${title}</h2><div style="display:flex;align-items:center;gap:8px">${extra}<a href="#explorar">Explorar ${icon('right')}</a></div></div>
@@ -329,8 +322,7 @@ document.addEventListener('click',e=>{
     main.querySelector('.categories').innerHTML=categoryTiles()
     b.setAttribute('aria-expanded',expanded)
     b.innerHTML=(expanded?'Mostrar menos':'Ver todas ('+Object.keys(categories).length+')')+icon('down')
-  }else if('map' in data){options.map=!options.map;render()}
-  else if('reset' in data){resetFilters();district='';saveList('district',[]);render()}
+  }else if('reset' in data){resetFilters();district='';saveList('district',[]);render()}
   else if('more' in data){pageSize+=10;results()}
   else if(data.toggle){
     options[data.toggle]=!options[data.toggle]
