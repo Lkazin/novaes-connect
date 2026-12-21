@@ -20,9 +20,60 @@ const accountScreens = (() => {
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
   let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = ''
   let ledger = [], timer, pollTimer, billPollTimer, economyLoaded = false, economyLoading = false
-  let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false
-  let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
+  let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false, cancelAtEnd = false
+  let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = '', memberAvatar = '', memberUid = ''
   let deletionScheduledFor = ''
+  const avatarKey = () => memberUid ? `novaes.avatar.${memberUid}` : 'novaes.avatar.guest'
+  function loadLocalAvatar() {
+    try { return localStorage.getItem(avatarKey()) || '' } catch { return '' }
+  }
+  function saveAvatar(dataUrl) {
+    memberAvatar = dataUrl || ''
+    try {
+      if (dataUrl) localStorage.setItem(avatarKey(), dataUrl)
+      else localStorage.removeItem(avatarKey())
+    } catch {}
+    if (signed && memberUid && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.access_token) {
+      supabaseAdapter.request(`/rest/v1/profiles?id=eq.${encodeURIComponent(memberUid)}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ avatar_url: dataUrl || null })
+      }).catch(() => {})
+    }
+  }
+  async function syncProfileAvatar() {
+    if (!signed || !memberUid || typeof supabaseAdapter === 'undefined') return
+    try {
+      const rows = await supabaseAdapter.request(`/rest/v1/profiles?select=avatar_url&id=eq.${encodeURIComponent(memberUid)}&limit=1`)
+      const remote = Array.isArray(rows) ? rows[0]?.avatar_url || '' : ''
+      if (remote && remote !== memberAvatar) {
+        memberAvatar = remote
+        try { localStorage.setItem(avatarKey(), remote) } catch {}
+        if (main.matches('.perfil,.carteira')) render()
+      }
+    } catch {}
+  }
+  function compressAvatarFile(file, cb) {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const size = 220
+        const canvas = document.createElement('canvas')
+        canvas.width = size; canvas.height = size
+        const ctx = canvas.getContext('2d')
+        const side = Math.min(img.width, img.height)
+        const sx = (img.width - side) / 2
+        const sy = (img.height - side) / 2
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
+        cb(canvas.toDataURL('image/jpeg', 0.82))
+      }
+      img.onerror = () => notice('Imagem inválida', '<p>Escolha uma foto JPG, PNG ou WebP válida.</p>')
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  }
+  const memberCodeOf = () => 'NC-' + (memberUid ? memberUid.replace(/-/g, '').slice(0, 6).toUpperCase() : '000042')
   try { deletionScheduledFor = localStorage.getItem('novaes.deletionScheduledFor') || '' } catch {}
   const saveDeletionDate = iso => {
     deletionScheduledFor = iso || ''
@@ -39,11 +90,13 @@ const accountScreens = (() => {
     const auth = supabaseAdapter.getAuthSession?.()
     if (auth?.user) {
       signed = true
+      memberUid = auth.user.id || ''
       memberEmail = auth.user.email || ''
       member = auth.user.user_metadata?.full_name || memberEmail.split('@')[0] || 'Associado'
       memberCity = auth.user.user_metadata?.city || ''
       memberNeighborhood = auth.user.user_metadata?.neighborhood || ''
       memberPhone = auth.user.user_metadata?.phone || ''
+      memberAvatar = loadLocalAvatar()
     }
   }
   syncAuthFromStorage()
@@ -71,6 +124,7 @@ const accountScreens = (() => {
           paymentStatus = 'active'
           plan = sub.plan_code === 'individual_annual' ? 'Anual' : 'Mensal'
           mySubEnd = sub.current_period_end || ''
+          cancelAtEnd = !!sub.cancel_at_period_end
           activeCheckout = null
           clearInterval(billPollTimer)
         } else if (sub?.status === 'pending') {
@@ -138,7 +192,7 @@ const accountScreens = (() => {
     } catch {}
     economyLoading = false
   }
-  if (signed) setTimeout(() => { syncRealEconomy(false); syncRealBilling(false).then(() => { if (paymentStatus === 'pending') checkPaymentNow(false) }) }, 120)
+  if (signed) setTimeout(() => { syncProfileAvatar(); syncRealEconomy(false); syncRealBilling(false).then(() => { if (paymentStatus === 'pending') checkPaymentNow(false) }) }, 120)
   const hasActivePaidPlan = () => signed && plan && paymentStatus === 'active'
   const canUseFreeCoupon = () => signed && paymentStatus !== 'active' && freeCouponsUsed < planConfig.freeCouponsLimit
   const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
@@ -149,7 +203,33 @@ const accountScreens = (() => {
     const left = Math.max(0, planConfig.freeCouponsLimit - freeCouponsUsed)
     return left ? `Conta gratuita · ${left} cupom grátis disponível` : 'Conta gratuita · Assinatura necessária'
   }
-  const identity = () => `<section class="acPanel acIdentity"><div class="acAvatar">${signed?escapeHTML(initialsOf(member)):icon('user')}</div><div><strong>${signed?escapeHTML(member):'Visitante'}</strong><p>${statusLabel()}</p></div></section>`
+  const avatarVisual = (extraClass = '') => {
+    const inner = memberAvatar
+      ? `<img src="${escapeHTML(memberAvatar)}" alt="Foto de perfil">`
+      : (signed ? escapeHTML(initialsOf(member)) : icon('user'))
+    if (!signed) return `<div class="acAvatar ${extraClass}">${inner}</div>`
+    return `<label class="acAvatar acAvatarBtn ${extraClass}" title="Trocar foto de perfil">
+      ${inner}
+      <span class="acCamBadge" aria-hidden="true">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      </span>
+      <input type="file" accept="image/*" id="acAvatarFile" hidden aria-label="Escolher foto de perfil">
+    </label>`
+  }
+  const identity = () => `<section class="acPanel acIdentity${hasActivePaidPlan()?' isVip':''}">
+    ${avatarVisual()}
+    <div class="acIdBody">
+      <div class="acIdNameRow">
+        <strong>${signed?escapeHTML(member):'Visitante'}</strong>
+        ${hasActivePaidPlan()?`<span class="acVipTag"><i></i>ATIVO</span>`:''}
+      </div>
+      <p>${statusLabel()}</p>
+      ${signed?`<div class="acPhotoActions">
+        <label class="acPhotoLink" for="acAvatarFile">${memberAvatar?'Trocar foto':'Adicionar foto'}</label>
+        ${memberAvatar?`<button type="button" class="acPhotoLink isMuted" data-account="removeAvatar">Remover</button>`:''}
+      </div>`:''}
+    </div>
+  </section>`
   const row = (key,label,symbol='user') => {
     const attr = key.startsWith('#') ? 'href="'+key+'"' : 'data-account="'+key+'"'
     const tag = key.startsWith('#') ? 'a':'button'
@@ -347,13 +427,62 @@ const accountScreens = (() => {
   }
   function wallet() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
+    if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 120)
     const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : new Date(Date.now()+(plan==='Anual'?365:30)*86400000).toLocaleDateString('pt-BR')
+    const totalSaved = money(ledger.reduce((s, r) => s + (r.saving || 0), 0) / 100)
+    const payStatusLbl = { pending:'Pendente', confirmed:'Pago', overdue:'Atrasado', refunded:'Estornado', canceled:'Cancelado' }
+    const payHist = myPayments.length ? `<section class="acPanel">
+      <h2 style="font-size:16px;margin:0 0 8px">Histórico de pagamentos</h2>
+      ${myPayments.slice(0, 8).map(p => `<div class="acPayRow">
+        <div>
+          <strong>${p.plan_code==='individual_annual'?'Plano Anual':p.plan_code==='test_pix_5'?'Teste Pix R$ 5':'Plano Mensal'}</strong>
+          <small>${escapeHTML(p.billing_type||'PIX')} · ${new Date(p.created_at).toLocaleDateString('pt-BR')}</small>
+        </div>
+        <div style="text-align:right">
+          <b>${money((p.amount_cents||0)/100)}</b><br>
+          <span class="acPayPill ${p.status==='confirmed'?'isOk':''}">${payStatusLbl[p.status]||p.status}</span>
+        </div>
+      </div>`).join('')}
+    </section>` : ''
     return wrap('Carteirinha e Planos',!signed?join():!hasActivePaidPlan()?plans():`
-      <section class="acPanel acHero">${logo(true)}
-        <div class="acAvatar">${escapeHTML(initialsOf(member))}</div><h2>${escapeHTML(member)}</h2>
-        <p>Associado ativo · Plano Individual ${escapeHTML(plan)}</p>
-        <p>Válida até <strong>${endStr}</strong></p>
-      </section>${link('qr','Gerar QR Code',true)}${link('economia','Ver minha economia')}`)
+      <div class="vipCardWrap">
+        <article class="vipCard" aria-label="Carteirinha digital Novaes Connect">
+          <div class="vipSheen" aria-hidden="true"></div>
+          <div class="vipTop">
+            ${logo(true)}
+            <span class="vipStatusPill"><i></i>${cancelAtEnd?'CANCELA NO FIM':'ASSOCIADO ATIVO'}</span>
+          </div>
+          <div class="vipMid">
+            ${avatarVisual('vipAvatar')}
+            <div class="vipMember">
+              <small>TITULAR DO CLUBE</small>
+              <h2>${escapeHTML(member)}</h2>
+              <span class="vipCode">${escapeHTML(memberCodeOf())}</span>
+            </div>
+            <div class="vipChipArea" aria-hidden="true">
+              <span class="vipChip"></span>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.78)" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 0-1M8.5 14.5a4 4 0 0 1 0-5M12 16.5a8 8 0 0 1 0-9"/><path d="M15.5 18a11 11 0 0 1 0-12"/></svg>
+            </div>
+          </div>
+          <div class="vipBottom">
+            <div><small>PLANO</small><b>Individual ${escapeHTML(plan)}</b></div>
+            <div><small>${cancelAtEnd?'ACESSO ATÉ':'VÁLIDA ATÉ'}</small><b>${endStr}</b></div>
+            <div><small>BENEFÍCIO</small><b>Até 50% OFF</b></div>
+          </div>
+        </article>
+      </div>
+      <div class="vipStats">
+        <div class="acPanel"><small>Economia total</small><strong class="acGreen">${totalSaved}</strong></div>
+        <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
+        <div class="acPanel"><small>Status</small><strong class="acGreen">${cancelAtEnd?'Ativo*':'Ativo'}</strong></div>
+      </div>
+      ${link('qr','Gerar QR Code agora',true)}
+      ${link('economia','Ver minha economia')}
+      ${payHist}
+      ${cancelAtEnd
+        ? `<p style="font-size:12.5px;color:#6a5f7a;text-align:center;margin-top:8px">Renovação automática encerrada. Seu acesso segue liberado até <strong>${endStr}</strong>, sem nova cobrança.</p>`
+        : `<button type="button" class="acLink" style="color:#b4234a;margin-top:4px" data-account="cancelMySub">Cancelar renovação automática</button>
+           <p style="font-size:11.5px;color:#857996;text-align:center;margin:0">Ao cancelar, você continua usando normalmente até ${endStr} e não será cobrado novamente.</p>`}`)
   }
   const timeLeft=()=>Math.max(0,Math.ceil((expires-Date.now())/1000))
   const fmtCode = c => String(c || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})/, '$1 $2')
@@ -592,7 +721,10 @@ const accountScreens = (() => {
         memberEmail = emailVal
         signed = true
         const uid = res?.user?.id || supabaseAdapter.getAuthSession?.()?.user?.id
+        memberUid = uid || ''
+        memberAvatar = loadLocalAvatar()
         if (uid) {
+          syncProfileAvatar()
           let hasPending = false
           try {
             const p = JSON.parse(localStorage.getItem('novaes.pendingAccept') || 'null')
@@ -624,6 +756,17 @@ const accountScreens = (() => {
     go(selected?'qr':'carteira')
   })
   document.addEventListener('change',event=>{
+    if(event.target.id==='acAvatarFile') {
+      const file = event.target.files?.[0]
+      if (!file) return
+      compressAvatarFile(file, dataUrl => {
+        saveAvatar(dataUrl)
+        notice('Foto atualizada!', '<p>Sua foto já aparece no seu perfil e na sua carteirinha digital.</p>')
+        render()
+      })
+      event.target.value = ''
+      return
+    }
     if(event.target.id==='acDeal') selected=event.target.value
     if(event.target.id==='acStore') {
       selected=event.target.value
@@ -705,10 +848,40 @@ const accountScreens = (() => {
         go('inicio')
         break
       }
+      case 'cancelMySub': {
+        const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : 'o fim do ciclo atual'
+        notice('Cancelar renovação automática?', `<p>Você continua com acesso total até <strong>${endStr}</strong> e não será mais cobrado no Asaas.</p>
+          <div style="display:grid;gap:8px;margin-top:12px">
+            <button type="button" class="acMain" data-account="confirmCancelMySub">Sim, cancelar renovação</button>
+          </div>`)
+        break
+      }
+      case 'confirmCancelMySub': {
+        dialog.close()
+        const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : 'o fim do ciclo atual'
+        if (typeof pageLoader !== 'undefined') pageLoader.show('Cancelando renovação no Asaas…')
+        supabaseAdapter.cancelMySubscription()
+          .then(res => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            cancelAtEnd = true
+            billingLoaded = false
+            notice('Renovação cancelada!', `<p>Sua assinatura foi cancelada${res?.asaas_cancelled?' também no Asaas':''}. Você não será mais cobrado e mantém o acesso até <strong>${endStr}</strong>.</p>`)
+            render()
+          })
+          .catch(err => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            notice('Não foi possível cancelar', `<p>${escapeHTML(err?.message || 'Tente novamente em instantes.')}</p>`)
+          })
+        break
+      }
+      case 'removeAvatar':
+        saveAvatar('')
+        render()
+        break
       case 'logout':
         clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
+        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';go('perfil');break
       case 'simRef':
         if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
         dialog.close()

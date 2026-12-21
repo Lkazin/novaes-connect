@@ -1164,70 +1164,103 @@ const panelScreens = (() => {
       }
     } else if (adminTab === 'members') {
       const q = normalize(adminMemberSearch.trim())
-      const activeCount = adminMembers.filter(m => m.is_active_subscriber).length
-      const freeCount = adminMembers.filter(m => !m.is_active_subscriber && m.sub_status === 'free').length
-      const inactiveCount = adminMembers.filter(m => !m.is_active_subscriber && m.sub_status !== 'free').length
+      const daysSince = iso => {
+        if (!iso) return null
+        const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
+        return Math.max(0, diff)
+      }
+      const agoLabel = iso => {
+        const d = daysSince(iso)
+        if (d === null) return 'nunca entrou'
+        if (d === 0) return 'hoje'
+        if (d === 1) return 'ontem'
+        return `há ${d} dias`
+      }
+      const activeCount = adminMembers.filter(m => m.is_active_subscriber && !m.is_permanent).length
+      const permCount = adminMembers.filter(m => m.is_permanent).length
+      const usedFreeCount = adminMembers.filter(m => !m.is_active_subscriber && m.free_coupon_used).length
+      const freeCount = adminMembers.filter(m => !m.is_active_subscriber && !m.free_coupon_used && m.sub_status === 'free').length
+      const inactiveCount = adminMembers.filter(m => !m.is_active_subscriber && (m.sub_status === 'cancelled' || m.sub_status === 'expired')).length
       const filtered = adminMembers.filter(m => {
-        if (adminMemberFilter === 'active' && !m.is_active_subscriber) return false
-        if (adminMemberFilter === 'free' && (m.is_active_subscriber || m.sub_status !== 'free')) return false
-        if (adminMemberFilter === 'inactive' && (m.is_active_subscriber || m.sub_status === 'free')) return false
-        if (q && !normalize(`${m.full_name} ${m.email} ${m.city}`).includes(q)) return false
+        if (adminMemberFilter === 'active' && !(m.is_active_subscriber && !m.is_permanent)) return false
+        if (adminMemberFilter === 'permanent' && !m.is_permanent) return false
+        if (adminMemberFilter === 'used_free' && !(!m.is_active_subscriber && m.free_coupon_used)) return false
+        if (adminMemberFilter === 'free' && !(!m.is_active_subscriber && !m.free_coupon_used && m.sub_status === 'free')) return false
+        if (adminMemberFilter === 'inactive' && !(!m.is_active_subscriber && (m.sub_status === 'cancelled' || m.sub_status === 'expired'))) return false
+        if (q && !normalize(`${m.full_name} ${m.email} ${m.city} ${m.phone}`).includes(q)) return false
         return true
       })
       const chips = [
         ['all', `Todos (${adminMembers.length})`],
         ['active', `Assinantes (${activeCount})`],
+        ['permanent', `Permanentes (${permCount})`],
+        ['used_free', `Usou grátis (${usedFreeCount})`],
         ['free', `Gratuitos (${freeCount})`],
-        ['inactive', `Cancelados/Vencidos (${inactiveCount})`]
+        ['inactive', `Cancelados (${inactiveCount})`]
       ].map(([id, lbl]) => `<button type="button" data-member-filter="${id}" aria-pressed="${adminMemberFilter===id}">${lbl}</button>`).join('')
       const planLabel = code => code === 'individual_annual' ? 'Anual' : code === 'test_pix_5' ? 'Teste R$ 5' : 'Mensal'
+      const initials = n => String(n||'NC').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase()
       body = `<div class="pnStats">
         <div class="pnCard pnStatCard"><small>Total cadastrados</small><strong>${adminMembers.length}</strong></div>
-        <div class="pnCard pnStatCard pnStatAccent"><small>Assinantes ativos</small><strong class="pnGreen">${activeCount}</strong></div>
-        <div class="pnCard pnStatCard"><small>Contas gratuitas</small><strong>${freeCount}</strong></div>
-        <div class="pnCard pnStatCard"><small>Cancelados / vencidos</small><strong>${inactiveCount}</strong></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Assinantes ativos</small><strong class="pnGreen">${activeCount}</strong><span>${permCount} permanente${permCount===1?'':'s'}</span></div>
+        <div class="pnCard pnStatCard"><small>Usou grátis · Não pagou</small><strong style="color:#b86b00">${usedFreeCount}</strong><span>potencial de conversão</span></div>
+        <div class="pnCard pnStatCard"><small>Contas gratuitas</small><strong>${freeCount}</strong><span>${inactiveCount} cancelado${inactiveCount===1?'':'s'}/vencido${inactiveCount===1?'':'s'}</span></div>
       </div>
       <section class="pnCard">
         <div class="pnCardHead">
-          <h2>Clientes e assinaturas</h2>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-members>${adminMembersLoaded?'Atualizar':'Carregar do Supabase'}</button>
+          <h2>Controle completo de associados</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-members>${adminMembersLoaded?'Atualizar lista':'Carregar do Supabase'}</button>
         </div>
-        <div class="pnToolbar" style="margin:10px 0 12px">
-          <input type="search" id="adminMemberSearch" placeholder="Buscar por nome ou e-mail…" value="${escapeHTML(adminMemberSearch)}" style="flex:1;min-width:200px">
-          <div class="pnChips" style="margin:0">${chips}</div>
+        <div class="pnToolbar" style="margin:10px 0 12px;flex-direction:column;align-items:stretch">
+          <input type="search" id="adminMemberSearch" placeholder="Buscar por nome, e-mail, cidade ou telefone…" value="${escapeHTML(adminMemberSearch)}" style="width:100%">
+          <div class="pnChips" style="margin:6px 0 0">${chips}</div>
         </div>
-        ${filtered.length ? `<div class="pnRefList">${filtered.map(m => {
+        ${filtered.length ? `<div class="pnMemList">${filtered.map(m => {
           const isAct = !!m.is_active_subscriber
+          const isPerm = !!m.is_permanent
           const endStr = m.current_period_end ? new Date(m.current_period_end).toLocaleDateString('pt-BR') : ''
-          const statusBadge = isAct
-            ? (m.cancel_at_period_end ? `<span class="pnPill pnPaused">Cancela em ${endStr}</span>` : `<span class="pnPill pnActive">Ativo · ${planLabel(m.plan_code)}</span>`)
-            : m.sub_status === 'pending'
-              ? `<span class="pnPill pnLeadNew">Pendente</span>`
-              : m.sub_status === 'cancelled' || m.sub_status === 'expired'
-                ? `<span class="pnPill pnPaused">${m.sub_status==='expired'?'Vencido':'Cancelado'}</span>`
-                : `<span class="pnPill">Gratuito</span>`
-          return `<article class="pnRowCard" style="padding:12px;border:1px solid #ece5f6;border-radius:14px;margin-top:8px">
-            <div class="pnCardHead" style="gap:8px;flex-wrap:wrap">
-              <div>
+          const statusBadge = isPerm
+            ? `<span class="pnPill pnMemPerm">★ VIP Permanente</span>`
+            : isAct
+              ? (m.cancel_at_period_end ? `<span class="pnPill pnPaused">Cancela em ${endStr}</span>` : `<span class="pnPill pnActive">● Ativo · ${planLabel(m.plan_code)}</span>`)
+              : m.sub_status === 'pending'
+                ? `<span class="pnPill pnLeadNew">Pagamento pendente</span>`
+                : m.free_coupon_used
+                  ? `<span class="pnPill pnMemUsed">Usou grátis · Não pagou</span>`
+                  : m.sub_status === 'cancelled' || m.sub_status === 'expired'
+                    ? `<span class="pnPill pnPaused">${m.sub_status==='expired'?'Vencido':'Cancelado'}</span>`
+                    : `<span class="pnPill">Gratuito · 1 cupom livre</span>`
+          const avHtml = m.avatar_url
+            ? `<img class="pnMemAvatar" src="${escapeHTML(m.avatar_url)}" alt="">`
+            : `<span class="pnMemAvatar">${escapeHTML(initials(m.full_name||m.email))}</span>`
+          return `<article class="pnMemCard">
+            <div class="pnMemHead">
+              ${avHtml}
+              <div class="pnGrow">
                 <strong>${escapeHTML(m.full_name || 'Sem nome')}</strong>
-                <small style="display:block;color:#6a5f7a">${escapeHTML(m.email)}${m.city?' · '+escapeHTML(m.city):''}</small>
+                <small>${escapeHTML(m.email)}${m.phone?' · '+escapeHTML(m.phone):''}${m.city?' · '+escapeHTML(m.city):''}</small>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <div class="pnMemBadges">
                 ${statusBadge}
-                ${m.free_coupon_used?'<span class="pnChip">1º cupom usado</span>':''}
                 ${m.deletion_scheduled_for?'<span class="pnPill pnPaused">Exclusão agendada</span>':''}
               </div>
             </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:#5a4d6e">
-              <span>${endStr?`Validade: <b>${endStr}</b> · `:''}Cupons usados: <b>${m.redemptions_count||0}</b> · Economia: <b>${money((m.saved_cents||0)/100)}</b>${m.asaas_subscription_id?` · <small>Asaas vinculado</small>`:''}</span>
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-grant-days="${escapeHTML(m.user_id)}" data-grant-name="${escapeHTML(m.full_name||m.email)}">+30 dias grátis</button>
-                ${isAct && !m.cancel_at_period_end?`<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-cancel-sub="${escapeHTML(m.user_id)}" data-cancel-mode="end_of_period" data-cancel-name="${escapeHTML(m.full_name||m.email)}">Cancelar no fim</button>`:''}
-                ${isAct || m.sub_status==='pending'?`<button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-cancel-sub="${escapeHTML(m.user_id)}" data-cancel-mode="immediate" data-cancel-name="${escapeHTML(m.full_name||m.email)}">Cancelar agora</button>`:''}
-              </div>
+            <div class="pnMemGrid">
+              <div><small>Tempo no app</small><b>${daysSince(m.created_at)===0?'Entrou hoje':`${daysSince(m.created_at)} dias`}</b></div>
+              <div><small>Último acesso</small><b>${agoLabel(m.last_sign_in_at)}</b></div>
+              <div><small>Validade</small><b>${isPerm?'Vitalício':endStr||'Sem plano'}</b></div>
+              <div><small>Cupons / Economia</small><b>${m.redemptions_count||0} · ${money((m.saved_cents||0)/100)}</b></div>
+            </div>
+            <div class="pnMemActions">
+              <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-member-edit="${escapeHTML(m.user_id)}">Editar</button>
+              <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-member-action="grant_days" data-member-id="${escapeHTML(m.user_id)}">+30 dias</button>
+              ${!isPerm?`<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-member-action="make_permanent" data-member-id="${escapeHTML(m.user_id)}">Tornar Permanente</button>`:''}
+              ${isAct && !m.cancel_at_period_end && !isPerm?`<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-member-action="cancel_end" data-member-id="${escapeHTML(m.user_id)}">Cancelar no fim</button>`:''}
+              ${isAct || m.sub_status==='pending'?`<button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-member-action="cancel_now" data-member-id="${escapeHTML(m.user_id)}">Cancelar agora</button>`:''}
+              <button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-member-action="delete_user" data-member-id="${escapeHTML(m.user_id)}">Excluir</button>
             </div>
           </article>`
-        }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar do Supabase" para ver todos os clientes, planos ativos e contas gratuitas.'}</p>`}
+        }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar do Supabase" para listar todos os clientes, assinantes, gratuitos e permanentes.'}</p>`}
       </section>`
     } else if (adminTab === 'bizAccounts') {
       const storeOpts = companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')
@@ -2066,50 +2099,77 @@ const panelScreens = (() => {
     }
     const memFilter = e.target.closest('[data-member-filter]')?.dataset.memberFilter
     if (memFilter) { adminMemberFilter = memFilter; render(); return }
-    const cancelBtn = e.target.closest('[data-cancel-sub]')
-    if (cancelBtn) {
-      const user_id = cancelBtn.dataset.cancelSub
-      const mode = cancelBtn.dataset.cancelMode || 'end_of_period'
-      const name = cancelBtn.dataset.cancelName || 'este cliente'
-      const msg = mode === 'immediate'
-        ? `Cancelar IMEDIATAMENTE a assinatura de ${name} (também para a renovação no Asaas)?`
-        : `Cancelar a renovação de ${name} no Asaas (cliente usa até o fim do período já pago)?`
-      if (!confirm(msg)) return
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Cancelando assinatura no Asaas…')
-      supabaseAdapter.manageSubscription({ action: 'cancel', user_id, mode })
-        .then(res => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          const item = adminMembers.find(m => m.user_id === user_id)
-          if (item) {
-            item.cancel_at_period_end = true
-            if (mode === 'immediate') { item.sub_status = 'cancelled'; item.is_active_subscriber = false; item.current_period_end = new Date().toISOString() }
-          }
-          notice('Assinatura atualizada', `<p>${mode==='immediate'?'Cancelada imediatamente.':'Renovação encerrada — acesso mantido até o fim do ciclo.'}${res?.asaas_cancelled?' Recorrência cancelada também no Asaas.':''}</p>`)
-          render()
-        })
-        .catch(err => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao cancelar', `<p>${escapeHTML(err.message)}</p>`)
-        })
+    const memEditId = e.target.closest('[data-member-edit]')?.dataset.memberEdit
+    if (memEditId) {
+      const m = adminMembers.find(x => x.user_id === memEditId)
+      if (!m) return
+      notice('Editar associado', `<form class="pnForm" id="adminEditMemberForm" data-member-id="${escapeHTML(m.user_id)}">
+        <label>Nome completo<input type="text" name="fullName" value="${escapeHTML(m.full_name||'')}" required></label>
+        <label>WhatsApp / Telefone<input type="text" name="phone" value="${escapeHTML(m.phone||'')}"></label>
+        <label>Cidade<input type="text" name="city" value="${escapeHTML(m.city||'')}"></label>
+        <label>Bairro<input type="text" name="neighborhood" value="${escapeHTML(m.neighborhood||'')}"></label>
+        <button type="submit" class="pnBtn pnBtnWide">Salvar alterações</button>
+      </form>`)
       return
     }
-    const grantBtn = e.target.closest('[data-grant-days]')
-    if (grantBtn) {
-      const user_id = grantBtn.dataset.grantDays
-      const name = grantBtn.dataset.grantName || 'este cliente'
-      if (!confirm(`Conceder +30 dias grátis para ${name}?`)) return
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Concedendo dias grátis…')
-      supabaseAdapter.manageSubscription({ action: 'grant_days', user_id, days: 30, plan_code: 'individual_monthly' })
+    const memActBtn = e.target.closest('[data-member-action]')
+    if (memActBtn) {
+      const act = memActBtn.dataset.memberAction
+      const uid = memActBtn.dataset.memberId
+      const m = adminMembers.find(x => x.user_id === uid)
+      const name = escapeHTML(m?.full_name || m?.email || 'este cliente')
+      const cfgMap = {
+        grant_days: ['Conceder +30 dias grátis', `Adicionar 30 dias de acesso ativo para <strong>${name}</strong>?`, 'Confirmar +30 dias', 'pnBtn'],
+        make_permanent: ['Tornar VIP Permanente', `Conceder acesso <strong>vitalício/permanente</strong> (50 anos) para <strong>${name}</strong>?`, 'Confirmar Permanente', 'pnBtn'],
+        cancel_end: ['Cancelar no fim do ciclo', `Encerrar a renovação automática de <strong>${name}</strong> no Asaas? O cliente mantém acesso até o fim do período já pago.`, 'Cancelar renovação', 'pnBtn'],
+        cancel_now: ['Cancelar assinatura agora', `Cancelar <strong>imediatamente</strong> a assinatura de <strong>${name}</strong> (e interromper a recorrência no Asaas)?`, 'Sim, cancelar agora', 'pnBtnDanger'],
+        delete_user: ['Excluir conta permanentemente', `Apagar definitivamente a conta de <strong>${name}</strong> (e cancelar eventual recorrência no Asaas)? <strong>Esta ação não pode ser desfeita.</strong>`, 'Sim, excluir conta', 'pnBtnDanger']
+      }
+      const [title, desc, btnLabel, btnCls] = cfgMap[act] || []
+      if (!title) return
+      notice(title, `<p>${desc}</p><div style="margin-top:14px"><button type="button" class="${btnCls} pnBtnWide" data-member-confirm="${escapeHTML(act)}" data-member-id="${escapeHTML(uid)}">${btnLabel}</button></div>`)
+      return
+    }
+    const memConfirm = e.target.closest('[data-member-confirm]')
+    if (memConfirm) {
+      const act = memConfirm.dataset.memberConfirm
+      const user_id = memConfirm.dataset.memberId
+      dialog.close()
+      const payloadMap = {
+        grant_days: { action: 'grant_days', user_id, days: 30, plan_code: 'individual_monthly' },
+        make_permanent: { action: 'make_permanent', user_id, plan_code: 'individual_monthly' },
+        cancel_end: { action: 'cancel', user_id, mode: 'end_of_period' },
+        cancel_now: { action: 'cancel', user_id, mode: 'immediate' },
+        delete_user: { action: 'delete_user', user_id }
+      }
+      const payload = payloadMap[act]
+      if (!payload) return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Aplicando alteração no servidor…')
+      supabaseAdapter.manageSubscription(payload)
         .then(res => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           const item = adminMembers.find(m => m.user_id === user_id)
-          if (item) { item.sub_status = 'active'; item.is_active_subscriber = true; item.cancel_at_period_end = false; item.current_period_end = res.current_period_end }
-          notice('Cortesia aplicada!', `<p>+30 dias concedidos. Nova validade: <strong>${new Date(res.current_period_end).toLocaleDateString('pt-BR')}</strong>.</p>`)
+          if (act === 'delete_user') {
+            adminMembers = adminMembers.filter(m => m.user_id !== user_id)
+            notice('Conta excluída', '<p>O associado foi removido com segurança.</p>')
+          } else if (act === 'grant_days' || act === 'make_permanent') {
+            if (item) {
+              item.sub_status = 'active'; item.is_active_subscriber = true; item.cancel_at_period_end = false
+              item.is_permanent = act === 'make_permanent'; item.current_period_end = res.current_period_end
+            }
+            notice(act === 'make_permanent' ? 'Agora é VIP Permanente!' : '+30 dias concedidos!', `<p>Nova validade: <strong>${act === 'make_permanent' ? 'Vitalício' : new Date(res.current_period_end).toLocaleDateString('pt-BR')}</strong>.</p>`)
+          } else {
+            if (item) {
+              item.cancel_at_period_end = true
+              if (act === 'cancel_now') { item.sub_status = 'cancelled'; item.is_active_subscriber = false; item.is_permanent = false; item.current_period_end = new Date().toISOString() }
+            }
+            notice('Assinatura atualizada', `<p>${act==='cancel_now'?'Cancelada imediatamente.':'Renovação encerrada — acesso mantido até o fim do período.'}${res?.asaas_cancelled?' Recorrência encerrada no Asaas.':''}</p>`)
+          }
           render()
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Não foi possível concluir', `<p>${escapeHTML(err.message)}</p>`)
         })
       return
     }
@@ -2418,6 +2478,33 @@ const panelScreens = (() => {
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           notice('Não foi possível salvar', `<p>${escapeHTML(err.message)}</p>`)
+        })
+      return
+    }
+    if (form.id === 'adminEditMemberForm') {
+      e.preventDefault()
+      const user_id = form.dataset.memberId
+      const payload = {
+        action: 'edit_profile',
+        user_id,
+        full_name: form.elements.fullName.value.trim(),
+        phone: form.elements.phone.value.trim(),
+        city: form.elements.city.value.trim(),
+        neighborhood: form.elements.neighborhood.value.trim()
+      }
+      dialog.close()
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando alterações…')
+      supabaseAdapter.manageSubscription(payload)
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          const item = adminMembers.find(m => m.user_id === user_id)
+          if (item) Object.assign(item, { full_name: payload.full_name, phone: payload.phone, city: payload.city, neighborhood: payload.neighborhood })
+          notice('Associado atualizado!', '<p>Os dados do cliente foram salvos no Supabase.</p>')
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao salvar', `<p>${escapeHTML(err.message)}</p>`)
         })
       return
     }

@@ -1,7 +1,6 @@
 -- =========================================================================
--- Novaes Connect — Lista real de Associados (Assinantes x Gratuitos)
+-- Novaes Connect — Associados v2 (Assinantes, Gratuitos, Permanente e Último Acesso)
 -- Exclusivo para Admin (checa public.has_role('admin')).
--- Execute no SQL Editor do projeto dlwmieuyezqnwdqvajrb.
 -- =========================================================================
 
 create or replace function public.get_admin_members()
@@ -26,9 +25,12 @@ begin
         'user_id', p.id,
         'full_name', coalesce(p.full_name, ''),
         'email', coalesce(p.email, ''),
+        'phone', coalesce(p.phone, ''),
         'city', coalesce(p.city, ''),
         'neighborhood', coalesce(p.neighborhood, ''),
+        'avatar_url', coalesce(p.avatar_url, ''),
         'created_at', p.created_at,
+        'last_sign_in_at', u.last_sign_in_at,
         'deletion_scheduled_for', p.deletion_scheduled_for,
         'sub_id', s.id,
         'sub_status', coalesce(s.status, 'free'),
@@ -39,11 +41,15 @@ begin
         'free_coupon_used', exists (select 1 from public.free_coupon_claims f where f.user_id = p.id),
         'redemptions_count', coalesce(r.cnt, 0),
         'saved_cents', coalesce(r.saved, 0),
+        'is_permanent', (
+          s.status = 'active' and s.current_period_end is not null and s.current_period_end > (now() + interval '10 years')
+        ),
         'is_active_subscriber', (
           s.status = 'active' and (s.current_period_end is null or s.current_period_end > now())
         )
       ) as row_obj
     from public.profiles p
+    left join auth.users u on u.id = p.id
     left join lateral (
       select id, status, plan_code, asaas_subscription_id, current_period_end, cancel_at_period_end
       from public.subscriptions

@@ -561,6 +561,30 @@ const supabaseAdapter = (() => {
     })
   }
 
+  async function cancelMySubscription(_retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) throw new Error('Faça login para continuar.')
+    const res = await fetch(`${baseUrl()}/functions/v1/cancel-my-subscription`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: '{}'
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return cancelMySubscription(true)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível cancelar a assinatura.')
+    return data
+  }
+
   async function manageSubscription(payload, _retried = false) {
     let auth = getAuthSession()
     if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
@@ -614,6 +638,7 @@ const supabaseAdapter = (() => {
     getMyBillingStatus,
     getAdminBillingOverview,
     getAdminMembers,
+    cancelMySubscription,
     manageSubscription,
     request,
     signIn,
