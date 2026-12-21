@@ -199,7 +199,7 @@ const accountScreens = (() => {
   const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
   const statusLabel = () => {
     if (!signed) return 'Explore sem cadastro'
-    if (paymentStatus === 'active') return `Ativo · ${plan}`
+    if (paymentStatus === 'active') return cancelAtEnd ? `Ativo · ${plan} (não renova)` : `Ativo · ${plan}`
     if (paymentStatus === 'pending') return `Pagamento pendente · ${plan}`
     const left = Math.max(0, planConfig.freeCouponsLimit - freeCouponsUsed)
     return left ? `Conta gratuita · ${left} cupom grátis disponível` : 'Conta gratuita · Assinatura necessária'
@@ -249,6 +249,7 @@ const accountScreens = (() => {
       <div class="acPanel acList">
         <button data-action="city">${icon('pin')}<span>Onde moro: ${escapeHTML(city)}${district?' · '+escapeHTML(district):''}</span>${icon('right')}</button>
         ${row('#carteira','Assinatura e carteirinha','gift')}
+        ${hasActivePaidPlan() && !cancelAtEnd?row('cancelMySub','Cancelar minha assinatura','tag'):''}
         ${row('#qr','Meu QR Code','grid')}
         ${row('#economia','Minha economia','tag')}
         ${row('#avisos','Notificações','bell')}
@@ -388,11 +389,12 @@ const accountScreens = (() => {
           <p><small>Não armazenamos seu CPF no nosso banco de dados — ele é enviado apenas ao Asaas para gerar a cobrança segura.</small></p>
           <label>Forma de pagamento
             <select name="billingType">
-              <option value="PIX">Pix (todo mês o Asaas gera nova fatura Pix por e-mail/WhatsApp)</option>
-              <option value="UNDEFINED">Cartão de crédito (cobrança 100% automática todo mês) ou Pix</option>
+              <option value="CREDIT_CARD">Cartão de crédito (desconta automático todo mês — recomendado)</option>
+              <option value="PIX">Pix (nova fatura gerada todo mês por e-mail/WhatsApp)</option>
+              <option value="UNDEFINED">Escolher no Asaas (Cartão, Pix ou Boleto)</option>
             </select>
           </label>
-          <p><small>💡 Por regra do Banco Central, o Pix tradicional não debita sozinho — para débito automático mensal sem precisar pagar manualmente, escolha <strong>Cartão de crédito</strong>.</small></p>
+          <p><small>No <strong>Cartão de crédito</strong>, você cadastra 1 vez na fatura segura do Asaas e ele renova automaticamente todo mês sem precisar gerar Pix (nenhum dado do cartão passa pelo nosso site).</small></p>
           <button type="submit" class="acMain">Gerar cobrança segura</button>
           ${action('cancelPending','Voltar aos planos')}
         </form>
