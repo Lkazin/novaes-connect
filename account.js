@@ -18,8 +18,8 @@ const accountScreens = (() => {
     }
   })
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
-  let selected = '', expires = 0, confirmed = null
-  let ledger = [], timer
+  let selected = '', expires = 0, confirmed = null, activeToken = null
+  let ledger = [], timer, pollTimer, economyLoaded = false, economyLoading = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = ''
   let deletionScheduledFor = ''
   try { deletionScheduledFor = localStorage.getItem('novaes.deletionScheduledFor') || '' } catch {}
@@ -54,8 +54,36 @@ const accountScreens = (() => {
   const action = (key,label,primary=false) => `<button type="button" class="${primary?'acMain':'acLink'}" data-account="${key}">${label}</button>`
   const wrap = (title,content) => {
     clearInterval(timer)
+    clearInterval(pollTimer)
     return `<div class="accountPage"><div class="acHead"><h1>${title}</h1></div>${content}</div>`
   }
+  async function syncRealEconomy(force = false) {
+    if (!signed || economyLoading || (economyLoaded && !force)) return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token) return
+    economyLoading = true
+    try {
+      const res = await supabaseAdapter.getMyEconomySummary()
+      if (res?.ok) {
+        ledger = (res.items || []).map(r => ({
+          id: r.id,
+          name: r.store_name,
+          offer: r.offer_title,
+          discountPct: r.discount_pct,
+          originalCents: r.original_cents,
+          saving: r.discount_cents,
+          finalCents: r.final_cents,
+          usedFree: r.used_free_coupon,
+          at: new Date(r.created_at)
+        }))
+        freeCouponsUsed = res.free_coupon_used ? Math.max(1, freeCouponsUsed) : 0
+        if (res.has_active_subscription) { paymentStatus = 'active'; if (!plan) plan = 'Mensal' }
+        economyLoaded = true
+        if (main.matches('.economia,.qr,.carteira,.perfil')) render()
+      }
+    } catch {}
+    economyLoading = false
+  }
+  if (signed) setTimeout(() => syncRealEconomy(false), 120)
   const hasActivePaidPlan = () => signed && plan && paymentStatus === 'active'
   const canUseFreeCoupon = () => signed && paymentStatus !== 'active' && freeCouponsUsed < planConfig.freeCouponsLimit
   const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
@@ -219,59 +247,98 @@ const accountScreens = (() => {
       </section>${link('qr','Gerar QR Code',true)}${link('economia','Ver economia')}${action('change','Testar outro plano')}`)
   }
   const timeLeft=()=>Math.max(0,Math.ceil((expires-Date.now())/1000))
+  const fmtCode = c => String(c || '').replace(/\D/g, '').replace(/(\d{3})(\d{3})/, '$1 $2')
+  const fmtClock = s => `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`
   function countdown() {
     clearInterval(timer)
+    clearInterval(pollTimer)
     timer=setInterval(()=>{
       const status=document.querySelector('#acClock')
       if(!status || !timeLeft()) {
         clearInterval(timer)
-        if(status) render()
-      } else status.textContent=timeLeft()+' s'
+        clearInterval(pollTimer)
+        if(status) { activeToken = null; render() }
+      } else status.textContent=fmtClock(timeLeft())
     },500)
+    if (activeToken?.token_id && typeof supabaseAdapter !== 'undefined') {
+      pollTimer = setInterval(async () => {
+        if (!activeToken?.token_id || !document.querySelector('#acClock')) {
+          clearInterval(pollTimer); return
+        }
+        try {
+          const st = await supabaseAdapter.getLiveQrStatus(activeToken.token_id)
+          if (st?.status === 'used') {
+            clearInterval(timer); clearInterval(pollTimer)
+            confirmed = {
+              name: st.store_name,
+              offer: st.offer_title,
+              originalCents: st.original_cents,
+              saving: st.discount_cents,
+              finalCents: st.final_cents,
+              at: new Date(),
+              usedFree: st.used_free_coupon
+            }
+            if (st.used_free_coupon) freeCouponsUsed = Math.max(1, freeCouponsUsed)
+            activeToken = null; expires = 0; economyLoaded = false
+            syncRealEconomy(true)
+            render()
+          } else if (st?.status === 'expired' || st?.status === 'cancelled') {
+            clearInterval(timer); clearInterval(pollTimer)
+            activeToken = null; expires = 0
+            render()
+          }
+        } catch {}
+      }, 3000)
+    }
   }
   function qr() {
     const title='Meu QR Code'
     if(!signed) return wrap(title,join())
-    if(confirmed) return wrap(title,`<section class="acPanel"><strong class="acGreen">Simulação concluída</strong><h2>${confirmed.name}</h2>
-      <p>Economia simulada de ${money(confirmed.saving/100)}. O código foi encerrado.${confirmed.usedFree?' Seu cupom grátis foi utilizado — para os próximos, ative a assinatura de '+money(planConfig.monthlyCents/100)+'/mês.':''}</p></section>
+    if(confirmed) return wrap(title,`<section class="acPanel"><strong class="acGreen">✅ Compra confirmada pelo estabelecimento!</strong><h2>${escapeHTML(confirmed.name)}</h2>
+      <p>${confirmed.originalCents?`Original: <b>${money(confirmed.originalCents/100)}</b> · `:''}Economia real: <strong class="acGreen">${money(confirmed.saving/100)}</strong>${confirmed.finalCents?` · Pago: <b>${money(confirmed.finalCents/100)}</b>`:''}.</p>
+      <p>O código foi invalidado com segurança.${confirmed.usedFree?' Seu 1º cupom grátis foi utilizado — os próximos exigirão assinatura ativa.':''}</p></section>
       ${link('economia','Ver minha economia',true)}${hasActivePaidPlan()?action('reset','Escolher outra oferta'):link('carteira','Ver planos de assinatura')}`)
     if(!canGenerateQr()) return wrap(title,plans())
     const item=offers.find(o=>o.id===selected) || offers[0]
     if(!item) return wrap(title,'<p>Sem ofertas disponíveis.</p>')
-    const isFreeRun = !hasActivePaidPlan()
-    if(timeLeft()) {
+    if(activeToken && timeLeft()) {
+      const code = activeToken.numeric_code
+      const svg = typeof qrSvg !== 'undefined' ? qrSvg.render('NC:' + code, 212) : ''
       const page=wrap(title,`<section class="acPanel acTicket">
-        ${isFreeRun?'<span class="acBadgeFree">1º cupom grátis</span>':''}
-        <h2>${item.name}</h2><p>${item.discount}% de desconto ${item.terms}</p>
-        <div class="acCode" aria-label="Ilustração sem validade"><b>DEMO</b></div>
-        <strong>000 000</strong><p>Código ilustrativo · <span id="acClock">${timeLeft()} s</span></p>
-        <p>Na versão final, apresente ao funcionário. Nesta prévia, simule a confirmação de uma compra de R$ 100,00.</p>
-        ${action('confirm','Simular confirmação',true)}${action('reset','Cancelar código')}</section>`)
+        ${activeToken.used_free_coupon?'<span class="acBadgeFree">1º cupom grátis</span>':''}
+        <h2>${escapeHTML(activeToken.store_name)}</h2><p>${activeToken.discount_pct}% OFF · ${escapeHTML(activeToken.offer_title)}</p>
+        <div class="acQrBox">${svg}</div>
+        <strong class="acNumCode">${fmtCode(code)}</strong>
+        <p>Código único temporário · <span id="acClock">${fmtClock(timeLeft())}</span></p>
+        <p><small>Mostre este QR Code ou informe os 6 dígitos ao atendente. Assim que ele validar no portal Business, esta tela confirma automaticamente.</small></p>
+        ${action('reset','Cancelar código')}</section>`)
       countdown()
       return page
     }
+    const isFreeRun = !hasActivePaidPlan()
     return wrap(title,`<section class="acPanel acForm">
-      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> escolha um estabelecimento para testar antes de assinar.</p>':''}
-      ${expires?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
-      <label>1. Estabelecimento<select id="acStore">${offers.filter((o,i)=>offers.findIndex(x=>x.name===o.name)===i).map(o=>`<option value="${o.id}" ${item.name===o.name?'selected':''}>${o.name}</option>`).join('')}</select></label>
-      <label>2. Benefício<select id="acDeal">${offers.filter(o=>o.name===item.name).map(o=>`<option value="${o.id}" ${o.id===item.id?'selected':''}>${o.discount}% de desconto ${o.terms}</option>`).join('')}</select></label>
-      <p>O código de teste dura 60 segundos. O uso é apenas ilustrativo.</p>
+      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> escolha um estabelecimento para gerar seu QR Code real.</p>':''}
+      ${expires && !timeLeft()?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
+      <label>1. Estabelecimento<select id="acStore">${offers.filter((o,i)=>offers.findIndex(x=>x.name===o.name)===i).map(o=>`<option value="${o.id}" ${item.name===o.name?'selected':''}>${escapeHTML(o.name)}</option>`).join('')}</select></label>
+      <label>2. Benefício<select id="acDeal">${offers.filter(o=>o.name===item.name).map(o=>`<option value="${o.id}" ${o.id===item.id?'selected':''}>${o.discount}% de desconto ${escapeHTML(o.terms)}</option>`).join('')}</select></label>
+      <p><small>O código é individual, temporário e de uso único (sem dados pessoais dentro do QR Code).</small></p>
       ${action('generate','Gerar QR Code',true)}${link('carteira','Ver assinatura e carteirinha')}</section>`)
   }
   function economy() {
-    const sum=rows=>money(rows.reduce((total,r)=>total+r.saving,0)/100)
+    if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 60)
+    const sum=rows=>money(rows.reduce((total,r)=>total+(r.saving||0),0)/100)
     const today=new Date()
     const year=ledger.filter(r=>r.at.getFullYear()===today.getFullYear())
     const month=year.filter(r=>r.at.getMonth()===today.getMonth())
     return wrap('Minha economia',`
-      <section class="acPanel acHero"><p>Economia simulada total</p><strong class="acTotal">${sum(ledger)}</strong>
-      <p>Apenas exercícios confirmados nesta sessão. Nenhuma compra real.</p></section>
+      <section class="acPanel acHero"><p>${signed?'Economia total validada':'Economia do clube'}</p><strong class="acTotal">${sum(ledger)}</strong>
+      <p>${signed?'Valores reais confirmados pelos estabelecimentos no servidor.':'Entre na sua conta para acompanhar sua economia real.'}</p></section>
       <div class="acStats">${[['Neste mês',sum(month)],['Neste ano',sum(year)],['Benefícios',ledger.length],['Empresas',new Set(ledger.map(r=>r.name)).size]].map(([label,value])=>`<div class="acPanel"><p>${label}</p><strong>${value}</strong></div>`).join('')}</div>
       <details class="acPanel acForm"><summary>Comparar economia e mensalidade</summary>
-      <label>Mensalidade hipotética (R$)<input type="number" min="0" step="0.01" id="monthlyFee" placeholder="Informe um valor"></label>
-      <output id="netSaving" aria-live="polite">Simulação sem cobrança. Use um valor de sua escolha.</output></details>
-      <h2>Histórico de testes</h2>${ledger.map(r=>`<section class="acPanel"><strong>${r.name}</strong><p>${r.at.toLocaleString('pt-BR')}</p><p>Original ${money(100)} · Desconto ${money(r.saving/100)} · Final ${money((10000-r.saving)/100)}</p></section>`).join('') || '<p>Você ainda não simulou compras.</p>'}
-      ${action('reset','Testar um benefício',true)}${link('explorar','Explorar ofertas')}`)
+      <label>Mensalidade (R$)<input type="number" min="0" step="0.01" id="monthlyFee" value="${(planConfig.monthlyCents/100).toFixed(2)}"></label>
+      <output id="netSaving" aria-live="polite">Informe o valor do plano para comparar com sua economia deste mês.</output></details>
+      <h2>Histórico de compras validadas</h2>${ledger.map(r=>`<section class="acPanel"><strong>${escapeHTML(r.name)}</strong>${r.offer?`<p>${escapeHTML(r.offer)}</p>`:''}<p><small>${r.at.toLocaleString('pt-BR')}</small></p><p>Original ${money((r.originalCents||0)/100)} · Desconto <b class="acGreen">−${money((r.saving||0)/100)}</b> · Final <b>${money((r.finalCents||0)/100)}</b></p></section>`).join('') || `<p>${signed?'Você ainda não tem compras validadas.':'Entre ou crie sua conta para usar benefícios.'}</p>`}
+      ${action('reset',signed?'Gerar novo QR Code':'Conhecer benefícios',true)}${link('explorar','Explorar ofertas')}`)
   }
   document.addEventListener('input',e=>{
     if(e.target.id!=='monthlyFee')return
@@ -354,6 +421,8 @@ const accountScreens = (() => {
           }
           supabaseAdapter.logAccessEvent?.(mode === 'cadastro' ? 'consumer_signup' : 'consumer_login', 'profile', uid, {})
         }
+        economyLoaded = false
+        syncRealEconomy(true)
         form.reset()
         go(selected ? 'qr' : 'carteira')
       }).catch(() => {
@@ -451,8 +520,9 @@ const accountScreens = (() => {
         break
       }
       case 'logout':
+        clearInterval(timer);clearInterval(pollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
+        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';go('perfil');break
       case 'simRef':
         if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
         dialog.close()
@@ -463,10 +533,46 @@ const accountScreens = (() => {
       case 'confirmPayment': paymentStatus='active';go(selected?'qr':'carteira');break
       case 'useFree': go('qr');break
       case 'toggleFreeRule': planConfig.freeCouponsLimit = planConfig.freeCouponsLimit ? 0 : 1; render(); break
-      case 'generate':
+      case 'generate': {
         if(!canGenerateQr()) return render()
-        selected=document.querySelector('#acDeal').value;expires=Date.now()+60000;render();break
-      case 'reset': confirmed=null;expires=0;selected='';go('qr');break
+        const selEl = document.querySelector('#acDeal')
+        selected = selEl?.value || selected
+        const item = offers.find(o => o.id === selected) || offers[0]
+        if (!item) return
+        if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.access_token) {
+          if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando QR Code seguro…')
+          supabaseAdapter.generateLiveQr({
+            storeName: item.name,
+            offerSlug: item.id,
+            offerTitle: `${item.discount}% de desconto ${item.terms}`,
+            discountPct: item.discount,
+            usageLimit: item.usageLimit || (item.first ? 'once' : 'daily')
+          }).then(res => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            if (!res?.ok) {
+              if (res?.reason === 'subscription_required') freeCouponsUsed = Math.max(1, freeCouponsUsed)
+              notice('Não foi possível gerar', `<p>${escapeHTML(res?.message || 'Tente novamente em instantes.')}</p>`)
+              render()
+              return
+            }
+            activeToken = res
+            expires = new Date(res.expires_at).getTime()
+            confirmed = null
+            render()
+          }).catch(() => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            notice('Erro de conexão', '<p>Não foi possível falar com o servidor agora. Verifique sua internet.</p>')
+          })
+          return
+        }
+        notice('Entre na sua conta', '<p>Faça login para gerar um QR Code real e validável no estabelecimento.</p>')
+        break
+      }
+      case 'reset':
+        if (activeToken?.token_id && typeof supabaseAdapter !== 'undefined') {
+          supabaseAdapter.cancelLiveQr?.(activeToken.token_id)
+        }
+        activeToken=null;confirmed=null;expires=0;go('qr');break
       case 'confirm': {
         if(!timeLeft() || !canGenerateQr()) return render()
         const item=offers.find(o=>o.id===selected)

@@ -25,6 +25,7 @@ const sharedFiles = [
   'coordinates.js',
   'catalog.js',
   'legal.js',
+  'qrcode-svg.js',
   'account.js',
   'supabase-config.js',
   'platform.js',

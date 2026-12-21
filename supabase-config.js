@@ -362,6 +362,66 @@ const supabaseAdapter = (() => {
     return request('/rest/v1/audit_logs?select=*&order=created_at.desc&limit=100')
   }
 
+  // --- QR Code REAL, validação no servidor e Economia real ---
+  async function generateLiveQr({ storeName, offerSlug, offerTitle, discountPct, usageLimit }) {
+    return request('/rest/v1/rpc/generate_live_qr', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_store_name: storeName,
+        p_offer_slug: offerSlug,
+        p_offer_title: offerTitle,
+        p_discount_pct: Number(discountPct) || 10,
+        p_usage_limit: usageLimit || 'once',
+        p_device_id: getDeviceId()
+      })
+    })
+  }
+
+  async function getLiveQrStatus(tokenId) {
+    return request('/rest/v1/rpc/get_live_qr_status', {
+      method: 'POST',
+      body: JSON.stringify({ p_token_id: tokenId })
+    })
+  }
+
+  async function cancelLiveQr(tokenId) {
+    return request('/rest/v1/rpc/cancel_live_qr', {
+      method: 'POST',
+      body: JSON.stringify({ p_token_id: tokenId })
+    }).catch(() => false)
+  }
+
+  async function previewLiveQr(code) {
+    return request('/rest/v1/rpc/preview_live_qr', {
+      method: 'POST',
+      body: JSON.stringify({ p_code: String(code || '').replace(/\D/g, '') })
+    })
+  }
+
+  async function redeemLiveQr(code, originalCents) {
+    return request('/rest/v1/rpc/redeem_live_qr', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_code: String(code || '').replace(/\D/g, ''),
+        p_original_cents: Math.round(Number(originalCents) || 0)
+      })
+    })
+  }
+
+  async function getMyEconomySummary() {
+    return request('/rest/v1/rpc/get_my_economy_summary', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function getPanelRedemptions(storeName = null) {
+    return request('/rest/v1/rpc/get_panel_redemptions', {
+      method: 'POST',
+      body: JSON.stringify({ p_store_name: storeName || null })
+    })
+  }
+
   return {
     isConfigured,
     getAuthSession,
@@ -378,6 +438,13 @@ const supabaseAdapter = (() => {
     listAllPrivacyRequests,
     updatePrivacyRequest,
     listAuditLogs,
+    generateLiveQr,
+    getLiveQrStatus,
+    cancelLiveQr,
+    previewLiveQr,
+    redeemLiveQr,
+    getMyEconomySummary,
+    getPanelRedemptions,
     request,
     signIn,
     signUp,

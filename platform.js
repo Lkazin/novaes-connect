@@ -466,6 +466,10 @@ const panelScreens = (() => {
   let auditLogs = []
   let lgpdLoaded = false
   let lgpdError = ''
+  let bizPreviewToken = null
+  let bizLastReceipt = null
+  let bizMetricsItems = []
+  let bizMetricsLoaded = false
   const rulesAcceptedKey = 'novaes.bizRulesAccepted'
   const rulesVer = () => (typeof legalDocs !== 'undefined' && legalDocs.partnerRulesVersion) || '1.0'
   function hasAcceptedRules(email) {
@@ -1649,27 +1653,32 @@ const panelScreens = (() => {
         <button class="pnBtn" type="submit">Publicar promoção</button>
       </form>`
     } else if (bizTab === 'metrics' && store) {
-      const topDeals = storeDeals.map((d, i) => ({ d, uses: Math.max(4, 24 - i * 9) }))
-      const totalUses = topDeals.reduce((s, x) => s + x.uses, 0)
-      const avgTicket = 92
-      const grossSales = totalUses * avgTicket
-      const discounts = Math.round(grossSales * ((storeDeals[0]?.discount || 20) / 100))
+      const totalUses = bizMetricsItems.length
+      const grossCents = bizMetricsItems.reduce((s, r) => s + (r.original_cents || 0), 0)
+      const discCents = bizMetricsItems.reduce((s, r) => s + (r.discount_cents || 0), 0)
+      const netCents = bizMetricsItems.reduce((s, r) => s + (r.final_cents || 0), 0)
       body = `<div class="pnStats">
         <div class="pnCard pnStatCard"><small>Cupons validados</small><strong>${totalUses}</strong></div>
-        <div class="pnCard pnStatCard"><small>Vendas geradas</small><strong class="pnGreen">${money(grossSales)}</strong></div>
-        <div class="pnCard pnStatCard"><small>Descontos dados</small><strong>${money(discounts)}</strong></div>
-        <div class="pnCard pnStatCard"><small>Ofertas ativas</small><strong>${storeDeals.filter(d=>d.active!==false).length}/${storeDeals.length}</strong></div>
+        <div class="pnCard pnStatCard"><small>Vendas brutas</small><strong>${money(grossCents/100)}</strong></div>
+        <div class="pnCard pnStatCard"><small>Descontos concedidos</small><strong>${money(discCents/100)}</strong></div>
+        <div class="pnCard pnStatCard"><small>Valor final recebido</small><strong class="pnGreen">${money(netCents/100)}</strong></div>
       </div>
       <section class="pnCard">
-        <h2>Promoções mais usadas (prévia)</h2>
-        <p>Quando o Supabase estiver ativo, estes números virão em tempo real das validações de QR Code.</p>
-        <div class="pnBarList">
-          ${topDeals.map(({d, uses}) => `<div class="pnBarRow">
-            <span>${d.discount}% OFF — ${escapeHTML(d.terms)}</span>
-            <b>${uses} usos</b>
-            <div class="pnBar"><i style="width:${Math.round((uses / (topDeals[0]?.uses || 1)) * 100)}%"></i></div>
-          </div>`).join('')}
+        <div class="pnCardHead">
+          <h2>Compras validadas em tempo real (${totalUses})</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-biz-metrics>${bizMetricsLoaded?'Atualizar':'Carregar do Supabase'}</button>
         </div>
+        <p class="pnHint">Todo o faturamento das vendas na loja pertence <strong>100% à sua empresa</strong>.</p>
+        ${bizMetricsItems.length ? `<div class="pnRefList">${bizMetricsItems.map(r => `<div class="pnRefRow">
+          <div class="pnGrow">
+            <strong>${escapeHTML(r.offer_title)}</strong>
+            <small>${new Date(r.created_at).toLocaleString('pt-BR')}${r.used_free_coupon?' · 1º cupom grátis':''}</small>
+          </div>
+          <div style="text-align:right;font-size:13px">
+            <b>${money((r.final_cents||0)/100)}</b><br>
+            <small>Original ${money((r.original_cents||0)/100)} (−${money((r.discount_cents||0)/100)})</small>
+          </div>
+        </div>`).join('')}</div>` : `<p class="pnHint">${bizMetricsLoaded?'Nenhum cupom validado ainda nesta loja.':'Clique em "Carregar do Supabase" para consultar suas vendas validadas.'}</p>`}
       </section>`
     } else if (bizTab === 'feedback' && store) {
       const fbLabels = { new:'Enviado', reviewing:'Em análise', done:'Implementado' }
@@ -1715,16 +1724,39 @@ const panelScreens = (() => {
         ${rulesHtml}
       </section>`
     } else if (bizTab === 'validate' && store) {
-      body = `<form class="pnCard pnForm" id="bizValidateForm">
-        <h2>Validar cupom (simulação)</h2>
-        <label>Código do cliente<input type="text" name="code" value="000 000" required></label>
-        <label>Benefício utilizado
-          <select name="dealId">${storeDeals.map(d => `<option value="${d.id}">${d.discount}% OFF — ${escapeHTML(d.terms)}</option>`).join('')}</select>
-        </label>
-        <label>Valor original da compra (R$)<input type="number" name="amount" min="1" step="0.01" value="100.00" required></label>
-        <button class="pnBtn" type="submit">Calcular e confirmar</button>
-        <div id="bizValidateResult"></div>
-      </form>`
+      const previewBlock = bizPreviewToken ? `<div class="pnCard" style="margin-top:14px;background:#f8f4ff;border-color:#d8c4fa">
+        <div class="pnCardHead">
+          <strong>${escapeHTML(bizPreviewToken.member_first_name || 'Associado')} · ${bizPreviewToken.discount_pct}% OFF</strong>
+          <span class="pnPill pnActive">${bizPreviewToken.used_free_coupon?'1º cupom grátis':'Cupom válido'}</span>
+        </div>
+        <p style="margin:6px 0">${escapeHTML(bizPreviewToken.store_name)} — ${escapeHTML(bizPreviewToken.offer_title)}</p>
+        <form class="pnForm" id="bizConfirmRedeemForm" style="margin-top:10px">
+          <label>Valor original da compra (R$) *
+            <input type="number" name="amount" id="bizRedeemAmount" min="0.01" step="0.01" placeholder="Ex.: 100.00" required autofocus>
+          </label>
+          <p id="bizLiveCalc" class="pnHint">Digite o valor da compra para calcular desconto e valor final.</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <button class="pnBtn pnNoMargin" type="submit">Confirmar utilização</button>
+            <button class="pnBtnGhost pnNoMargin" type="button" data-biz-cancel-preview>Cancelar</button>
+          </div>
+        </form>
+      </div>` : ''
+      const receiptBlock = bizLastReceipt ? `<div class="pnResult" style="margin-top:14px">
+        <strong class="pnGreen">✅ Cupom validado e registrado!</strong>
+        <p><b>${escapeHTML(bizLastReceipt.member_first_name)}</b> · ${escapeHTML(bizLastReceipt.offer_title)}</p>
+        <p>Original: <b>${money(bizLastReceipt.original_cents/100)}</b> · Desconto (${bizLastReceipt.discount_pct}%): <b class="pnGreen">−${money(bizLastReceipt.discount_cents/100)}</b> · Final: <b>${money(bizLastReceipt.final_cents/100)}</b></p>
+        <small>O QR Code foi invalidado no servidor e a economia do cliente já foi atualizada.</small>
+      </div>` : ''
+      body = `<section class="pnCard">
+        <div class="pnCardHead"><h2>Validar cliente</h2><span class="pnPill pnActive">Tempo real · Supabase</span></div>
+        <p>Digite os <strong>6 dígitos</strong> exibidos na tela do cliente (ou escaneie com leitor compatível).</p>
+        <form class="pnInlineAdd" id="bizValidateForm">
+          <input type="text" name="code" placeholder="Ex.: 482 915" maxlength="12" inputmode="numeric" required style="font-size:18px;font-weight:800;letter-spacing:.12em">
+          <button class="pnBtn pnNoMargin" type="submit">Verificar código</button>
+        </form>
+        ${previewBlock}
+        ${receiptBlock}
+      </section>`
     }
 
     return `<div class="pnShell">
@@ -1752,6 +1784,19 @@ const panelScreens = (() => {
   }
 
   document.addEventListener('input', e => {
+    if (e.target.id === 'bizRedeemAmount' && bizPreviewToken) {
+      const amount = Number(e.target.value)
+      const calcEl = document.querySelector('#bizLiveCalc')
+      if (calcEl) {
+        if (Number.isFinite(amount) && amount > 0) {
+          const origCents = Math.round(amount * 100)
+          const discCents = Math.round((origCents * bizPreviewToken.discount_pct) / 100)
+          const finalCents = Math.max(0, origCents - discCents)
+          calcEl.innerHTML = `Desconto (${bizPreviewToken.discount_pct}%): <b class="pnGreen">−${money(discCents/100)}</b> · Valor final a cobrar: <b>${money(finalCents/100)}</b>`
+        } else calcEl.textContent = 'Digite o valor da compra para calcular desconto e valor final.'
+      }
+      return
+    }
     if (e.target.closest('#partnerLeadForm')) {
       const name = e.target.name
       if (name && name in leadDraft) {
@@ -1891,6 +1936,26 @@ const panelScreens = (() => {
         platformConfig.setOfferActive(toggleOffer, item.active === false)
         render()
       }
+      return
+    }
+    if (e.target.closest('[data-biz-cancel-preview]')) {
+      bizPreviewToken = null
+      render()
+      return
+    }
+    if (e.target.closest('[data-refresh-biz-metrics]')) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando vendas validadas…')
+      supabaseAdapter.getPanelRedemptions(bizStore || null)
+        .then(res => {
+          bizMetricsItems = Array.isArray(res?.items) ? res.items : []
+          bizMetricsLoaded = true
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          render()
+        })
+        .catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro ao carregar', '<p>Não foi possível carregar as validações agora.</p>')
+        })
       return
     }
     if (e.target.closest('[data-refresh-lgpd]')) {
@@ -2493,14 +2558,61 @@ const panelScreens = (() => {
       }
     } else if (form.id === 'bizValidateForm') {
       e.preventDefault()
-      const dealItem = offers.find(o => o.id === form.elements.dealId.value)
+      const cleanCode = String(form.elements.code.value || '').replace(/\D/g, '')
+      if (cleanCode.length !== 6) {
+        authFx.play('error')
+        notice('Código inválido', '<p>Digite os 6 dígitos exibidos no celular do cliente.</p>')
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Verificando código no Supabase…')
+      supabaseAdapter.previewLiveQr(cleanCode)
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          if (!res?.ok) {
+            authFx.play('error')
+            bizPreviewToken = null
+            notice('Código recusado', `<p>${escapeHTML(res?.message || 'Não foi possível validar este código.')}</p>`)
+            render()
+            return
+          }
+          authFx.play('tick')
+          bizPreviewToken = res
+          bizLastReceipt = null
+          render()
+        })
+        .catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          authFx.play('error')
+          notice('Erro de conexão', '<p>Não foi possível consultar o servidor agora.</p>')
+        })
+    } else if (form.id === 'bizConfirmRedeemForm') {
+      e.preventDefault()
+      if (!bizPreviewToken) return
       const amount = Number(form.elements.amount.value)
-      if (!dealItem || !Number.isFinite(amount) || amount <= 0) return
-      const discountVal = Math.round(amount * dealItem.discount) / 100
-      document.querySelector('#bizValidateResult').innerHTML = `<div class="pnResult">
-        <strong class="pnGreen">Cupom validado (simulação)</strong>
-        <p>Original: ${money(amount)} · Desconto (${dealItem.discount}%): <b>−${money(discountVal)}</b> · Final: <b>${money(amount - discountVal)}</b></p>
-      </div>`
+      if (!Number.isFinite(amount) || amount <= 0) return
+      const originalCents = Math.round(amount * 100)
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Confirmando utilização…')
+      supabaseAdapter.redeemLiveQr(bizPreviewToken.numeric_code, originalCents)
+        .then(res => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          if (!res?.ok) {
+            authFx.play('error')
+            notice('Não foi possível confirmar', `<p>${escapeHTML(res?.message || 'Verifique o código e tente novamente.')}</p>`)
+            bizPreviewToken = null
+            render()
+            return
+          }
+          authFx.play('success')
+          bizLastReceipt = res
+          bizPreviewToken = null
+          bizMetricsLoaded = false
+          render()
+        })
+        .catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          authFx.play('error')
+          notice('Erro ao confirmar', '<p>Não foi possível concluir a validação agora.</p>')
+        })
     }
   })
 
