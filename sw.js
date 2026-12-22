@@ -1,5 +1,5 @@
 /* Novaes Connect Service Worker — PWA + Notificações Desktop/Android */
-const CACHE_NAME = 'novaes-connect-v59'
+const CACHE_NAME = 'novaes-connect-v65'
 
 self.addEventListener('install', event => {
   self.skipWaiting()
@@ -13,14 +13,26 @@ self.addEventListener('activate', event => {
   )
 })
 
-// Network-first leve: garante sempre a versão mais recente publicada
+// Network-first seguro: ignora bug only-if-cached do Chromium e nunca retorna undefined em respondWith
 self.addEventListener('fetch', event => {
   const req = event.request
   if (req.method !== 'GET') return
+  if (req.cache === 'only-if-cached' && req.mode !== 'same-origin') return
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
   event.respondWith(
-    fetch(req).catch(() => caches.match(req))
+    fetch(req)
+      .then(res => {
+        if (res && res.ok && res.type === 'basic') {
+          const copy = res.clone()
+          caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {})
+        }
+        return res
+      })
+      .catch(async () => {
+        const cached = await caches.match(req)
+        return cached || Response.error()
+      })
   )
 })
 

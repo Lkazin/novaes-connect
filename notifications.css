@@ -9,7 +9,7 @@
 }
 @keyframes nfPop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
 
-.nfPage{max-width:660px;margin:0 auto;padding:12px 0 28px}
+.nfPage{max-width:660px;margin:0 auto;padding:12px 0 118px}
 .nfHead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:10px 0 14px}
 .nfHead h1{margin:0;font-size:clamp(24px,5vw,32px);color:#191129}
 .nfHead p{margin:3px 0 0;font-size:13.5px;color:#6a5f7a}
@@ -156,3 +156,12 @@
 .nfOptBar .nfOptNo{
   border:0;background:none;color:#7a6f8c;font-size:18px;line-height:1;padding:2px 4px;cursor:pointer
 }
+.nfSuggest .nfCard{display:grid;gap:14px;min-width:0;margin-bottom:16px}
+.nfSuggest label{display:grid;gap:6px;font-weight:650;font-size:14px;color:#211431;min-width:0}
+.nfSuggest input,.nfSuggest textarea,.nfSuggest select{font:inherit;font-weight:400;font-size:16px;width:100%;min-width:0;border:1px solid #d7cbe6;border-radius:12px;background:white;color:#22132e;padding:12px}
+.nfSuggest select{appearance:none!important;-webkit-appearance:none!important;padding-right:36px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c0099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center}
+.nfSuggest :is(input,select,textarea):focus{outline:2px solid #7900ff}
+.nfSuggest .nfCard small,.nfSuggest p{line-height:1.5;color:#574869;overflow-wrap:anywhere}
+.nfSuggest #nfDraftStatus{font-weight:700;color:#5c0099}
+.nfSuggest .nfActions{margin-top:0;flex-wrap:wrap}
+.nfPage>a.nfBtnSoft{display:block;width:fit-content}

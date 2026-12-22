@@ -1,10 +1,23 @@
+function shopWebLink(value){
+  try {
+    const link=new URL(value)
+    return link.protocol==='https:'&&!link.username&&!link.password ? link.href : ''
+  } catch {return ''}
+}
+function shopActions(preview){
+  const links=[['website','Site oficial'],['menu','Cardápio digital'],['orders','Fazer pedido']]
+  return links.map(([key,label])=>{
+    const url=shopWebLink(preview[key])
+    return url?`<a class="nc-shop-link" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${label} ↗ <small>${escapeHTML(new URL(url).hostname)}</small></a>`:''
+  }).join('')
+}
 // Vitrine pública. Dados do catálogo são demonstrativos e nunca acionam contatos externos.
 function storeOffers(o) {
-  return offers.filter(item => item.name === o.name)
+  return offers.filter(item => !item.hiddenByAdmin && unitKey(item)===unitKey(o))
 }
 
 function storeHours(o) {
-  if (o.allowedStart && o.allowedEnd) return `${o.allowedStart} – ${o.allowedEnd}`
+  if (o.promoStart && o.promoEnd) return escapeHTML(`${o.promoStart} – ${o.promoEnd}`)
   return [o.openHour, o.closeHour].map(hour => String(hour).padStart(2, '0') + 'h').join(' – ')
 }
 function storeDays(o) {
@@ -15,7 +28,7 @@ function storeDays(o) {
 }
 
 function storeAddress(o) {
-  return [o.address, o.neighborhood, city === nationwide ? 'Nova Santa Rita, RS' : city].join(' · ')
+  return escapeHTML([o.address, o.neighborhood, o.city||'Nova Santa Rita, RS'].join(' · '))
 }
 
 function storePhotos(o) {
@@ -41,24 +54,29 @@ function storeBenefit(o) {
       <span class="nc-tag">${icon('tag')}</span>
       <div><h3>${deal(o)}</h3><small>Ver oferta e regras</small></div>${icon('right')}
     </a>
-    <p>${o.rule}</p>
+    <p>${escapeHTML(o.rule)}</p>
+    <small>${storeDays(o)} · ${storeHours(o)}</small>
     ${storeUse(o)}
   </section>`
 }
 
 function storefront(o) {
+  const preview=platformConfig.state.shopPreviews?.[o.name]||{}
+  const accent=/^#[0-9a-f]{6}$/i.test(preview.accent)?preview.accent:'#7900ff'
   const initials = o.name.split(/\s+/).slice(0,2).map(word => word[0]).join('')
   const open = isOpen(o)
   const menu = /pizza|restaur|sorvet|açaí|cafeter|padaria|hambúrg|hamburg/i.test(o.category)
   return `${storeCover(o)}
   <div class="nc-shop">
     <header class="nc-heading">
-      <span aria-hidden="true" class="nc-logo">${initials}</span>
-      <div><small>${o.category} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${o.name}</h1></div>
+      <span aria-hidden="true" class="nc-logo" style="border:4px solid ${accent}">${escapeHTML(initials)}</span>
+      <div><small>${escapeHTML(o.category)} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${escapeHTML(o.name)}</h1></div>
     </header>
-    <p>${o.description}</p>
+    <p>${escapeHTML(preview.about||o.description)}</p>
+    ${preview.sponsored?'<small>Patrocinado · Prévia local</small>':''}
+    ${shopActions(preview)}
     ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
-    <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${storeHours(o)}</div>
+    <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${o.openHour}h – ${o.closeHour}h</div>
     <div class="nc-controls">
       <button data-store="address">${icon('pin')} Localização</button>
       <button class="nc-waInline" data-store="whatsapp">WhatsApp</button>
@@ -67,7 +85,7 @@ function storefront(o) {
     <h2>Benefícios disponíveis</h2>
     ${storeOffers(o).map(storeBenefit).join('')}
     <h2>Galeria</h2>
-    <div class="nc-gallery">${storePhotos(o).map((asset,i)=>`<button class="photo" data-store="zoom" data-index="${i}" aria-label="Ampliar foto ${i+1} de ${o.name}">${photo({...o,photo:asset})}</button>`).join('')}</div>
+    <div class="nc-gallery">${storePhotos(o).map((asset,i)=>`<button class="photo" data-store="zoom" data-index="${i}" aria-label="Ampliar foto ${i+1} de ${escapeHTML(o.name)}">${photo({...o,photo:asset})}</button>`).join('')}</div>
     <h2>Visite a empresa</h2>
     <div class="nc-box">
       <p>${storeAddress(o)}</p>
@@ -86,23 +104,23 @@ function detail(o) {
   const minimum = o.min ? money(o.min) : 'Sem mínimo'
   return `${storeCover(o)}
     <div class="nc-shop">
-      <a class="nc-company" href="#empresa/${storeOffers(o)[0].id}">${o.name} ${icon('right')}</a>
-      <p>${o.neighborhood} · ${city === nationwide ? 'Nova Santa Rita, RS' : city} · ${o.km} km</p>
+      <a class="nc-company" href="#empresa/${storeOffers(o)[0]?.id||o.id}">${escapeHTML(o.name)} ${icon('right')}</a>
+      <p>${escapeHTML(o.neighborhood)} · ${escapeHTML(o.city||'Nova Santa Rita, RS')} · ${o.km} km</p>
       <section class="nc-highlight">
         <h1>${deal(o)}</h1>
         <p>${icon('users')} 1º cupom grátis para testar · Depois R$ 12,00/mês</p>
       </section>
       ${storeUse(o)}
-      <a class="nc-waBtn" href="https://wa.me/?text=${encodeURIComponent(`Olha essa oferta no Novaes Connect! ${o.name}${typeof getStoreCode==='function'?` (#${getStoreCode(o.name)})`:''}: ${deal(o)} — https://novaes-connect.vercel.app/#oferta/${o.id}`)}" target="_blank" rel="noopener noreferrer">Chamar amigos no WhatsApp</a>
+      <a class="nc-waBtn" href="https://wa.me/?text=${encodeURIComponent(`Olha essa oferta no Novaes Connect! ${escapeHTML(o.name)}${typeof getStoreCode==='function'?` (#${getStoreCode(o.name)})`:''}: ${deal(o)} — https://novaes-connect.vercel.app/#oferta/${o.id}`)}" target="_blank" rel="noopener noreferrer">Chamar amigos no WhatsApp</a>
       <h2>Regras da oferta</h2>
       <section class="nc-box">
-        <p>${o.rule} Não cumulativo com outras promoções.</p>
+        <p>${escapeHTML(o.rule)} Não cumulativo com outras promoções.</p>
         <dl>
-          <dt>Participam</dt><dd>${o.products}</dd>
+          <dt>Participam</dt><dd>${escapeHTML(o.products)}</dd>
           <dt>Válido até</dt><dd>${o.expires}</dd>
           <dt>Dias permitidos</dt><dd>${storeDays(o)}</dd>
           <dt>Horário permitido</dt><dd>${storeHours(o)}</dd>
-          <dt>Limite</dt><dd>${o.limit}</dd>
+          <dt>Limite</dt><dd>${escapeHTML(o.limit)}</dd>
           <dt>Na mesa / em grupo</dt><dd>${o.allowGroup === false ? 'Apenas 1 uso por mesa/pedido' : 'Cada pessoa com o app pode usar (mostrando seu próprio QR Code)'}</dd>
           <dt>Compra mínima</dt><dd>${minimum}</dd>
           <dt>Primeira compra</dt><dd>${o.first?'Obrigatória':'Não exigida'}</dd>
@@ -142,7 +160,7 @@ document.addEventListener('click', async event => {
   switch(button.dataset.store) {
     case 'whatsapp': {
       const code = typeof getStoreCode === 'function' ? ` (#${getStoreCode(o.name)})` : ''
-      const msg = `Olha esse desconto no Novaes Connect! ${o.name}${code}: ${deal(o)} — https://novaes-connect.vercel.app/#empresa/${o.id}`
+      const msg = `Olha esse desconto no Novaes Connect! ${escapeHTML(o.name)}${code}: ${deal(o)} — https://novaes-connect.vercel.app/#empresa/${o.id}`
       window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer')
       break
     }

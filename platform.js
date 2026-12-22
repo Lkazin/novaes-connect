@@ -91,6 +91,12 @@ const platformConfig = (() => {
       if (existing) Object.assign(existing, merged)
       else offers.push(merged)
     })
+    offers.forEach(o=>{
+      o.sponsored=state.shopPreviews?.[o.name]?.sponsored===true
+      o.promoStart=o.allowedStart??o.promoStart??''
+      o.promoEnd=o.allowedEnd??o.promoEnd??''
+      o.city ||= state.customStores.find(c=>c.name===o.name)?.city || 'Nova Santa Rita, RS'
+    })
   }
   function getCompanies() {
     const map = new Map()
@@ -127,6 +133,7 @@ const platformConfig = (() => {
     const base = {
       id: slug,
       name,
+      city: data.city?.trim()||'Nova Santa Rita, RS',
       category: data.category || 'Comércio em geral',
       type: data.type?.trim() || data.category || 'Comércio local',
       address: data.address?.trim() || 'Rua Exemplo, 100',
@@ -199,6 +206,7 @@ const platformConfig = (() => {
     const newOffer = {
       id,
       name: base.name,
+      city: base.city,
       category: base.category,
       type: base.type,
       address: base.address,
@@ -285,6 +293,7 @@ const platformConfig = (() => {
     if (!lead) return null
     const created = addStoreByAdmin({
       name: lead.businessName,
+      city: lead.city,
       category: lead.category,
       neighborhood: lead.neighborhood,
       address: [lead.street, lead.number].filter(Boolean).join(', ') || 'Endereço informado no lead',
@@ -413,6 +422,13 @@ const platformConfig = (() => {
   }
   return {
     get state() { return state },
+    savePreview(name,preview){
+      const next={...state,shopPreviews:{...state.shopPreviews,[name]:preview}}
+      try {localStorage.setItem(storageKey,JSON.stringify(next))} catch {return false}
+      state=next
+      applyToCatalog()
+      return true
+    },
     defaultAssets,
     resolvePhoto,
     applyToCatalog,
@@ -457,6 +473,7 @@ const panelScreens = (() => {
   let leadFilter = 'all'        // all | new | contacted | approved | rejected
   let fbFilter = 'all'          // all | new | reviewing | done
   let fbRating = 5
+  let leadRemote = false
   let leadSent = false
   let bizAccounts = []
   let bizAccountsLoaded = false
@@ -475,6 +492,7 @@ const panelScreens = (() => {
   let adminRefError = ''
   let bizPreviewToken = null
   let bizLastReceipt = null
+  let metricsOwner='', metricsDays=30
   let bizMetricsItems = []
   let bizMetricsLoaded = false
   let adminBilling = null
@@ -971,9 +989,9 @@ const panelScreens = (() => {
       return `<div class="pnPartnerPage">
         <section class="pnCard pnLeadSuccess">
           <div class="pnSuccessIcon">✓</div>
-          <span class="pnEyebrow">SOLICITAÇÃO RECEBIDA</span>
-          <h1>Cadastro enviado com sucesso!</h1>
-          <p>A equipe <strong>NovaesWeb</strong> recebeu o endereço e o WhatsApp de <strong>${escapeHTML(leadDraft.businessName||'sua empresa')}</strong> e entrará em contato em breve.</p>
+          <span class="pnEyebrow">${leadRemote?"SOLICITAÇÃO RECEBIDA":"RASCUNHO LOCAL"}</span>
+          <h1>${leadRemote?'Cadastro enviado para análise':'Cadastro sem confirmação de envio'}</h1>
+          <p>${leadRemote?'Aguarde a análise da NovaesWeb.':'O servidor não confirmou o recebimento. Verifique sua conexão.'}</p>
           <div class="pnActionsCenter">
             <a class="pnBtn pnNoMargin" href="#inicio">Voltar para o início</a>
             <button type="button" class="pnBtnGhost pnNoMargin" data-lead-again>Cadastrar outra empresa</button>
@@ -1041,13 +1059,13 @@ const panelScreens = (() => {
         </div>
         <div class="pnWizNav">
           <button type="button" class="pnBtnGhost pnNoMargin" data-lead-goto="1">← Voltar</button>
-          <button type="button" class="pnBtn pnNoMargin" data-lead-next="3">Último passo ${icon('right')}</button>
+          <button type="button" class="pnBtn pnNoMargin" data-lead-next="3">Revisar e enviar ${icon('right')}</button>
         </div>
       </div>`
     } else {
       const fullAddr = [leadDraft.street, leadDraft.number].filter(Boolean).join(', ')
       stepBody = `<div class="pnWizPane">
-        <h2>Quase lá! Que vantagem quer oferecer?</h2>
+        <h2>Revise sua solicitação</h2><details><summary>Adicionar oferta e informações opcionais</summary>
         <p class="pnWizSub">Você poderá mudar ou pausar suas promoções quando quiser no painel do lojista.</p>
         <label>Sugestões rápidas</label>
         <div class="pnCatChips">
@@ -1063,7 +1081,7 @@ const panelScreens = (() => {
         <label>Melhor horário para contato / observações (opcional)
           <textarea name="notes" rows="2" placeholder="Ex.: Prefiro falar no WhatsApp à tarde.">${escapeHTML(leadDraft.notes)}</textarea>
         </label>
-        <div class="pnWizSummary">
+        </details><div class="pnWizSummary">
           <span class="pnEyebrow">RESUMO DO ENVIO</span>
           <strong>${escapeHTML(leadDraft.businessName||'Sua empresa')}</strong>
           <small>${escapeHTML(leadDraft.category)} · ${escapeHTML(fullAddr||'Endereço')} — ${escapeHTML(leadDraft.neighborhood||'Bairro')}, ${escapeHTML(leadDraft.city)}</small>
@@ -1328,6 +1346,9 @@ const panelScreens = (() => {
         <div class="pnCard pnStatCard"><small>Implementados</small><strong class="pnGreen">${cntDone}</strong></div>
       </div>
       <p class="pnHint">🔒 Canal 100% privado entre os lojistas e a NovaesWeb. Estes comentários <strong>nunca aparecem no site público</strong>.</p>
+      <details class="pnCard"><summary>Sugestões locais de empresas · Demonstração</summary>
+        ${readList('companySuggestions').filter(item=>typeof item?.text==='string').map(item=>`<p>${escapeHTML(item.text)} · ${new Date(item.createdAt).toLocaleDateString('pt-BR')}</p>`).join('')||'<p>Nenhuma sugestão neste navegador.</p>'}
+      </details>
       <div class="pnFilterBar">${chips}</div>
       <div class="pnLeadList">
         ${list.map(f => {
@@ -1424,6 +1445,7 @@ const panelScreens = (() => {
             <label>Categoria<select name="category">${catOpts}</select></label>
           </div>
           <div class="pnGrid2">
+            <label>Cidade e UF<input name="city" required value="${escapeHTML(city===nationwide?'Nova Santa Rita, RS':city)}"></label>
             <label>Bairro<input type="text" name="neighborhood" required placeholder="Ex.: Centro"></label>
             <label>Endereço<input type="text" name="address" placeholder="Ex.: Rua Principal, 50"></label>
           </div>
@@ -1719,6 +1741,7 @@ const panelScreens = (() => {
     const sess = getSession()
     if (!sess || sess.role !== 'business') return roleLogin('business')
     const companies = platformConfig.getCompanies()
+    if(sess.supabaseUid && !companies.some(c=>c.name===sess.store)) return '<section class="pnCard"><h2>Loja indisponível</h2><p>Verifique o vínculo com a NovaesWeb.</p><button class="pnBack" data-panel-logout="login-business">Sair</button></section>'
     if (sess.store && companies.some(c => c.name === sess.store)) bizStore = sess.store
     if (!bizStore || !companies.some(c => c.name === bizStore)) bizStore = companies[0]?.name || ''
     if (!hasAcceptedRules(sess.email)) {
@@ -1744,6 +1767,7 @@ const panelScreens = (() => {
     const navItems = [
       ['offers',`Promoções (${storeDeals.length})`,'tag'],
       ['new','Nova promoção','gift'],
+      ['showcase','Vitrine','home'],
       ['metrics','Resultados','wallet'],
       ['validate','Validar cupom','qr'],
       ['feedback','Sugestões','heart'],
@@ -1753,7 +1777,18 @@ const panelScreens = (() => {
       `<button type="button" data-biz-tab="${id}" aria-pressed="${bizTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
 
     let body = ''
-    if (bizTab === 'offers' && store) {
+    if (bizTab==='showcase' && store){
+      const preview=platformConfig.state.shopPreviews?.[store.name]||{}
+      body=`<form id="bizShowcase" class="pnCard pnForm">
+        <h2>Vitrine de ${escapeHTML(store.name)}</h2>
+        <p>Prévia neste navegador. A publicação de links e campanhas depende de revisão da NovaesWeb.</p>
+        <label>Apresentação<textarea maxlength="320" name="about">${escapeHTML(preview.about||store.description||'')}</textarea></label>
+        <label>Cor da marca<input type="color" name="accent" value="${escapeHTML(preview.accent||'#7900ff')}"></label>
+        ${[['website','Site oficial'],['menu','Cardápio digital'],['orders','Loja ou sistema de pedidos NovaesWeb']].map(([key,label])=>`<label>${label}<input type="url" name="${key}" placeholder="https://" value="${escapeHTML(preview[key]||'')}"></label>`).join('')}
+        <small>Links HTTPS opcionais. Pedidos e pagamentos continuam no site de destino.</small>
+        <label class="acCheck"><input type="checkbox" name="sponsored" ${preview.sponsored?'checked':''}> Simular destaque patrocinado sem cobrança</label>
+        <button class="pnBtn">Salvar e visualizar prévia</button></form>`
+    } else if (bizTab === 'offers' && store) {
       body = `<section class="pnCard pnHeroStore">
         <div class="pnThumb pnThumbXl">${thumb(store.photo)}</div>
         <div class="pnGrow">
@@ -1792,11 +1827,11 @@ const panelScreens = (() => {
           <label>Regras<textarea name="rule" rows="2">${escapeHTML(d.rule)}</textarea></label>
           <div class="pnGrid2">
             <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${inferLimitCode(d)===k?'selected':''}>${lbl}</option>`).join('')}</select></label>
-            <label>Horário permitido (opcional)
+            <label>Horário do cupom (opcional)
               <div class="pnHourRange">
-                <input type="time" name="allowedStart" value="${escapeHTML(d.allowedStart||'')}">
+                <input type="time" name="allowedStart" value="${escapeHTML(d.allowedStart??d.promoStart??'')}">
                 <span>até</span>
-                <input type="time" name="allowedEnd" value="${escapeHTML(d.allowedEnd||'')}">
+                <input type="time" name="allowedEnd" value="${escapeHTML(d.allowedEnd??d.promoEnd??'')}">
               </div>
             </label>
           </div>
@@ -1824,7 +1859,7 @@ const panelScreens = (() => {
         <label>Regras<textarea name="rule" rows="2" placeholder="Ex.: Válido de terça a quinta."></textarea></label>
         <div class="pnGrid2">
           <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${k==='once'?'selected':''}>${lbl}</option>`).join('')}</select></label>
-          <label>Horário permitido (opcional)
+          <label>Horário do cupom (opcional)
             <div class="pnHourRange">
               <input type="time" name="allowedStart">
               <span>até</span>
@@ -1845,11 +1880,23 @@ const panelScreens = (() => {
         <button class="pnBtn" type="submit">Publicar promoção</button>
       </form>`
     } else if (bizTab === 'metrics' && store) {
-      const totalUses = bizMetricsItems.length
-      const grossCents = bizMetricsItems.reduce((s, r) => s + (r.original_cents || 0), 0)
-      const discCents = bizMetricsItems.reduce((s, r) => s + (r.discount_cents || 0), 0)
-      const netCents = bizMetricsItems.reduce((s, r) => s + (r.final_cents || 0), 0)
-      body = `<div class="pnStats">
+      if(metricsOwner!==bizStore+'|'+sess.email){bizMetricsLoaded=false;bizMetricsItems=[]}
+      const since=Date.now()-metricsDays*86400000
+      const rows=bizMetricsItems.filter(row=>row.store_name===bizStore&&(!metricsDays||Date.parse(row.created_at)>=since))
+      const ids=rows.map(r=>r.member_id||r.user_id)
+      const known=ids.length&&ids.every(Boolean)
+      const counts=new Map()
+      for(const id of ids)counts.set(id,(counts.get(id)||0)+1)
+      const returning=[...counts.values()].filter(n=>n>1).length
+      const totalUses = rows.length
+      const grossCents = rows.reduce((s, r) => s + (r.original_cents || 0), 0)
+      const discCents = rows.reduce((s, r) => s + (r.discount_cents || 0), 0)
+      const netCents = rows.reduce((s, r) => s + (r.final_cents || 0), 0)
+      body = `<section class="pnCard pnForm"><h2>Clientes e vendas</h2>
+        <label>Período<select id="bizDays">${[7,30,90,0].map(n=>`<option value="${n}" ${n===metricsDays?'selected':''}>${n?'Últimos '+n+' dias':'Todo o histórico'}</option>`).join('')}</select></label>
+        <p>${known?`${counts.size} clientes únicos · ${returning} com mais de uma compra no período.`:'Clientes únicos e recorrentes indisponíveis sem identificação nas validações.'}</p>
+        <p>Ticket médio após descontos · ${totalUses?money(netCents/totalUses/100):'—'}</p></section>
+        <div class="pnStats">
         <div class="pnCard pnStatCard"><small>Cupons validados</small><strong>${totalUses}</strong></div>
         <div class="pnCard pnStatCard"><small>Vendas brutas</small><strong>${money(grossCents/100)}</strong></div>
         <div class="pnCard pnStatCard"><small>Descontos concedidos</small><strong>${money(discCents/100)}</strong></div>
@@ -1857,11 +1904,11 @@ const panelScreens = (() => {
       </div>
       <section class="pnCard">
         <div class="pnCardHead">
-          <h2>Compras validadas em tempo real (${totalUses})</h2>
+          <h2>Compras validadas (${totalUses})</h2>
           <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-biz-metrics>${bizMetricsLoaded?'Atualizar':'Carregar do Supabase'}</button>
         </div>
         <p class="pnHint">Todo o faturamento das vendas na loja pertence <strong>100% à sua empresa</strong>.</p>
-        ${bizMetricsItems.length ? `<div class="pnRefList">${bizMetricsItems.map(r => `<div class="pnRefRow">
+        ${rows.length ? `<div class="pnRefList">${rows.map(r => `<div class="pnRefRow">
           <div class="pnGrow">
             <strong>${escapeHTML(r.offer_title)}</strong>
             <small>${new Date(r.created_at).toLocaleString('pt-BR')}${r.used_free_coupon?' · 1º cupom grátis':''}</small>
@@ -2144,9 +2191,12 @@ const panelScreens = (() => {
     }
     if (e.target.closest('[data-refresh-biz-metrics]')) {
       if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando vendas validadas…')
+      const owner=bizStore+'|'+getSession()?.email
       supabaseAdapter.getPanelRedemptions(bizStore || null)
         .then(res => {
-          bizMetricsItems = Array.isArray(res?.items) ? res.items : []
+          if(res?.ok!==true||!Array.isArray(res.items)||owner!==bizStore+'|'+getSession()?.email) throw Error()
+          metricsOwner=owner
+          bizMetricsItems = res.items.filter(r=>r.store_name===bizStore)
           bizMetricsLoaded = true
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           render()
@@ -2538,6 +2588,7 @@ const panelScreens = (() => {
       render(); return
     }
     if (e.target.id === 'adminCatFilter') { adminCatFilter = e.target.value; adminLimit = 20; render(); return }
+    if(e.target.id==='bizDays'){metricsDays=Number(e.target.value);render();return}
     if (e.target.id === 'bizStoreSelect') { bizStore = e.target.value; render(); return }
     if (e.target.dataset.adminPhoto) { platformConfig.setBusinessPhoto(e.target.dataset.adminPhoto, e.target.value); render(); return }
     if (e.target.dataset.bizStorePhoto) { platformConfig.setBusinessPhoto(e.target.dataset.bizStorePhoto, e.target.value); render(); return }
@@ -2561,6 +2612,25 @@ const panelScreens = (() => {
 
   document.addEventListener('submit', e => {
     const form = e.target
+    if(form.id==='bizShowcase'){
+      e.preventDefault()
+      if(getSession()?.role!=='business'||!bizStore)return
+      const payload=Object.fromEntries(new FormData(form))
+      payload.sponsored=form.elements.sponsored.checked
+      if(['website','menu','orders'].some(k=>payload[k]&&!shopWebLink(payload[k])))return notice('Confira os links','Use endereços HTTPS sem usuário ou senha.')
+      if(!platformConfig.savePreview(bizStore,payload))return notice('Sem espaço','Não foi possível guardar a prévia.')
+      const target=offers.find(o=>o.name===bizStore&&!o.hiddenByAdmin)
+      if(target)navigate('#empresa/'+target.id)
+      else notice('Prévia salva localmente','Ative uma oferta para visualizar sua vitrine.')
+      return
+    }
+    if(form.dataset.bizEdit||form.id==='bizNewOffer'){
+      const start=form.elements.allowedStart.value,end=form.elements.allowedEnd.value
+      if((start||end)&&(!start||!end||start>=end)){
+        e.preventDefault()
+        return notice('Confira o horário','Preencha início e fim no mesmo dia, com o início antes do fim.')
+      }
+    }
     if (form.id === 'adminRefSettingsForm') {
       e.preventDefault()
       const payload = {
@@ -2828,16 +2898,26 @@ const panelScreens = (() => {
     }
     if (form.id === 'partnerLeadForm') {
       e.preventDefault()
+      if(leadStep!==3){
+        form.querySelector('[data-lead-next]')?.click()
+        return
+      }
+      if(form.dataset.sending)return
       const created = platformConfig.addLead(leadDraft)
       if (!created) {
         notice('Confira os dados', '<p>Volte aos passos anteriores e confira nome da empresa, endereço e WhatsApp com DDD.</p>')
         return
       }
-      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
-        supabaseAdapter.insertLead(created).catch(err => console.warn('Supabase lead sync pendente (rode schema.sql):', err.message))
+      form.dataset.sending='1'
+      form.querySelector('[type=submit]').disabled=true
+      const finish=ok=>{
+        leadRemote=ok
+        leadSent=true
+        if(form.isConnected) render()
       }
-      leadSent = true
-      render()
+      if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.isConfigured()){
+        supabaseAdapter.insertLead(created).then(res=>finish(res?.ok!==false)).catch(()=>finish(false))
+      }else finish(false)
       return
     }
     if (form.dataset.roleLogin) {
@@ -2938,6 +3018,7 @@ const panelScreens = (() => {
       const created = platformConfig.addStoreByAdmin({
         name: form.elements.name.value,
         category: form.elements.category.value,
+        city: form.elements.city.value,
         neighborhood: form.elements.neighborhood.value,
         address: form.elements.address.value,
         openHour: form.elements.openHour.value,
@@ -2972,7 +3053,7 @@ const panelScreens = (() => {
         allowGroup: form.elements.allowGroup ? form.elements.allowGroup.checked : true,
         first: form.elements.first.checked
       })
-      notice('Promoção atualizada', '<p>As alterações, limites, dias e horários já aparecem no app.</p>')
+      notice('Promoção atualizada', '<p>As alterações, limites, dias e horários já aparecem na prévia local.</p>')
       render()
     } else if (form.id === 'bizNewOffer') {
       e.preventDefault()
@@ -2996,7 +3077,7 @@ const panelScreens = (() => {
       newOfferDays = [...weekDays]
       if (created) {
         bizTab = 'offers'
-        notice('Promoção publicada', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa no app.</p>`)
+        notice('Promoção salva na prévia', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa neste navegador.</p>`)
         render()
       }
     } else if (form.id === 'bizValidateForm') {

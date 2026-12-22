@@ -2,10 +2,10 @@ const options={radius:0,minimum:0,open:false,saved:false,map:false,occasion:''}
 let pageSize=10
 let heroSlide=0
 let heroTimer=null
-let featuredOffset=Math.floor(Date.now()/60000)%5
+let featuredOffset=0
 let featuredTimer=null
 let featuredPaused=false
-let nearbyEnabled=sessionStorage.getItem('novaes.nearby')==='1'
+let nearbyEnabled=true
 
 function getHeroSlides(){
   const st = typeof platformConfig!=='undefined' ? platformConfig.state : null
@@ -22,18 +22,18 @@ function getHeroSlides(){
     {
       eyebrow: '1º CUPOM GRÁTIS',
       title: 'Teste sem pagar<br>antes de assinar.',
-      sub: `Experimente 1 benefício real. Depois, apenas ${monthly}/mês após pagamento confirmado.`,
+      sub: `Conheça o primeiro cupom. Depois, apenas ${monthly}/mês após pagamento confirmado.`,
       photo: 'assets/pizza2.jpg',
       cta: 'Usar cupom grátis',
       href: '#qr'
     },
     {
       eyebrow: 'INDIQUE E GANHE',
-      title: '3 amigos indicados<br>= 1 mês grátis.',
+      title: 'Indique amigos e<br>veja suas recompensas.',
       sub: 'Compartilhe seu código exclusivo no perfil e economize ainda mais no comércio local.',
       photo: 'assets/coffee2.jpg',
       cta: 'Ver meu código',
-      href: '#perfil'
+      href: '#indicacoes'
     }
   ]
 }
@@ -43,8 +43,8 @@ function startFeaturedRotation(){
     if(!main.matches('.inicio') || featuredPaused || query.trim()) return
     const shelfEl = main.querySelector('#featuredShelf')
     if(!shelfEl) return
-    const list = offers.filter(o => !o.hiddenByAdmin && (!district || o.neighborhood === district))
-    const companies = [...new Map(list.slice().reverse().map(o => [o.name, o])).values()].reverse()
+    if(companiesSponsored() || shelfEl.matches(':hover,:focus-within') || shelfEl.scrollLeft>0 || document.hidden)return
+    const companies=bestOffers(localOffers()).sort(featurePriority)
     if(companies.length <= 5) return
     featuredOffset = (featuredOffset + 1) % companies.length
     const rotated = [...companies.slice(featuredOffset), ...companies.slice(0, featuredOffset)].slice(0, 5)
@@ -58,6 +58,7 @@ function startHeroCarousel(){
   clearInterval(heroTimer)
   heroTimer = setInterval(()=>{
     if(!main.matches('.inicio')) return clearInterval(heroTimer)
+    if(main.querySelector('.heroCarousel:hover,.heroCarousel:focus-within')||document.hidden)return
     const slides = getHeroSlides()
     heroSlide = (heroSlide + 1) % slides.length
     const wrap = main.querySelector('.heroCarousel')
@@ -89,18 +90,14 @@ function resetFilters(){
   query=''
 }
 function districtSelect(){
-  return `<select aria-label="Bairro" data-filter="district"><option value="">Todos os bairros</option>${neighborhoods.map(n=>`<option ${n===district?'selected':''}>${n}</option>`).join('')}</select>`
+  return `<select aria-label="Bairro" data-filter="district"><option value="">Todos os bairros</option>${areaDistricts().map(n=>`<option ${n===district?'selected':''}>${escapeHTML(n)}</option>`).join('')}</select>`
 }
 function categoryTiles(){
   return Object.entries(categories).slice(0,expanded?Infinity:8).map(([label,key])=>
     `<button data-cat="${label}">${icon(key)||icon('grid')}<span>${label}</span></button>`).join('')
 }
 function topBar(){
-  const hideStrip = localStorage.getItem('novaes.stripClosed') === '1'
-  const strip = !hideStrip && main.matches('.inicio')
-    ? `<div class="promoStrip"><span>Teste seu <b>1º cupom grátis</b> no comércio local · Tem uma loja? <a href="#seja-parceiro">Cadastre 100% grátis →</a></span><button type="button" data-close-strip aria-label="Fechar aviso">×</button></div>`
-    : ''
-  return `${strip}<header class="top">${logo()}<div class="tools">${cityButton()}<a href="#beneficios" aria-label="Favoritos">${icon('heart')}</a><a class="notify" href="#avisos" aria-label="Notificações">${icon('bell')}</a></div></header>
+  return `<header class="top">${logo()}<div class="tools">${cityButton()}<a href="#beneficios" aria-label="Favoritos">${icon('heart')}</a><a class="notify" href="#avisos" aria-label="Notificações">${icon('bell')}</a></div></header>
   <div class="lookup">${search()}<small>Empresas e ofertas de demonstração</small></div>`
 }
 function home(){
@@ -108,17 +105,25 @@ function home(){
   const monthly = st ? money(st.monthlyCents/100) : 'R$ 12,00'
   const hasFree = st ? st.freeCouponsLimit > 0 : true
   return `${topBar()}
-    ${typeof novaesNotify!=='undefined'?novaesNotify.optInBarHtml():''}
     ${renderHeroCarousel()}
+    <div id="featured"></div>
+    <div class="homeExtras">
+    <div class="sectionTitle"><h2>Categorias</h2><button data-expand aria-expanded="${expanded}">${expanded?'Mostrar menos':'Ver todas ('+Object.keys(categories).length+')'} ${icon('down')}</button></div>
+    <div class="categories">${categoryTiles()}</div>
+    <div id="nearby"></div>
     <section class="occSection" aria-label="Pra onde vai hoje?">
       <div class="sectionTitle"><h2>Pra onde vai hoje?</h2><small class="occHint">Escolha a ocasião e veja lugares ideais</small></div>
       <div class="occRow">
         ${occasionOptions.map(([key,label])=>`<button type="button" class="occChip" data-occ="${key}">${label}</button>`).join('')}
       </div>
     </section>
-    <div class="sectionTitle"><h2>Categorias</h2><button data-expand aria-expanded="${expanded}">${expanded?'Mostrar menos':'Ver todas ('+Object.keys(categories).length+')'} ${icon('down')}</button></div>
-    <div class="categories">${categoryTiles()}</div>
+    <div class="shortcuts">
+      <a href="#hoje">${icon('tag')} Clube do dia</a>
+      <a href="#roteiro">${icon('travel')} Criar roteiro</a><a href="#simulador">${icon('wallet')} Simular economia</a>
+    </div></div>
     <div id="sections" aria-live="polite"></div>
+    <div class="partnerLinks"><a href="#sugerir">Sugira uma empresa</a><a href="#seja-parceiro">Cadastrar minha empresa grátis →</a></div>
+    ${novaesNotify.optInBarHtml()}
     <section class="walletCard">
       <div class="walletCopy">
         <span class="eyebrow">CARTEIRINHA DIGITAL</span>
@@ -149,6 +154,7 @@ function home(){
 }
 function explore(){
   return `${topBar()}<div class="sectionTitle"><h1>Explorar empresas</h1></div>
+    <details class="filterBox" ${category!=='Todos'||options.occasion?'open':''}><summary>Filtros <span id="filterCount"></span>${icon('down')}</summary>
     <div class="refine">
       <label>Categoria<select data-filter="category">${['Todos',...Object.keys(categories)].map(c=>`<option ${c===category?'selected':''}>${c}</option>`).join('')}</select></label>
       <label>Ideal para<select data-filter="occasion"><option value="">Qualquer ocasião</option>${occasionOptions.map(([k,l])=>`<option value="${k}" ${options.occasion===k?'selected':''}>${l}</option>`).join('')}</select></label>
@@ -156,7 +162,7 @@ function explore(){
       <label>Distância<select data-filter="radius"><option value="0">Qualquer</option>${[1,2,3,5].map(v=>`<option value="${v}" ${options.radius==v?'selected':''}>Até ${v} km</option>`).join('')}</select></label>
       <label>Desconto<select data-filter="minimum"><option value="0">Todos</option>${[15,20,25,30,50].map(v=>`<option value="${v}" ${options.minimum==v?'selected':''}>${v}% ou mais</option>`).join('')}</select></label>
     </div>
-    <div class="switches">${options.occasion?`<span class="occActive">Ideal para: ${occasionLabels[options.occasion]||options.occasion} <button type="button" data-clear-occ aria-label="Limpar ocasião">×</button></span>`:''}<button data-toggle="open" aria-pressed="${options.open}">Abertas agora</button><button data-toggle="saved" aria-pressed="${options.saved}">${icon('heart')} Favoritas</button><button data-reset>Limpar</button></div>
+    </details><div class="switches">${options.occasion?`<span class="occActive">Ideal para: ${occasionLabels[options.occasion]||options.occasion} <button type="button" data-clear-occ aria-label="Limpar ocasião">×</button></span>`:''}<button data-toggle="open" aria-pressed="${options.open}">Abertas agora</button><button data-toggle="saved" aria-pressed="${options.saved}">${icon('heart')} Favoritas</button><button data-reset>Limpar</button></div>
     <div class="sectionTitle"><h2 id="count"></h2><select aria-label="Ordenar ofertas" id="order"><option value="distance">Mais próximas</option><option value="discount">Maior desconto</option><option value="name">Nome A–Z</option></select></div>
     <div id="sections" aria-live="polite"></div>`
 }
@@ -168,17 +174,24 @@ function notifications(){
 function results(){
   const listing=main.matches('.explorar')
   const term=normalize(query.trim())
-  const matches=offers.filter(o=>
+  const activeFilters=[category!=='Todos',options.occasion,district,+options.minimum,+options.radius].filter(Boolean).length
+  if(listing)main.querySelector('#filterCount').textContent=activeFilters?'('+activeFilters+')':''
+  else{
+    main.querySelector('#featured').innerHTML=''
+    main.querySelector('#nearby').innerHTML=''
+    main.classList.toggle('searching',!!term)
+  }
+  const matches=localOffers().filter(o=>
     !o.hiddenByAdmin &&
     (!district||o.neighborhood===district) &&
     (!listing||((category==='Todos'||category===o.category) && (!options.occasion||(Array.isArray(o.occasions)&&o.occasions.includes(options.occasion))) && (!+options.radius||km(o)<=options.radius) &&
     o.discount>=options.minimum && (!options.open||isOpen(o)) && (!options.saved||favorites.has(o.id)))) &&
     normalize([o.name,o.category,o.type,o.products,o.neighborhood,deal(o)].join(' ')).includes(term))
-  const companies=[...new Map(matches.slice().reverse().map(o=>[o.name,o])).values()].reverse()
+  const companies=bestOffers(matches)
   const output=main.querySelector('#sections')
   if(listing)main.querySelector('#count').textContent=companies.length+(companies.length===1?' empresa':' empresas')
   if(!companies.length){
-    output.innerHTML='<div class="empty panel">Nenhuma empresa encontrada.<button data-reset>Limpar busca e filtros</button></div>'
+    output.innerHTML=emptyArea()
     return
   }
   const rank=(a,b)=>b.discount-a.discount
@@ -190,8 +203,9 @@ function results(){
       (companies.length>pageSize?'<button class="more" data-more>Mostrar mais</button>':'')
     return
   }
-  const shelf=(title,list,extra='',idAttr='')=>list.length?`<section><div class="sectionTitle"><h2>${title}</h2><div style="display:flex;align-items:center;gap:8px">${extra}<a href="#explorar">Explorar ${icon('right')}</a></div></div>
+  const shelf=(title,list,extra='',idAttr='',sort='discount')=>list.length?`<section><div class="sectionTitle"><h2>${title}</h2><div style="display:flex;align-items:center;gap:8px">${extra}<a data-order="${sort}" href="#explorar">Explorar ${icon('right')}</a></div></div>
     <div class="shelf" ${idAttr}>${list.slice(0,5).map(o=>card(o)).join('')}</div></section>`:''
+  companies.sort(featurePriority)
   const rotated=companies.length?[...companies.slice(featuredOffset%companies.length),...companies.slice(0,featuredOffset%companies.length)]:[]
   const visitsOf = o => typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
   const mostVisited = companies.filter(o => visitsOf(o) >= 5).sort((a,b) => visitsOf(b) - visitsOf(a))
@@ -200,8 +214,8 @@ function results(){
     const bNew = typeof platformConfig!=='undefined' && platformConfig.isCustomStore(b.name) ? 1 : 0
     return bNew - aNew
   })
-  const nearbyBlock=nearbyEnabled
-    ? shelf('Empresas próximas',[...companies].sort(near))
+  const nearbyBlock=(nearbyEnabled && city!==nationwide)
+    ? shelf('Empresas próximas',[...companies].sort(near),'','','distance')
     : `<section><div class="sectionTitle"><h2>Empresas próximas</h2><a href="#explorar">Explorar ${icon('right')}</a></div>
       <div class="nearbyGate">
         <div><h3>Quer ver empresas perto de você?</h3><p>Ative a localização do dispositivo ou escolha sua cidade para ordenar por distância.</p></div>
@@ -213,20 +227,22 @@ function results(){
       </div></section>`
   const tastes=new Set(offers.filter(o=>favorites.has(o.id)||recent.includes(o.id)).map(o=>o.category))
   const picks=companies.filter(o=>tastes.has(o.category))
-  output.innerHTML=shelf('Ofertas em destaque',rotated,'<span class="autoTag">Troca automática · 6s</span>','id="featuredShelf"')+
-    shelf('Mais acessadas',mostVisited,'<span class="autoTag">5+ clientes do clube</span>')+
-    nearbyBlock+
+  main.querySelector('#featured').innerHTML=shelf('Ofertas imperdíveis',rotated,'','id="featuredShelf"')
+  main.querySelector('#nearby').innerHTML=nearbyBlock
+  output.innerHTML=
+    shelf('Mais acessadas',mostVisited,'<span class="autoTag">5+ visitas</span>')+
+
     shelf('Melhores descontos',[...companies].sort(rank))+
     shelf('Novos parceiros',newestFirst)+
-    shelf('Disponíveis hoje',companies.filter(o=>isOpen(o)||new Date().getHours()<o.openHour))+
+    shelf('Disponíveis hoje',companies.filter(o=>todayWindow(o)))+
     shelf('Para você',picks.length?picks:companies.slice(3).concat(companies))
 }
 function bindDiscovery(){
   if(main.matches('.inicio')){
-    startHeroCarousel()
-    startFeaturedRotation()
-    main.addEventListener('pointerenter', e => { if(e.target.closest?.('#featuredShelf')) featuredPaused = true }, true)
-    main.addEventListener('pointerleave', e => { if(e.target.closest?.('#featuredShelf')) featuredPaused = false }, true)
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      startHeroCarousel()
+      startFeaturedRotation()
+    }
   }
   const field=main.querySelector('.search input')
   field.value=query
@@ -239,7 +255,7 @@ function bindDiscovery(){
   main.querySelectorAll('[data-filter]').forEach(field=>field.onchange=()=>{
     const key=field.dataset.filter
     if(key==='category')category=field.value
-    else if(key==='district'){district=field.value;saveList('district',[district]);render();return}
+    else if(key==='district'){district=field.value;saveList('district',[district]);enableNearby();render();return}
     else options[key]=field.value
     pageSize=10
     results()
@@ -272,32 +288,8 @@ document.addEventListener('click',e=>{
     return
   }
   if('enableNearby' in data){
-    const status=main.querySelector('#nearbyStatus')
-    const unlock=()=>{
-      nearbyEnabled=true
-      try{sessionStorage.setItem('novaes.nearby','1')}catch{}
-      results()
-    }
-    if(!navigator.geolocation){
-      if(status) status.textContent='Geolocalização indisponível neste navegador. Mostrando empresas da cidade selecionada.'
-      setTimeout(unlock,600)
-      return
-    }
-    if(status) status.textContent='Consultando localização do dispositivo…'
-    navigator.geolocation.getCurrentPosition(({coords:{latitude,longitude}})=>{
-      let best=Infinity,index=0
-      if(typeof coordinates!=='undefined'){
-        coordinates.forEach(([lat,lon],i)=>{
-          const d=(lat-latitude)**2+((lon-longitude)*Math.cos(latitude*Math.PI/180))**2
-          if(d<best){best=d;index=i}
-        })
-        if(best<=4){city=cities[index];saveList('city',[city]);district='';saveList('district',[])}
-      }
-      unlock()
-    },()=>{
-      if(status) status.textContent='Permissão negada ou indisponível. Escolha sua cidade ou explore o catálogo.'
-      setTimeout(unlock,900)
-    },{timeout:8000})
+    chooseCity()
+    locate()
     return
   }
   if(data.occ){

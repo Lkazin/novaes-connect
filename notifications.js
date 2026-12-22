@@ -3,6 +3,9 @@ const novaesNotify = (() => {
   const PREF_KEY = 'novaes.notifyPrefs'
   const INBOX_KEY = 'novaes.notifyInbox'
   const OPT_DISMISSED_KEY = 'novaes.notifyOptDismissed'
+  const WATCH_KEY = 'novaes.favoriteOffers'
+  const DRAFT_KEY = 'novaes.companyDrafts'
+  const LOCAL_SUGGESTIONS = 'novaes.companySuggestions'
 
   const isClientPortal = () => {
     const mode = document.documentElement.dataset.portal || 'full'
@@ -13,6 +16,7 @@ const novaesNotify = (() => {
     sound: true,
     vibrate: true,
     offers: true,
+    favorites: false,
     account: true
   }
 
@@ -344,7 +348,133 @@ const novaesNotify = (() => {
     </div>`
   }
 
+  // A primeira leitura cria a referência. Alterações posteriores aparecem só na central.
+  function checkFavorites(reset = false) {
+    if (!isClientPortal() || !prefs.favorites) return
+    let known
+    try { known = JSON.parse(localStorage.getItem(WATCH_KEY) || 'null') } catch {}
+    const old = new Map(Array.isArray(known) ? known.filter(Array.isArray) : [])
+    const key = o => o.businessId || JSON.stringify([o.name, o.city, o.address])
+    const saved = new Set(offers.filter(o => favorites.has(o.id)).map(key))
+    const next = new Map()
+    for (const store of saved) {
+      const previous = old.get(store)
+      const ids = new Set(Array.isArray(previous) ? previous : [])
+      for (const o of offers) {
+        if (key(o) !== store || o.hiddenByAdmin || o.active === false || ids.has(o.id)) continue
+        ids.add(o.id)
+        if (!reset && previous) {
+          const id = 'favorite-' + o.id
+          const items = ensureInbox()
+          if (items.some(n => n.id === id)) continue
+          items.unshift({ id, title: 'Nova oferta · ' + o.name, body: deal(o),
+            kind: 'favorites', url: '#oferta/' + o.id, ts: Date.now(), read: false })
+          items.length = Math.min(items.length, 30)
+          saveInbox(items)
+        }
+      }
+      next.set(store, [...ids])
+    }
+    try { localStorage.setItem(WATCH_KEY, JSON.stringify([...next])) } catch {}
+    updateBellBadges()
+  }
+
+  function drafts() {
+    try {
+      const list = JSON.parse(localStorage.getItem(DRAFT_KEY))
+      if (Array.isArray(list)) return list.filter(s => typeof s === 'string').slice(0, 10)
+    } catch {}
+    return []
+  }
+  function suggestScreen() {
+    const list = drafts()
+    return `<div class="nfPage nfSuggest">
+      <div class="nfHead"><h1>Sugira uma empresa</h1><a class="nfMarkBtn" href="#explorar">Explorar</a></div>
+      <p>Qual estabelecimento da sua cidade você gostaria de ver com desconto no <strong>Novaes Connect</strong>? Envie sua sugestão para nossa equipe convidar a loja.</p>
+      <form class="nfCard" id="nfSuggestion">
+        <label>Nome da empresa<input name="company" required maxlength="90" placeholder="Ex.: Pizzaria da Praça"></label>
+        <label>Cidade e estado<input name="town" required maxlength="90" value="${escapeHTML(city === 'Todo o Brasil' ? '' : city)}" placeholder="Ex.: Nova Santa Rita, RS"></label>
+        <label>Categoria<select name="segment">${[...Object.keys(categories),'Outra'].map(c=>`<option>${escapeHTML(c)}</option>`).join('')}</select></label>
+        <label>Bairro ou @instagram da loja (opcional)<input name="social" maxlength="90" placeholder="Ex.: Centro ou @loja"></label>
+        <label>Qual benefício gostaria de usar? (opcional)<textarea name="idea" maxlength="220" rows="3" placeholder="Exemplo: desconto no almoço durante a semana"></textarea></label>
+        <small>Sua sugestão vai direto para a equipe NovaesWeb analisar e convidar o estabelecimento.</small>
+        <button type="submit" class="nfBtnPrimary">Enviar sugestão</button>
+      </form>
+      <p role="status" id="nfDraftStatus"></p>
+      ${list.length ? '<h2>Minhas sugestões enviadas</h2>' : ''}
+      ${list.map((text,i)=>`<article class="nfCard"><p>${escapeHTML(text)}</p>
+        <div class="nfActions">
+        ${navigator.share?'<button type="button" class="nfBtnSoft" data-share-draft>Compartilhar</button>':''}
+        <button type="button" class="nfBtnSoft" data-copy-draft="${i}">Copiar texto</button>
+        <button type="button" class="nfBtnSoft" data-delete-draft="${i}">Remover</button></div></article>`).join('')}
+    </div>`
+  }
+  function persistDrafts(list,message) {
+    try { localStorage.setItem(DRAFT_KEY,JSON.stringify(list)) }
+    catch { const el=document.querySelector('#nfDraftStatus'); if(el) el.textContent='Não foi possível salvar neste navegador.'; return }
+    render()
+    const el=document.querySelector('#nfDraftStatus')
+    if(el) el.textContent=message
+  }
+  document.addEventListener('submit',async e=>{
+    if(e.target.id!=='nfSuggestion') return
+    e.preventDefault()
+    const form = e.target
+    const values = new FormData(form)
+    const [company,town,segment,social,idea] = ['company','town','segment','social','idea'].map(k=>String(values.get(k)||'').trim())
+    const status = document.querySelector('#nfDraftStatus')
+    if(!company || !town) { if(status) status.textContent='Preencha o nome da empresa e a cidade.'; return }
+    const text = `Sugestão: ${company} (${segment}) em ${town}${social?' · '+social:''}.${idea?' Benefício desejado: '+idea:''}`
+    const list=drafts()
+    if(list.includes(text)) { if(status) status.textContent='Você já enviou esta sugestão.'; return }
+
+    const submitBtn = form.querySelector('button[type="submit"]')
+    if(submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Enviando…' }
+    let sentRemote = false
+    if(typeof supabaseAdapter !== 'undefined' && typeof supabaseAdapter.insertLead === 'function' && supabaseAdapter.isConfigured?.()) {
+      try {
+        await supabaseAdapter.insertLead({
+          businessName: company,
+          category: segment || 'Outra',
+          city: town,
+          neighborhood: social && !social.startsWith('@') ? social : null,
+          ownerName: 'Indicação de cliente',
+          whatsapp: 'Sugestão pelo app',
+          social: social || null,
+          benefitIdea: idea || null,
+          notes: '[Sugestão enviada por cliente em #sugerir]'
+        })
+        sentRemote = true
+      } catch {}
+    }
+    try {
+      const rows=JSON.parse(localStorage.getItem(LOCAL_SUGGESTIONS)||'[]')
+      if(!rows.some(r=>r.text===text)){
+        localStorage.setItem(LOCAL_SUGGESTIONS,JSON.stringify([{text,createdAt:new Date().toISOString()},...rows].slice(0,20)))
+      }
+    } catch {}
+    const nextList = [text,...list].slice(0, 10)
+    persistDrafts(nextList, sentRemote ? 'Sugestão enviada com sucesso para a equipe NovaesWeb!' : 'Sugestão salva neste dispositivo!')
+    if(typeof notice === 'function' && sentRemote) {
+      notice('Sugestão enviada!', `<p>Recebemos sua indicação de <strong>${escapeHTML(company)}</strong> em <strong>${escapeHTML(town)}</strong>. Nossa equipe vai avaliar para convidar a empresa ao clube!</p>`)
+    }
+  })
+  document.addEventListener('click',async e=>{
+    const button=e.target.closest('.nfSuggest article button')
+    if(!button)return
+    const text=button.closest('article').querySelector('p').textContent
+    if(button.hasAttribute('data-share-draft')){
+      try { await navigator.share({title:'Sugestão para o Novaes Connect',text}) }
+      catch(error){ if(error.name!=='AbortError')button.textContent='Compartilhamento indisponível' }
+    } else if(button.hasAttribute('data-copy-draft')){
+      try { await navigator.clipboard.writeText(text);button.textContent='Copiado!' }
+      catch {button.textContent='Selecione o texto acima para copiar'}
+    } else if(button.hasAttribute('data-delete-draft')){
+      persistDrafts(drafts().filter(d=>d!==text),'Sugestão removida da lista local.')
+    }
+  })
   function renderScreen() {
+    checkFavorites()
     const perm = permission()
     const items = ensureInbox()
     const unread = items.filter(i => !i.read).length
@@ -434,9 +564,11 @@ const novaesNotify = (() => {
         ${prefRow('sound', 'Som ao receber aviso', 'Toca um toque suave quando chega uma notificação.')}
         ${prefRow('vibrate', 'Vibração no celular', 'Vibra rapidamente no Android junto com o alerta.')}
         ${prefRow('offers', 'Ofertas e descontos', 'Avisos de novas promoções e grandes descontos.')}
+        ${prefRow('favorites', 'Favoritos inteligentes', 'Ao abrir o app, veja nesta central as novas ofertas de empresas que você favoritou neste navegador.')}
         ${prefRow('account', 'Assinatura e QR Code', 'Confirmação de pagamento, cupons e segurança.')}
       </section>
 
+      <a href="#sugerir" class="nfBtnSoft">Sugira uma empresa</a>
       <div class="nfListHead"><h2>Central de avisos (${items.length})</h2></div>
       <div class="nfList">
         ${items.map(i => `
@@ -494,6 +626,7 @@ const novaesNotify = (() => {
       if (prefBtn) {
         const key = prefBtn.dataset.nfPref
         prefs[key] = !prefs[key]
+        if (key === 'favorites' && prefs.favorites) checkFavorites(true)
         savePrefs(prefs)
         prefBtn.setAttribute('aria-checked', String(!!prefs[key]))
         if (key === 'sound' && prefs.sound) playChime()
@@ -526,7 +659,7 @@ const novaesNotify = (() => {
     })
 
     // Atualiza o sininho após cada renderização e sincroniza avisos do Admin
-    setTimeout(updateBellBadges, 120)
+    setTimeout(()=>{ checkFavorites(); updateBellBadges() }, 120)
     if (typeof supabaseAdapter !== 'undefined' && typeof supabaseAdapter.fetchPushBroadcasts === 'function') {
       setTimeout(() => {
         supabaseAdapter.fetchPushBroadcasts(10).then(rows => {
@@ -566,6 +699,8 @@ const novaesNotify = (() => {
   }
 
   return {
+    checkFavorites,
+    suggestScreen,
     push,
     playChime,
     requestPermission,

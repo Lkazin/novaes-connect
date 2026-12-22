@@ -48,3 +48,5 @@ main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px 
 .nc-shop .steps h2{margin:0}
 @media(min-width:780px){.nc-cover.photo{border-radius:0 0 24px 24px;aspect-ratio:2.35}}
 @media(max-width:360px){.nc-controls button{font-size:12px}.nc-shop dl{font-size:13px}.nc-shop h3{font-size:16px}}
+.nc-shop-link{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 15px;border:1px solid #9c6ac763;border-radius:14px;font-weight:700;color:inherit;margin:10px 0}
+.nc-shop-link small{font-weight:500;overflow-wrap:anywhere}

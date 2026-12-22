@@ -1,4 +1,4 @@
-// Protótipo isolado. Sem API, credenciais armazenadas ou autorização comercial.
+// Área do consumidor. Metas e preferências de aniversário são locais.
 let useBenefit, accountStatus
 const accountScreens = (() => {
   // Configuração lida dinamicamente do Admin (platformConfig) quando disponível
@@ -37,17 +37,19 @@ const accountScreens = (() => {
     if (!signed || (refLoaded && !force)) return
     if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token) return
     try {
+      const owner=memberUid
       const res = await supabaseAdapter.getMyReferralDashboard()
+      if(!signed || owner!==memberUid) return
       if (res?.ok) {
         myRefData = res
         refLoaded = true
-        if (main.matches('.carteira,.economia,.perfil')) render()
+        if (main.matches('.carteira,.economia,.perfil,.indicacoes')) render()
       }
     } catch {}
   }
   const activeRefInfo = () => {
-    const fallback = typeof platformConfig !== 'undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
-    if (myRefData?.ok) {
+
+    if (signed && refLoaded && myRefData?.ok) {
       return {
         code: myRefData.code,
         count: Number(myRefData.qualified_count) || 0,
@@ -60,8 +62,8 @@ const accountScreens = (() => {
       }
     }
     return {
-      code: fallback.code,
-      count: Number(fallback.count) || 0,
+      code: "",
+      count: 0,
       pending: 0,
       goal: 8,
       rewardLabel: '1 mês grátis',
@@ -236,7 +238,9 @@ const accountScreens = (() => {
     if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token) return
     economyLoading = true
     try {
+      const owner=memberUid
       const res = await supabaseAdapter.getMyEconomySummary()
+      if(!signed || owner!==memberUid){economyLoading=false;return}
       if (res?.ok) {
         ledger = (res.items || []).map(r => ({
           id: r.id,
@@ -244,7 +248,7 @@ const accountScreens = (() => {
           offer: r.offer_title,
           discountPct: r.discount_pct,
           originalCents: r.original_cents,
-          saving: r.discount_cents,
+          saving: Number(r.discount_cents),
           finalCents: r.final_cents,
           usedFree: r.used_free_coupon,
           at: new Date(r.created_at)
@@ -301,7 +305,7 @@ const accountScreens = (() => {
     return `<${tag} ${attr}>${icon(symbol)}<span>${label}</span>${icon('right')}</${tag}>`
   }
   function profile() {
-    const ref = typeof platformConfig!=='undefined' ? platformConfig.getReferralByName(member) : { code: 'NC-DEMO', count: 0 }
+    const ref = activeRefInfo()
     return wrap('Meu perfil',`
       ${identity()}
       ${signed && deletionScheduledFor?`<section class="acPanel acWarn">
@@ -317,7 +321,8 @@ const accountScreens = (() => {
         ${row('#qr','Meu QR Code','grid')}
         ${row('#economia','Minha economia','tag')}
         ${row('#avisos','Notificações','bell')}
-        ${row('invite',`Indicar amigos (${ref.count} ${ref.count===1?'indicado':'indicados'})`,'users')}
+        ${row('#simulador','Vale a pena assinar?', 'wallet')}
+        ${row('#indicacoes',ref.isLive?`Indicações confirmadas (${ref.count})`:'Indique e ganhe','users')}
         ${row('lgpd','Meus dados (LGPD · 15 dias)','shield')}
         ${row('#termos','Termos de Uso','grid')}
         ${row('#privacidade','Política de Privacidade','shield')}
@@ -371,6 +376,7 @@ const accountScreens = (() => {
     invite:['Indicar amigos',() => {
       if (signed && !refLoaded) setTimeout(() => syncRealReferrals(false), 60)
       const r = activeRefInfo()
+      if (!r.isLive || !r.enabled) return link('indicacoes','Consultar indicações')
       const earned = Math.floor(r.count / r.goal)
       const inCycle = r.count % r.goal
       const remaining = r.goal - inCycle
@@ -379,7 +385,7 @@ const accountScreens = (() => {
       return `<p><strong>Indique ${r.goal} amigos e ganhe ${escapeHTML(r.rewardLabel)}!</strong></p>
         <p>A cada ${r.goal} amigos que assinarem o clube, você ganha mais <strong>${escapeHTML(r.rewardLabel)}</strong> (${r.goal} = 1, ${r.goal*2} = 2 e assim por diante).</p>
         <p>Seu código exclusivo e único: <strong class="nc-code">${escapeHTML(r.code)}</strong></p>
-        <p>Confirmados: <strong class="acGreen">${inCycle} / ${r.goal}</strong> · Faltam <strong>${remaining}</strong>${r.pending?` · <small>${r.pending} aguardando pagamento</small>`:''}${earned?` · <strong>${earned} ganho(s)!</strong>`:''}</p>
+        <p>Confirmados: <strong class="acGreen">${inCycle} / ${r.goal}</strong> · Faltam <strong>${remaining}</strong>${r.pending?` · <small>${r.pending} aguardando pagamento</small>`:''}${earned?` · <strong>${earned}× ${escapeHTML(r.rewardLabel)} ganho(s)!</strong>`:''}</p>
         <div style="display:grid;gap:8px;margin-top:12px">
           <a class="nc-waBtn" style="margin-top:0" href="https://wa.me/?text=${encodeURIComponent(waMsg)}" target="_blank" rel="noopener noreferrer">Convidar no WhatsApp</a>
           <button type="button" class="acLink" style="border:1.5px solid #d5c2f5;border-radius:12px;margin:0" data-account="copyRefCode">Copiar meu código (${escapeHTML(r.code)})</button>
@@ -596,7 +602,7 @@ const accountScreens = (() => {
   function referralBarHtml() {
     if (signed && !refLoaded) setTimeout(() => syncRealReferrals(false), 120)
     const r = activeRefInfo()
-    if (!r.enabled) return ''
+    if (!r.enabled || !r.isLive) return ''
     const total = r.count
     const goal = r.goal
     const earned = Math.floor(total / goal)
@@ -789,7 +795,8 @@ const accountScreens = (() => {
       <p>O código foi invalidado com segurança.${confirmed.usedFree?' Seu 1º cupom grátis foi utilizado — os próximos exigirão assinatura ativa.':''}</p></section>
       ${link('economia','Ver minha economia',true)}${hasActivePaidPlan()?action('reset','Escolher outra oferta'):link('carteira','Ver planos de assinatura')}`)
     if(!canGenerateQr()) return wrap(title,plans())
-    const item=offers.find(o=>o.id===selected) || offers[0]
+    const visible=offers.filter(o=>!o.hiddenByAdmin && o.active!==false)
+    const item=visible.find(o=>o.id===selected) || visible.find(availableNow) || visible[0]
     if(!item) return wrap(title,'<p>Sem ofertas disponíveis.</p>')
     if(activeToken && timeLeft()) {
       const code = activeToken.numeric_code
@@ -806,7 +813,12 @@ const accountScreens = (() => {
       return page
     }
     const isFreeRun = !hasActivePaidPlan()
-    const uniqueStores = offers.filter((o, i) => offers.findIndex(x => x.name === o.name) === i)
+    const storeMap=new Map()
+    for(const o of visible){
+      const first=storeMap.get(o.name)
+      if(!first || (availableNow(o)&&(!availableNow(first)||o.discount>first.discount)))storeMap.set(o.name,o)
+    }
+    const uniqueStores=[...storeMap.values()]
     const codeOf = name => (typeof getStoreCode === 'function' ? getStoreCode(name) : '')
     const rawQ = qrStoreQuery.trim()
     const normQ = rawQ.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^#/, '')
@@ -818,7 +830,7 @@ const accountScreens = (() => {
           return code === normQ || code.includes(normQ) || nm.includes(normQ) || cat.includes(normQ)
         })
       : uniqueStores
-    const storeDeals = offers.filter(o => o.name === item.name)
+    const storeDeals = visible.filter(o => o.name === item.name)
     return wrap(title,`<section class="acPanel acForm">
       ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> busque pelo nome ou código da loja para gerar seu QR Code real.</p>':''}
       ${expires && !timeLeft()?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
@@ -835,7 +847,7 @@ const accountScreens = (() => {
           return `<button type="button" class="qrStoreItem${isSel?' isSel':''}" data-qr-pick="${escapeHTML(o.id)}" aria-selected="${isSel}">
             <span class="qrCodePill">#${escapeHTML(c)}</span>
             <span class="qrStoreMeta"><strong>${escapeHTML(o.name)}</strong><small>${escapeHTML(o.category)} · ${escapeHTML(o.neighborhood)}</small></span>
-            <b class="qrDisc">${o.discount}% OFF</b>
+            <b class="qrDisc">${availableNow(o)?o.discount+"% OFF":"Indisponível"}</b>
           </button>`
         }).join('') : '<p class="qrEmpty">Nenhum estabelecimento encontrado. Confira o código ou nome.</p>'}
       </div>
@@ -846,15 +858,100 @@ const accountScreens = (() => {
       </div>
       <div class="qrDealsWrap">
         <small style="font-weight:700;color:#3d3152">2. Escolha o benefício</small>
-        ${storeDeals.map(o => `<button type="button" class="qrDealBtn${o.id===item.id?' isSel':''}" data-qr-deal="${escapeHTML(o.id)}" aria-pressed="${o.id===item.id}">
+        ${storeDeals.map(o => `<button type="button" class="qrDealBtn${o.id===item.id?' isSel':''}" data-qr-deal="${escapeHTML(o.id)}" ${availableNow(o)?"":"disabled"} aria-pressed="${o.id===item.id}">
           <span><b>${o.discount}% OFF</b> ${escapeHTML(o.terms)}</span>
-          ${o.id===item.id?'<small>✓</small>':''}
+          ${!availableNow(o)?'<small>Indisponível agora</small>':o.id===item.id?'<small>✓</small>':''}
         </button>`).join('')}
       </div>
       <input type="hidden" id="acDeal" value="${escapeHTML(item.id)}">
       <p><small>O código gerado é individual, temporário e de uso único (sem dados pessoais dentro do QR Code).</small></p>
-      ${action('generate','Gerar QR Code',true)}${link('carteira','Ver assinatura e carteirinha')}</section>`)
+      ${availableNow(item)?action('generate','Gerar QR Code',true):'<p role="status">Oferta indisponível no momento. Selecione outra.</p>'}${link('carteira','Ver assinatura e carteirinha')}</section>`)
   }
+
+  function simulator(){
+    const fee=Number(planConfig.monthlyCents)
+    const valid=Number.isSafeInteger(fee)&&fee>=0
+    return wrap('Vale a pena assinar?',`
+      <section class="acPanel acForm ncClub">
+        <h2>Seu mês no clube</h2>
+        <p>Mensalidade de referência · ${valid?money(fee/100):'Indisponível'}</p>
+        <label>Valor médio por compra (R$)<input id="simAmount" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal" value="60"></label>
+        <label>Compras por mês<input id="simCount" type="number" min="1" max="365" value="4"></label>
+        <label>Desconto médio (%)<input id="simRate" type="number" min="1" max="100" value="20"></label>
+        <output id="simResult" aria-live="polite">${valid?project(60,4,20,fee):'Preço indisponível.'}</output>
+        <small>Estimativa para compras elegíveis. Confira limites e regras de cada oferta. O cálculo não inclui promoções de adesão.</small>
+      </section>${link('explorar','Escolher ofertas',true)}${link('carteira','Conhecer os planos')}`)
+  }
+  function project(amount,count,rate,fee){
+    const each=Math.round(Math.round(amount*100)*rate/100)
+    const total=each*count
+    const target=each?Math.ceil(fee/each):null
+    return `<b>Saldo mensal estimado ${money((total-fee)/100)}</b><p>Desconto total de ${money(total/100)} antes da mensalidade.</p>${target?`A partir de ${target} compra${target===1?'':'s'}, o desconto cobre o plano.`:''}`
+  }
+  document.addEventListener('input',e=>{
+    if(!e.target.closest('.ncClub')||!main.querySelector('#simResult'))return
+    const inputs=Array.from(main.querySelectorAll('.ncClub input'))
+    const fee=Number(planConfig.monthlyCents)
+    main.querySelector('#simResult').innerHTML=inputs.every(i=>i.value&&i.validity.valid)&&Number.isSafeInteger(fee)&&fee>=0?
+      project(...inputs.map(i=>i.valueAsNumber),fee):'Confira os valores e preencha todos os campos.'
+  })
+  const prefKey=field=>'novaes.club.'+(signed&&memberUid?memberUid:'guest')+'.'+field
+  function pref(field){
+    try{return Number(localStorage.getItem(prefKey(field)))||0}catch{return 0}
+  }
+  function monthlyTarget(rows){
+    const goal=pref('goal')
+    const cents=rows.reduce((n,r)=>n+r.saving,0)
+    return `<section class="acPanel ncClub"><h2>Meta mensal</h2>
+      ${goal>0&&economyLoaded&&signed?`<progress aria-label="Meta do mês" max="${goal}" value="${Math.min(goal,cents)}"></progress>
+      <b>${money(cents/100)} de ${money(goal/100)}</b>
+      <p>${cents>=goal?'Meta alcançada!':'Faltam '+money((goal-cents)/100)+' neste mês.'}</p>`:
+      '<p>O progresso usa apenas compras validadas da sua conta.</p>'}
+      ${signed?`<form class="acForm" data-club="goal"><label>Quanto quer economizar por mês (R$)?<input name="amount" type="number" min="0.01" step="0.01" max="1000000" required value="${goal?(goal/100).toFixed(2):''}"></label>
+      <button class="acMain">Salvar meta neste navegador</button></form>` : link('login','Entrar para definir a meta')}
+    </section>`
+  }
+  function birthday(){
+    const month=pref('birthday')
+    const months=Array.from({length:12},(_,i)=>new Date(2020,i,1).toLocaleString('pt-BR',{month:'long'}))
+    return wrap('Aniversariante do mês',`<section class="acPanel ncClub">
+      <h2>Um presente no seu mês</h2>
+      <p>Prévia opcional. Guardamos apenas o mês neste navegador, sem dia ou ano. Escolha “Não participar” para apagar.</p>
+      <form class="acForm" data-club="birthday"><label>Mês do aniversário<select name="amount"><option value="0">Não participar</option>${months.map((m,i)=>`<option value="${i+1}" ${month===i+1?'selected':''}>${m}</option>`).join('')}</select></label>
+      <button class="acMain">Salvar preferência</button></form></section>
+      ${month?`<section class="acPanel ncClub"><b>Campanha demonstrativa · ${months[month-1]}</b>
+        <h2>${month===new Date().getMonth()+1?'Parabéns pelo seu mês!':'Prepare sua comemoração'}</h2>
+        <p>Exemplo de presente para o mês escolhido — uma sobremesa na compra do prato principal. Sem validade comercial.</p>${link('explorar','Explorar o catálogo')}</section>`:''}`)
+  }
+  document.addEventListener('submit',e=>{
+    const field=e.target.dataset.club
+    if(!field)return
+    e.preventDefault()
+    const amount=Number(e.target.elements.amount.value)
+    try{
+      if(!amount)localStorage.removeItem(prefKey(field))
+      else localStorage.setItem(prefKey(field),String(field==='goal'?Math.round(amount*100):amount))
+      render()
+      notice('Preferência atualizada',amount?'Salva neste navegador.':'Mês removido deste navegador.')
+    }catch{notice('Não foi possível salvar','Confira as permissões de armazenamento do navegador.')}
+  })
+  function invitations(){
+    const r=activeRefInfo()
+    if(!signed)return wrap('Indique e ganhe',`<section class="acPanel"><p>Entre para consultar seu código e acompanhar as indicações. Apenas assinaturas confirmadas contam para a meta.</p>${link('login','Entrar',true)}</section>`)
+    return wrap('Indique e ganhe',`
+      <section class="acPanel"><h2>Suas indicações</h2>
+      ${!r.isLive?'<p>Dados ainda indisponíveis. Atualize para consultar o servidor.</p>':!r.enabled?'<p>Campanha indisponível.</p>':
+       `<p>${r.count} confirmadas · ${r.pending} pendentes</p><small>Apenas assinaturas pagas confirmadas contam. O servidor determina a liberação da recompensa.</small>`}
+      <button class="acLink" type="button" data-refresh-ref>Atualizar indicações</button></section>${referralBarHtml()}`)
+  }
+  document.addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-refresh-ref]')
+    if(!btn)return
+    btn.disabled=true
+    btn.textContent='Consultando…'
+    await syncRealReferrals(true)
+    if(btn.isConnected){btn.disabled=false;btn.textContent='Falha ao atualizar. Tentar novamente'}
+  })
   function economy() {
     if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 60)
     const sum=rows=>money(rows.reduce((total,r)=>total+(r.saving||0),0)/100)
@@ -865,7 +962,7 @@ const accountScreens = (() => {
       <section class="acPanel acHero"><p>${signed?'Economia total validada':'Economia do clube'}</p><strong class="acTotal">${sum(ledger)}</strong>
       <p>${signed?'Valores reais confirmados pelos estabelecimentos no servidor.':'Entre na sua conta para acompanhar sua economia real.'}</p></section>
       <div class="acStats">${[['Neste mês',sum(month)],['Neste ano',sum(year)],['Benefícios',ledger.length],['Empresas',new Set(ledger.map(r=>r.name)).size]].map(([label,value])=>`<div class="acPanel"><p>${label}</p><strong>${value}</strong></div>`).join('')}</div>
-      ${signed?referralBarHtml():''}
+      ${monthlyTarget(month)}${link('simulador','Vale a pena assinar?')}${signed?referralBarHtml():''}
       <details class="acPanel acForm"><summary>Comparar economia e mensalidade</summary>
       <label>Mensalidade (R$)<input type="number" min="0" step="0.01" id="monthlyFee" value="${(planConfig.monthlyCents/100).toFixed(2)}"></label>
       <output id="netSaving" aria-live="polite">Informe o valor do plano para comparar com sua economia deste mês.</output></details>
@@ -1144,7 +1241,7 @@ const accountScreens = (() => {
           supabaseAdapter.signOut()
         }
         saveDeletionDate('')
-        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail=''
+        myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];selected='';expires=0;confirmed=null;member='';memberEmail=''
         dialog.close()
         notice('Solicitação registrada', '<p>Sua conta foi encerrada e marcada para exclusão definitiva conforme a LGPD.</p>')
         go('inicio')
@@ -1183,7 +1280,7 @@ const accountScreens = (() => {
       case 'logout':
         clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';go('perfil');break
+        myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';go('perfil');break
       case 'copyRefCode': {
         const r = activeRefInfo()
         navigator.clipboard?.writeText(r.code).then(() => {
@@ -1192,11 +1289,6 @@ const accountScreens = (() => {
         }).catch(() => notice('Seu código', `<p>Copie seu código: <strong>${escapeHTML(r.code)}</strong></p>`))
         break
       }
-      case 'simRef':
-        if(typeof platformConfig!=='undefined') platformConfig.recordReferralFor(member)
-        dialog.close()
-        render()
-        break
       case 'change': case 'cancelPending': selectedPlanCode='';activeCheckout=null;if(paymentStatus!=='active')paymentStatus='none';render();break
       case 'Mensal': selectedPlanCode='individual_monthly';render();break
       case 'Anual': selectedPlanCode='individual_annual';render();break
@@ -1216,8 +1308,8 @@ const accountScreens = (() => {
         if(!canGenerateQr()) return render()
         const selEl = document.querySelector('#acDeal')
         selected = selEl?.value || selected
-        const item = offers.find(o => o.id === selected) || offers[0]
-        if (!item) return
+        const item = offers.find(o => o.id === selected)
+        if (!item || !availableNow(item)) return notice('Oferta indisponível','Confira os dias e horários da oferta.')
         if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.access_token) {
           if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando QR Code seguro…')
           supabaseAdapter.generateLiveQr({
@@ -1252,22 +1344,11 @@ const accountScreens = (() => {
           supabaseAdapter.cancelLiveQr?.(activeToken.token_id)
         }
         activeToken=null;confirmed=null;expires=0;go('qr');break
-      case 'confirm': {
-        if(!timeLeft() || !canGenerateQr()) return render()
-        const item=offers.find(o=>o.id===selected)
-        const usedFree=!hasActivePaidPlan()
-        if(usedFree) freeCouponsUsed+=1
-        expires=0
-        confirmed={name:item.name,saving:item.discount*100,at:new Date(),usedFree}
-        ledger.unshift(confirmed)
-        render()
-        break
-      }
     }
   })
   accountStatus = () => ({signed, statusLabel: statusLabel(), hasActivePaidPlan: hasActivePaidPlan(), canUseFreeCoupon: canUseFreeCoupon()})
-  useBenefit = item => {selected=item.id;expires=0;confirmed=null;go("qr")}
-  return {perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
+  useBenefit = item => {if(!item || !availableNow(item))return notice('Oferta indisponível','Confira os dias e horários da oferta.');qrStoreQuery='';selected=item.id;expires=0;confirmed=null;go("qr")}
+  return {simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
 })()
 
 

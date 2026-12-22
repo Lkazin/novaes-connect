@@ -2,6 +2,7 @@ const nationwide = 'Todo o Brasil'
 const savedCity = readList('city')[0]
 let city = cities.includes(savedCity)||savedCity===nationwide ? savedCity : 'Nova Santa Rita, RS'
 let expanded = false
+enableNearby()
 const tabs = {
   inicio:['Início','home'], explorar:['Explorar','search'],qr:['Meu QR Code','qr'],
   economia:['Economia','wallet'], perfil:['Perfil','user']
@@ -35,7 +36,7 @@ function pass() {
   return `<div class="passCard" aria-hidden="true"><div class="passTop">${logo(true)}<span class="passBadge">CLUB</span></div><div class="passChipRow"><i class="passChip"></i><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.75)" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 0-1M8.5 14.5a4 4 0 0 1 0-5M12 16.5a8 8 0 0 1 0-9"/><path d="M15.5 18a11 11 0 0 1 0-12"/></svg></div><div class="passNum">•••• &nbsp;•••• &nbsp;•••• &nbsp;0042</div><div class="passBottom"><div><small>TITULAR</small><b>Membro Novaes</b></div><div><small>PLANO</small><b>Digital</b></div></div></div>`
 }
 function favorite(o) {
-  return `<button class="save" aria-label="Salvar oferta de ${o.name}" data-id="${o.id}" data-action="favorite" aria-pressed="${favorites.has(o.id)}">${icon('heart')}</button>`
+  return `<button class="save" aria-label="Salvar oferta de ${escapeHTML(o.name)}" data-id="${o.id}" data-action="favorite" aria-pressed="${favorites.has(o.id)}">${icon('heart')}</button>`
 }
 const search = () => `<label class="search">${icon('search')}<input type="search" aria-label="Buscar empresas e ofertas" placeholder="Buscar empresas e ofertas"></label>`
 const photo = o => o.photo ? `<img loading="lazy" src="${o.photo.startsWith('data:')?o.photo:'assets/'+o.photo+'.jpg'}" alt="">` : '<span class="acai"></span>'
@@ -52,7 +53,7 @@ function chooseCity() {
   dialog.querySelector('form button').textContent='Fechar'
   const input=dialog.querySelector('input')
   const state=dialog.querySelector('.citySearch select')
-  dialog.querySelector('.district select').onchange=e=>{district=e.target.value;saveList('district',[district]);dialog.close();render()}
+  dialog.querySelector('.district select').onchange=e=>{district=e.target.value;saveList('district',[district]);enableNearby();dialog.close();render()}
   const popular=['São Paulo, SP','Rio de Janeiro, RJ','Porto Alegre, RS','Nova Santa Rita, RS','Salvador, BA','Manaus, AM','Brasília, DF','Curitiba, PR','Recife, PE']
   function list() {
     const term=normalize(input.value.trim())
@@ -67,15 +68,15 @@ function chooseCity() {
   input.focus()
 }
 const cityIds=new Map(cities.map((c,i)=>[c,i]))
-const distance = o => `<span class="distance">${icon('pin')}${o.neighborhood}${city===nationwide?'':' · '+o.km+' km'}</span>`
-const deal = o => `${o.discount}% de desconto ${o.terms}`
+const distance = o => `<span class="distance">${icon('pin')}${escapeHTML(city===nationwide?branchCity(o):o.neighborhood)}${city===nationwide||!o.km?'':' · '+escapeHTML(o.km)+' km'}</span>`
+const deal = o => `${o.discount}% de desconto ${escapeHTML(o.terms)}`
 function card(o, row=false) {
   const visits = typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
   const isNew = typeof platformConfig!=='undefined' ? platformConfig.isCustomStore(o.name) : false
-  const badge = !row ? (isNew ? '<span class="badgeTag isNew">Novo</span>' : visits >= 5 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
+  const badge = o.sponsored ? '<span class="badgeTag isNew">Patrocinado</span>' : !row ? (isNew ? '<span class="badgeTag isNew">Novo</span>' : visits >= 5 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
   return `<div class="tile"><a class="card ${row?'row':''}" href="#empresa/${o.id}">
     <div class="photo">${photo(o)}${badge}${row?'':`<strong>${o.discount}% OFF</strong>`}</div>
-    <div class="copy"><h3>${o.name}</h3><small>${o.category}${visits>=5?` · ${visits} clientes`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    <div class="copy"><h3>${escapeHTML(o.name)}</h3><small>${escapeHTML(o.category)}${visits>=5?` · ${visits} visitas`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
     <p>${deal(o)}</p>${distance(o)}</div>${row?icon('right'):''}</a>${favorite(o)}</div>`
 }
 const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -94,12 +95,13 @@ function benefits() {
     `<div class="empty panel">${icon('heart')}<h3>Salve suas ofertas favoritas</h3><p>Toque no coração para encontrar a oferta aqui.</p><a href="#explorar">Explorar ofertas</a></div>`}
     <a class="primary" href="#qr">${st.signed?'Ir para Meu QR Code':'Usar meu 1º cupom grátis'}</a>`
 }
+let eventOrder=''
 const portalMode = document.documentElement.dataset.portal || 'full'
 const publicSiteUrl = 'https://novaes-connect.vercel.app/'
 function render(){
   const route=location.hash.slice(1)
   const legal=typeof legalDocs!=='undefined'?legalDocs.screens:{}
-  let screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,...accountScreens,...panelScreens,...legal}
+  let screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,sugerir:novaesNotify.suggestScreen,roteiro:outing,hoje:dayClub,...accountScreens,...panelScreens,...legal}
   let defaultTab='inicio'
   if(portalMode==='cliente'){
     delete screens.admin
@@ -149,7 +151,7 @@ function openWelcome(){
   const monthly = typeof platformConfig!=='undefined' ? money(platformConfig.state.monthlyCents/100) : 'R$ 12,00'
   const hasFree = typeof platformConfig!=='undefined' ? platformConfig.state.freeCouponsLimit > 0 : true
   try { localStorage.setItem('novaes.welcomeSeen','1') } catch {}
-  notice('', `<div class="wlBox">
+  notice('', `<button type="button" class="closeWelcome" data-wl-close aria-label="Fechar">×</button><div class="wlBox">
     <img class="wlLogo" src="assets/logo-novaes.png" alt="Novaes Connect">
     <h2>Economize de verdade nas melhores lojas da sua cidade</h2>
     <p class="wlLead">Descubra descontos exclusivos e use na hora pelo QR Code, sem burocracia.</p>
@@ -192,6 +194,7 @@ function navigate(hash){
   if(dialog.open) dialog.close()
   history.replaceState({...history.state,category,query,y:scrollY},'')
   if(['#inicio','#explorar'].includes(hash)) resetFilters()
+  if(hash==='#explorar' && eventOrder) {order=eventOrder;eventOrder=''}
   history.pushState({inside:true},'',hash)
   render()
 }
@@ -215,15 +218,19 @@ document.addEventListener('click',e=>{
   const link=e.target.closest('a[href^="#"]')
   if(link && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey){
     e.preventDefault()
+    eventOrder=link.dataset.order||''
     navigate(link.hash)
     return
   }
   const button=e.target.closest('button')
   if(!button)return
   const {action,place,id}=button.dataset
+  if('demoCity' in button.dataset){city='Nova Santa Rita, RS';saveList('city',[city]);enableNearby();resetFilters();district='';saveList('district',[]);order='distance';render();return}
   if(place!==undefined){
     city=cities[Number(place)]||nationwide
     saveList('city',[city])
+    enableNearby()
+    resetFilters()
     district=''
     saveList('district',[])
     order=city===nationwide?'discount':'distance'
@@ -236,13 +243,19 @@ document.addEventListener('click',e=>{
     case 'favorite':
       if(favorites.has(id))favorites.delete(id);else favorites.add(id)
       saveList('saved',favorites)
+      novaesNotify.checkFavorites?.()
       main.querySelectorAll('[data-action=favorite]').forEach(b=>b.setAttribute('aria-pressed',favorites.has(b.dataset.id)))
       if(main.matches('.beneficios,.perfil') || (main.matches('.explorar')&&options.saved))render()
       break
     case 'city':chooseCity();break
     case 'gps':locate();break
     case 'club':openWelcome();break
-    case 'join':useBenefit(offers.find(o=>o.id===id));break
+    case 'join': {
+      const item=offers.find(o=>o.id===id)
+      if(availableNow(item))useBenefit(item)
+      else notice('Oferta indisponível','Confira os horários e dias de validade no estabelecimento.')
+      break
+    }
   }
 })
 history.scrollRestoration='manual'
@@ -257,10 +270,9 @@ if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
 render()
 if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase){
   platformConfig.syncPublicFromSupabase().then(ok => {
-    if(ok && main.matches('.inicio,.carteira,.admin')) render()
+    novaesNotify.checkFavorites?.()
+    if(ok && main.matches('.inicio,.explorar,.carteira,.admin,.hoje,.roteiro') && !main.querySelector('input:focus,select:focus')) render()
+    else if(ok && main.matches('.inicio,.explorar')) results()
   })
 }
-// Abre o card de boas-vindas apenas na primeira visita à página inicial do site do cliente
-if((portalMode==='full'||portalMode==='cliente') && (!location.hash || location.hash==='#inicio') && !localStorage.getItem('novaes.welcomeSeen')){
-  setTimeout(()=>{ if(main.matches('.inicio') && !dialog.open) openWelcome() }, 950)
-}
+

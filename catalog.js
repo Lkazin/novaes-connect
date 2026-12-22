@@ -60,7 +60,7 @@ const offers = (() => {
       name:'Burger Área Verde', category:'Hamburguerias', type:'Hambúrguer artesanal',
       address:'Rua das Acácias, 102', neighborhood:north, km:'1,7', openHour:11, closeHour:23,
       photo:'burger', gallery:['burger2'], description:'Hambúrgueres grelhados na hora com molhos da casa e opções vegetarianas.',
-      deals:[{id:'burger',discount:30,terms:'na primeira compra',products:'Hambúrgueres artesanais',rule:'Válido para um lanche individual, sem extras.',first:true}]
+      deals:[{id:'burger',allowedStart:'11:00',allowedEnd:'23:00',discount:30,terms:'na primeira compra',products:'Hambúrgueres artesanais',rule:'Válido para um lanche individual, sem extras.',first:true}]
     },
     {
       name:'Academia Evolution', category:'Academias', type:'Musculação e fitness',
@@ -96,7 +96,7 @@ const offers = (() => {
       name:'Café Central', category:'Cafeterias', type:'Cafeteria',
       address:'Praça do Encontro, 9', neighborhood:center, km:'0,5', openHour:7, closeHour:20,
       photo:'coffee2',gallery:['cafe','bread'],description:'Cafés especiais de torra artesanal e pães frescos para acompanhar.',
-      deals:[{id:'cafe',discount:15,terms:'em cafés especiais',products:'Espresso, cappuccino e café coado',rule:'Apenas bebidas preparadas na hora.'}]
+      deals:[{id:'cafe',allowedStart:'08:00',allowedEnd:'17:00',discount:15,terms:'em cafés especiais',products:'Espresso, cappuccino e café coado',rule:'Apenas bebidas preparadas na hora.'}]
     },
     {
       name:'Restaurante Sabor da Casa', category:'Restaurantes', type:'Cozinha brasileira',
@@ -190,7 +190,7 @@ const offers = (() => {
     }
   ]
   return branches.flatMap(({deals,...business}) => deals.map(deal => ({
-    ...business, min:0, first:false, expires:'31/12/2027',
+    ...business, city:'Nova Santa Rita, RS', unitId:'demo-'+deals[0].id, min:0, first:false, expires:'31/12/2027',
     occasions: [...(categoryOccasions[business.category] || ['diaadia'])],
     limit:deal.first ? 'Uma vez por associado' : 'Uma vez por dia por associado',
     ...deal
@@ -209,4 +209,5 @@ function getStoreCode(name) {
   return storeCodeMap.get(name)
 }
 offers.forEach(o => { o.storeCode = getStoreCode(o.name) })
+
 
