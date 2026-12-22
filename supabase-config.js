@@ -485,6 +485,86 @@ const supabaseAdapter = (() => {
     })
   }
 
+  // --- Plano Empresarial (Benefício Corporativo / RH) ---
+  async function getPublicCorporateCatalog() {
+    try {
+      return await request('/rest/v1/rpc/get_public_corporate_catalog', {
+        method: 'POST',
+        useUserToken: false,
+        body: '{}'
+      })
+    } catch { return null }
+  }
+
+  async function getMyCorporateDashboard() {
+    return request('/rest/v1/rpc/get_my_corporate_dashboard', { method: 'POST', body: '{}' })
+  }
+
+  async function rotateCompanyAccessCode(companyId = null) {
+    return request('/rest/v1/rpc/rotate_company_access_code', {
+      method: 'POST',
+      body: JSON.stringify({ p_company_id: companyId || null })
+    })
+  }
+
+  async function removeCompanyEmployee(memberId) {
+    return request('/rest/v1/rpc/remove_company_employee', {
+      method: 'POST',
+      body: JSON.stringify({ p_member_id: memberId })
+    })
+  }
+
+  async function joinCompanyWithCode(companyId, code) {
+    return request('/rest/v1/rpc/join_company_with_code', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_company_id: companyId || null,
+        p_code: String(code || '').trim().toUpperCase()
+      })
+    })
+  }
+
+  async function getAdminCorporateOverview() {
+    return request('/rest/v1/rpc/get_admin_corporate_overview', { method: 'POST', body: '{}' })
+  }
+
+  async function adminUpdateCorporateSettings({ show_plans_on_site, allow_employee_signup }) {
+    return request('/rest/v1/rpc/admin_update_corporate_settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_show_plans_on_site: !!show_plans_on_site,
+        p_allow_employee_signup: !!allow_employee_signup
+      })
+    })
+  }
+
+  async function adminSaveCorporatePlan({ code, name, price_cents, max_seats, active, description }) {
+    return request('/rest/v1/rpc/admin_save_corporate_plan', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_code: String(code || '').trim(),
+        p_name: String(name || '').trim(),
+        p_price_cents: Math.round(Number(price_cents) || 8990),
+        p_max_seats: Math.round(Number(max_seats) || 10),
+        p_active: active !== false,
+        p_description: String(description || '').trim()
+      })
+    })
+  }
+
+  async function adminManageCorporateCompany({ company_id, action, company_name = null, max_seats = null, days = null }) {
+    return request('/rest/v1/rpc/admin_manage_corporate_company', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_company_id: company_id,
+        p_action: action,
+        p_company_name: company_name,
+        p_max_seats: max_seats !== null ? Number(max_seats) : null,
+        p_days: days !== null ? Number(days) : null
+      })
+    })
+  }
+
   async function updatePrivacyRequest(id, patch) {
     return request(`/rest/v1/privacy_requests?id=eq.${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -558,7 +638,7 @@ const supabaseAdapter = (() => {
   }
 
   // --- Pagamentos e Assinaturas Reais (Asaas) ---
-  async function createAsaasCheckout({ planCode, billingType, cpf }, _retried = false) {
+  async function createAsaasCheckout({ planCode, billingType, cpf, companyName }, _retried = false) {
     let auth = getAuthSession()
     if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
       auth = await refreshSession() || auth
@@ -574,12 +654,13 @@ const supabaseAdapter = (() => {
       body: JSON.stringify({
         plan_code: planCode,
         billing_type: billingType,
-        cpf: String(cpf || '').replace(/\D/g, '')
+        cpf: String(cpf || '').replace(/\D/g, ''),
+        company_name: String(companyName || '').trim()
       })
     })
     if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
       const refreshed = await refreshSession()
-      if (refreshed?.access_token) return createAsaasCheckout({ planCode, billingType, cpf }, true)
+      if (refreshed?.access_token) return createAsaasCheckout({ planCode, billingType, cpf, companyName }, true)
     }
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível gerar a cobrança.')
@@ -716,6 +797,15 @@ const supabaseAdapter = (() => {
     getAdminReferralsOverview,
     adminUpdateReferralSettings,
     adminUpdateReferralStatus,
+    getPublicCorporateCatalog,
+    getMyCorporateDashboard,
+    rotateCompanyAccessCode,
+    removeCompanyEmployee,
+    joinCompanyWithCode,
+    getAdminCorporateOverview,
+    adminUpdateCorporateSettings,
+    adminSaveCorporatePlan,
+    adminManageCorporateCompany,
     request,
     signIn,
     signUp,

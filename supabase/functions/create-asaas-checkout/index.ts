@@ -7,7 +7,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 const allowedOrigins = [
   'https://novaes-connect.vercel.app',
   'http://127.0.0.1:4173',
-  'http://localhost:4173'
+  'http://localhost:4173',
+  'http://127.0.0.1:4174',
+  'http://localhost:4174'
 ]
 
 let activeCors: Record<string, string> = {
@@ -47,6 +49,26 @@ function isValidCpf(raw: string): boolean {
   r = (sum * 10) % 11
   if (r === 10) r = 0
   return r === Number(cpf[10])
+}
+
+function isValidCnpj(raw: string): boolean {
+  const c = raw.replace(/\D/g, '')
+  if (c.length !== 14 || /^(\d)\1+$/.test(c)) return false
+  const calc = (len: number) => {
+    let sum = 0, pos = len - 7
+    for (let i = len; i >= 1; i--) {
+      sum += Number(c[len - i]) * pos--
+      if (pos < 2) pos = 9
+    }
+    const rem = sum % 11
+    return rem < 2 ? 0 : 11 - rem
+  }
+  return calc(12) === Number(c[12]) && calc(13) === Number(c[13])
+}
+
+function isValidCpfOrCnpj(raw: string): boolean {
+  const d = raw.replace(/\D/g, '')
+  return d.length === 11 ? isValidCpf(d) : d.length === 14 ? isValidCnpj(d) : false
 }
 
 Deno.serve(async (req) => {
@@ -123,7 +145,7 @@ Deno.serve(async (req) => {
             const paidAt = new Date().toISOString()
             const isAnnual = p.plan_code === 'individual_annual'
             const periodEnd = new Date(Date.now() + (isAnnual ? 365 : 31) * 86400000).toISOString()
-            const { data: planRow } = await sb.from('plans').select('id').eq('code', p.plan_code).maybeSingle()
+            const { data: planRow } = await sb.from('plans').select('id, is_corporate, max_seats').eq('code', p.plan_code).maybeSingle()
             await sb.from('payments').update({ status: 'confirmed', paid_at: paidAt, updated_at: paidAt }).eq('id', p.id)
             const { data: exSub } = await sb.from('subscriptions').select('id, plan_id').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
             const { error: subErr } = await sb.from('subscriptions').upsert({
@@ -139,6 +161,15 @@ Deno.serve(async (req) => {
               updated_at: paidAt
             })
             if (subErr) throw new Error('Falha ao ativar assinatura: ' + subErr.message)
+            if (planRow?.is_corporate) {
+              await sb.from('corporate_accounts').update({
+                status: 'active',
+                plan_code: p.plan_code,
+                max_seats: planRow.max_seats || 10,
+                current_period_end: periodEnd,
+                updated_at: paidAt
+              }).eq('owner_user_id', user.id)
+            }
             await sb.from('audit_logs').insert({
               actor_id: user.id,
               actor_email: user.email || '',
@@ -158,26 +189,29 @@ Deno.serve(async (req) => {
       return json({ ok: true, activated, asaas_status: lastAsaasStatus })
     }
 
-    const allowedPlans = ['individual_monthly', 'individual_annual', 'test_pix_5']
-    const planCode = allowedPlans.includes(body.plan_code) ? body.plan_code : 'individual_monthly'
+    const rawPlanCode = String(body.plan_code || 'individual_monthly').trim()
     const billingType = ['PIX', 'CREDIT_CARD', 'UNDEFINED'].includes(body.billing_type)
       ? body.billing_type
       : 'PIX'
     const cpf = String(body.cpf || '').replace(/\D/g, '')
+    const companyName = String(body.company_name || '').trim()
 
-    if (!isValidCpf(cpf)) {
-      return json({ error: 'Informe um CPF válido (exigência do Asaas/Banco Central para emitir a cobrança).' }, 400)
+    if (!isValidCpfOrCnpj(cpf)) {
+      return json({ error: 'Informe um CPF ou CNPJ válido (exigência do Asaas/Banco Central para emitir a cobrança).' }, 400)
     }
 
     // Busca preço OFICIAL do banco (nunca confia em valor enviado pelo cliente)
     const { data: plan, error: planErr } = await sb
       .from('plans')
-      .select('id, code, name, price_cents, interval, active')
-      .eq('code', planCode)
+      .select('id, code, name, price_cents, interval, active, is_corporate, max_seats')
+      .eq('code', rawPlanCode)
       .eq('active', true)
       .single()
 
     if (planErr || !plan) return json({ error: 'Plano indisponível no momento.' }, 404)
+    if (plan.is_corporate && companyName.length < 2) {
+      return json({ error: 'Informe o nome da sua empresa para contratar o plano empresarial.' }, 400)
+    }
 
     const { data: profile } = await sb
       .from('profiles')
@@ -260,6 +294,27 @@ Deno.serve(async (req) => {
       updated_at: new Date().toISOString()
     })
     if (subErr) console.error('subscriptions upsert error:', subErr)
+
+    if (plan.is_corporate) {
+      const { data: exCorp } = await sb.from('corporate_accounts').select('id, access_code, status').eq('owner_user_id', user.id).maybeSingle()
+      let accessCode = exCorp?.access_code || ''
+      if (!accessCode) {
+        const { data: genCode } = await sb.rpc('generate_unique_company_code')
+        accessCode = genCode || ('EMP-' + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase())
+      }
+      await sb.from('corporate_accounts').upsert({
+        ...(exCorp?.id ? { id: exCorp.id } : {}),
+        company_name: companyName || 'Empresa Parceira',
+        owner_user_id: user.id,
+        plan_code: plan.code,
+        max_seats: plan.max_seats || 10,
+        access_code: accessCode,
+        status: exCorp?.status === 'active' ? 'active' : 'pending',
+        asaas_customer_id: customerId,
+        asaas_subscription_id: subscription.id,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'owner_user_id' })
+    }
 
     const { data: savedPayment } = await sb.from('payments').insert({
       user_id: user.id,

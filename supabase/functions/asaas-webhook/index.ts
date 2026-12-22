@@ -50,7 +50,7 @@ Deno.serve(async (req) => {
     const userId = payRow?.user_id || subRow?.user_id || pay?.externalReference || sub?.externalReference || null
     const planCode = payRow?.plan_code || subRow?.plan_code || 'individual_monthly'
     const isAnnual = planCode === 'individual_annual'
-    const { data: planRow } = await sb.from('plans').select('id').eq('code', planCode).maybeSingle()
+    const { data: planRow } = await sb.from('plans').select('id, is_corporate, max_seats').eq('code', planCode).maybeSingle()
     const planId = planRow?.id || subRow?.plan_id || null
 
     if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
@@ -96,6 +96,18 @@ Deno.serve(async (req) => {
         if (sErr) {
           console.error('subscriptions upsert error:', sErr)
           throw new Error('subscriptions upsert failed: ' + sErr.message)
+        }
+
+        if (planRow?.is_corporate) {
+          await sb.from('corporate_accounts').update({
+            status: 'active',
+            plan_code: planCode,
+            max_seats: planRow.max_seats || 10,
+            asaas_customer_id: pay?.customer || null,
+            asaas_subscription_id: asaasSubId || null,
+            current_period_end: periodEnd,
+            updated_at: paidAt
+          }).eq('owner_user_id', userId)
         }
 
         await sb.from('audit_logs').insert({

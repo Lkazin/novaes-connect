@@ -7,7 +7,9 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 const allowedOrigins = [
   'https://novaes-admweb.vercel.app',
   'http://127.0.0.1:4173',
-  'http://localhost:4173'
+  'http://localhost:4173',
+  'http://127.0.0.1:4174',
+  'http://localhost:4174'
 ]
 
 let activeCors: Record<string, string> = {
@@ -59,6 +61,88 @@ Deno.serve(async (req) => {
 
     const body = await req.json()
     const action = String(body.action || '')
+
+    if (action === 'create_corporate_account') {
+      const companyName = String(body.company_name || '').trim()
+      const email = String(body.email || '').trim().toLowerCase()
+      const fullName = String(body.full_name || '').trim() || companyName || email.split('@')[0]
+      const password = String(body.password || '')
+      const sendInvite = Boolean(body.send_invite)
+      const planCode = String(body.plan_code || 'corporate_10').trim()
+      const maxSeats = Math.max(1, Math.min(5000, Math.round(Number(body.max_seats) || 10)))
+      const days = Math.round(Number(body.days) || 30)
+
+      if (companyName.length < 2) return json({ error: 'Informe o nome da empresa contratante.' }, 400)
+      if (!email || !email.includes('@')) return json({ error: 'Informe o e-mail do responsável da empresa.' }, 400)
+
+      // Verifica se já existe usuário com este e-mail
+      let ownerUid = ''
+      const { data: existingProf } = await sb.from('profiles').select('id').ilike('email', email).limit(1).maybeSingle()
+      if (existingProf?.id) {
+        ownerUid = existingProf.id
+      } else {
+        const { data: usersPage } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 })
+        const hit = usersPage?.users?.find((u: any) => (u.email || '').toLowerCase() === email)
+        if (hit?.id) {
+          ownerUid = hit.id
+        } else if (sendInvite) {
+          const { data: inv, error: invErr } = await sb.auth.admin.inviteUserByEmail(email, {
+            redirectTo: 'https://novaes-connect.vercel.app/#nova-senha',
+            data: { full_name: fullName }
+          })
+          if (invErr) return json({ error: invErr.message }, 400)
+          ownerUid = inv.user.id
+        } else {
+          if (password.length < 6) {
+            return json({ error: 'Para novo e-mail, defina uma senha com mínimo de 6 caracteres (ou marque enviar convite).' }, 400)
+          }
+          const { data: created, error: crErr } = await sb.auth.admin.createUser({
+            email,
+            password,
+            email_confirm: true,
+            user_metadata: { full_name: fullName }
+          })
+          if (crErr) return json({ error: crErr.message }, 400)
+          ownerUid = created.user.id
+        }
+        await sb.from('profiles').upsert({ id: ownerUid, full_name: fullName, email })
+      }
+
+      const { data: exCorp } = await sb.from('corporate_accounts').select('id, access_code').eq('owner_user_id', ownerUid).maybeSingle()
+      let accessCode = exCorp?.access_code || ''
+      if (!accessCode) {
+        const { data: genCode } = await sb.rpc('generate_unique_company_code')
+        accessCode = genCode || ('EMP-' + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase())
+      }
+
+      const periodEnd = days <= 0
+        ? new Date(Date.now() + 365 * 50 * 86400000).toISOString()
+        : new Date(Date.now() + days * 86400000).toISOString()
+      const nowIso = new Date().toISOString()
+
+      const { data: savedCorp, error: corpErr } = await sb.from('corporate_accounts').upsert({
+        ...(exCorp?.id ? { id: exCorp.id } : {}),
+        company_name: companyName,
+        owner_user_id: ownerUid,
+        plan_code: planCode,
+        max_seats: maxSeats,
+        access_code: accessCode,
+        status: 'active',
+        current_period_end: periodEnd,
+        updated_at: nowIso
+      }, { onConflict: 'owner_user_id' }).select().single()
+
+      if (corpErr) return json({ error: 'Falha ao salvar empresa: ' + corpErr.message }, 400)
+
+      await sb.from('audit_logs').insert({
+        actor_id: userData.user.id, actor_email: userData.user.email || '', actor_role: 'admin',
+        event: 'admin_created_corporate_account', target_type: 'corporate_account', target_id: savedCorp.id,
+        metadata: { company_name: companyName, owner_email: email, max_seats: maxSeats, days }
+      })
+
+      return json({ ok: true, company: savedCorp })
+    }
+
     const targetUserId = String(body.user_id || '')
     if (!targetUserId) return json({ error: 'Usuário não informado.' }, 400)
 
