@@ -566,8 +566,6 @@ const panelScreens = (() => {
   let adminRefError = ''
   let bizPreviewToken = null
   let bizLastReceipt = null
-  let bizRoulette = null
-  let bizRouletteLoaded = false
   let metricsOwner='', metricsDays=30
   let bizMetricsItems = []
   let bizMetricsLoaded = false
@@ -2396,7 +2394,6 @@ const panelScreens = (() => {
       ['showcase','Vitrine','home'],
       ['metrics','Resultados','wallet'],
       ['validate','Validar cupom','qr'],
-      ['roulette','Roleta','gift'],
       ['feedback','Sugestões','heart'],
       ['rules','Regras','tag']
     ]
@@ -2591,45 +2588,28 @@ const panelScreens = (() => {
         <div class="pnCardHead"><h2>Regras da Parceria e do Cardápio</h2><span class="pnPill pnActive">✓ Aceito (v${rulesVer()})</span></div>
         ${rulesHtml}
       </section>`
-    } else if (bizTab === 'roulette' && store) {
-      if (!bizRouletteLoaded && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getMyStoreLoyalty) {
-        bizRouletteLoaded = true
-        supabaseAdapter.getMyStoreLoyalty().then(res => {
-          if (res?.ok) { bizRoulette = res; render() }
-        }).catch(() => {})
-      }
-      const cfg = bizRoulette || { roulette_enabled: false, prizes: [] }
-      const prizes = Array.isArray(cfg.prizes) ? cfg.prizes : []
-      body = `<form class="pnCard pnForm" id="bizRouletteForm">
-        <h2>Roleta de ${escapeHTML(store.name)}</h2>
-        <p>Cadastre até 5 prêmios simples da casa: bebida, adicional, sobremesa. Sem prêmio caro e sem dinheiro.</p>
-        <label class="acCheck"><input type="checkbox" name="rouletteEnabled" ${cfg.roulette_enabled?'checked':''}> Participar da roleta semanal do clube</label>
-        ${[0,1,2,3,4].map(i => `<label>Prêmio ${i+1}<input name="prize${i}" maxlength="80" value="${escapeHTML(prizes[i]?.label || '')}" placeholder="Ex.: Refrigerante lata"></label>`).join('')}
-        <button class="pnBtn" type="submit">Salvar roleta</button>
-      </form>`
     } else if (bizTab === 'validate' && store) {
-      const isPrize = bizPreviewToken && bizPreviewToken.token_kind && bizPreviewToken.token_kind !== 'coupon'
       const previewBlock = bizPreviewToken ? `<div class="pnCard" style="margin-top:14px;background:#f8f4ff;border-color:#d8c4fa">
         <div class="pnCardHead">
-          <strong>${escapeHTML(bizPreviewToken.member_first_name || 'Associado')} · ${isPrize ? 'Prêmio da roleta' : bizPreviewToken.discount_pct + '% OFF'}</strong>
-          <span class="pnPill pnActive">${isPrize ? 'Roleta' : bizPreviewToken.used_free_coupon?'1º cupom grátis':'Cupom válido'}</span>
+          <strong>${escapeHTML(bizPreviewToken.member_first_name || 'Associado')} · ${bizPreviewToken.discount_pct}% OFF</strong>
+          <span class="pnPill pnActive">${bizPreviewToken.used_free_coupon?'1º cupom grátis':'Cupom válido'}</span>
         </div>
-        <p style="margin:6px 0">${escapeHTML(bizPreviewToken.store_name)} — ${escapeHTML(bizPreviewToken.prize_label || bizPreviewToken.offer_title)}</p>
+        <p style="margin:6px 0">${escapeHTML(bizPreviewToken.store_name)} — ${escapeHTML(bizPreviewToken.offer_title)}</p>
         <form class="pnForm" id="bizConfirmRedeemForm" style="margin-top:10px">
-          ${isPrize ? '<p class="pnHint">Confirme a entrega do prêmio. Não precisa informar valor de compra.</p>' : `<label>Valor original da compra (R$) *
+          <label>Valor original da compra (R$) *
             <input type="number" name="amount" id="bizRedeemAmount" min="0.01" step="0.01" placeholder="Ex.: 100.00" required autofocus>
           </label>
-          <p id="bizLiveCalc" class="pnHint">Digite o valor da compra para calcular desconto e valor final.</p>`}
+          <p id="bizLiveCalc" class="pnHint">Digite o valor da compra para calcular desconto e valor final.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="pnBtn pnNoMargin" type="submit">${isPrize ? 'Confirmar prêmio' : 'Confirmar utilização'}</button>
+            <button class="pnBtn pnNoMargin" type="submit">Confirmar utilização</button>
             <button class="pnBtnGhost pnNoMargin" type="button" data-biz-cancel-preview>Cancelar</button>
           </div>
         </form>
       </div>` : ''
       const receiptBlock = bizLastReceipt ? `<div class="pnResult" style="margin-top:14px">
-        <strong class="pnGreen">✅ ${bizLastReceipt.token_kind && bizLastReceipt.token_kind !== 'coupon' ? 'Prêmio confirmado!' : 'Cupom validado e registrado!'}</strong>
-        <p><b>${escapeHTML(bizLastReceipt.member_first_name)}</b> · ${escapeHTML(bizLastReceipt.prize_label || bizLastReceipt.offer_title)}</p>
-        ${bizLastReceipt.token_kind && bizLastReceipt.token_kind !== 'coupon' ? '<p>Entregue o prêmio combinado da roleta.</p>' : `<p>Original: <b>${money(bizLastReceipt.original_cents/100)}</b> · Desconto (${bizLastReceipt.discount_pct}%): <b class="pnGreen">−${money(bizLastReceipt.discount_cents/100)}</b> · Final: <b>${money(bizLastReceipt.final_cents/100)}</b></p>`}
+        <strong class="pnGreen">✅ Cupom validado e registrado!</strong>
+        <p><b>${escapeHTML(bizLastReceipt.member_first_name)}</b> · ${escapeHTML(bizLastReceipt.offer_title)}</p>
+        <p>Original: <b>${money(bizLastReceipt.original_cents/100)}</b> · Desconto (${bizLastReceipt.discount_pct}%): <b class="pnGreen">−${money(bizLastReceipt.discount_cents/100)}</b> · Final: <b>${money(bizLastReceipt.final_cents/100)}</b></p>
         <small>O QR Code foi invalidado no servidor e a economia do cliente já foi atualizada.</small>
       </div>` : ''
       body = `<section class="pnCard">
@@ -2654,7 +2634,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">BUSINESS · LOJISTA</span>
-            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':bizTab==='roulette'?'Roleta':'Validar Cupom'}</h1>
+            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':'Validar Cupom'}</h1>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             ${bizCorpData ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="corporate">🏢 Painel Empresarial</button>` : ''}
@@ -2845,7 +2825,7 @@ const panelScreens = (() => {
     const atab = e.target.closest('[data-admin-tab]')?.dataset.adminTab
     if (atab) { adminTab = atab; adminSelectedStore = ''; render(); return }
     const btab = e.target.closest('[data-biz-tab]')?.dataset.bizTab
-    if (btab) { bizTab = btab; if (btab === 'roulette') bizRouletteLoaded = false; render(); return }
+    if (btab) { bizTab = btab; render(); return }
     const ctab = e.target.closest('[data-corp-tab]')?.dataset.corpTab
     if (ctab) { corpTab = ctab; render(); return }
     const switchMode = e.target.closest('[data-switch-portal-mode]')?.dataset.switchPortalMode
@@ -4145,29 +4125,6 @@ const panelScreens = (() => {
         bizTab = 'offers'
         notice('Promoção salva na prévia', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa neste navegador.</p>`)
         render()
-      }
-    } else if (form.id === 'bizRouletteForm') {
-      e.preventDefault()
-      const prizes = [0,1,2,3,4].map(i => ({ label: String(form.elements['prize'+i]?.value || '').trim() })).filter(p => p.label)
-      const payload = { rouletteEnabled: !!form.elements.rouletteEnabled?.checked, prizes }
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando roleta…')
-      const done = res => {
-        if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        if (!res?.ok) {
-          notice('Não foi possível salvar', `<p>${escapeHTML(res?.message || 'Tente novamente.')}</p>`)
-          return
-        }
-        bizRoulette = res
-        notice('Roleta salva', '<p>Os prêmios desta loja já entram no giro semanal do clube.</p>')
-        render()
-      }
-      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.saveStoreLoyalty) {
-        supabaseAdapter.saveStoreLoyalty(payload).then(done).catch(() => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro de conexão', '<p>Não foi possível salvar a roleta agora.</p>')
-        })
-      } else {
-        done({ ok: false, message: 'Entre no Business com a conta vinculada à loja.' })
       }
     } else if (form.id === 'bizValidateForm') {
       e.preventDefault()

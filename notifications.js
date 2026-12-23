@@ -48,11 +48,22 @@ const novaesNotify = (() => {
     return id === 'welcome-notif' || id.startsWith('promo-')
   }
 
+  function isRouletteAlert(item) {
+    const title = String(item?.title || '')
+    const body = String(item?.body || '')
+    const url = String(item?.url || '')
+    return /roleta/i.test(title) || /roleta/i.test(body) || url === '#roleta'
+  }
+
+  function keepInboxItem(item) {
+    return item && !isDemoAlert(item) && !isRouletteAlert(item)
+  }
+
   function loadInbox() {
     try {
       const saved = JSON.parse(localStorage.getItem(INBOX_KEY) || 'null')
       if (Array.isArray(saved)) {
-        const clean = saved.filter(item => item && !isDemoAlert(item))
+        const clean = saved.filter(keepInboxItem)
         if (clean.length !== saved.length) saveInbox(clean)
         return clean
       }
@@ -66,6 +77,11 @@ const novaesNotify = (() => {
   let inbox = []
   const ensureInbox = () => {
     if (!inbox.length) inbox = loadInbox()
+    const clean = inbox.filter(keepInboxItem)
+    if (clean.length !== inbox.length) {
+      inbox = clean
+      saveInbox(inbox)
+    }
     return inbox
   }
 
@@ -205,6 +221,7 @@ const novaesNotify = (() => {
 
   async function push({ title, body, url = '#avisos', kind = 'account', tag, silentToast = false, id }) {
     if (!isClientPortal()) return
+    if (isRouletteAlert({ title, body, url })) return
     const items = ensureInbox()
     if (id && items.some(i => i.id === id)) return
     if (kind === 'offers' && !prefs.offers) return
@@ -242,10 +259,11 @@ const novaesNotify = (() => {
     try {
       const res = await supabaseAdapter.getMyNotifications()
       if (!res?.ok || !Array.isArray(res.items)) return
-      const items = ensureInbox()
+      const items = ensureInbox().filter(keepInboxItem)
       const known = new Set(items.map(i => String(i.id)))
-      let changed = false
+      let changed = items.length !== ensureInbox().length
       res.items.slice().reverse().forEach(row => {
+        if (isRouletteAlert(row)) return
         const id = 'acct-' + row.id
         if (known.has(id)) return
         known.add(id)
@@ -261,6 +279,7 @@ const novaesNotify = (() => {
         changed = true
       })
       if (changed) {
+        inbox = items
         saveInbox(items)
         updateBellBadges()
         if (typeof main !== 'undefined' && main.matches('.avisos') && typeof render === 'function') render()
@@ -586,7 +605,7 @@ const novaesNotify = (() => {
               <p>${esc(i.body)}</p>
               <span class="nfItemCta">Abrir ${typeof icon === 'function' ? icon('right') : '→'}</span>
             </div>
-          </a>`).join('') : '<p class="nfNote">Nenhum aviso real por enquanto. Cupons, roleta e favoritos aparecem aqui.</p>'}
+          </a>`).join('') : '<p class="nfNote">Nenhum aviso real por enquanto. Cupons e favoritos aparecem aqui.</p>'}
       </div>
 
       <p class="nfNote">${swLine}</p>

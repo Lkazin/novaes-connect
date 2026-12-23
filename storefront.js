@@ -112,7 +112,6 @@ function storefront(o) {
     ${shopActions(preview)}
     ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
     ${storeTrust(o)}
-    ${typeof novaesClub!=='undefined'?novaesClub.storeBlock(o):''}
     <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${o.openHour}h – ${o.closeHour}h</div>
     <div class="nc-controls">
       <button data-store="address">${icon('pin')} Localização</button>

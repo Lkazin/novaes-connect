@@ -241,6 +241,78 @@ const offers = (() => {
       address:'Avenida Pedro Adams Filho, 505', neighborhood:'Centro', km:'1,9', openHour:8, closeHour:18,
       photo:'car', description:'Revisão, alinhamento e troca de óleo.',
       deals:[{id:'nh-oficina',discount:15,terms:'na revisão básica',products:'Revisão e troca de óleo',rule:'Peças cobradas à parte.'}]
+    },
+    {
+      name:'Padaria Mathias Velho', category:'Padarias', type:'Padaria de bairro', city:'Canoas, RS',
+      address:'Avenida Boqueirão, 880', neighborhood:'Mathias Velho', km:'3,1', openHour:6, closeHour:20,
+      photo:'bread', description:'Pães, cucas e café da manhã no bairro.',
+      deals:[{id:'canoas-mathias',discount:12,terms:'na padaria',products:'Pães e salgados',rule:'Válido até as 11h.'}]
+    },
+    {
+      name:'Burger Igara', category:'Hamburguerias', type:'Hambúrguer', city:'Canoas, RS',
+      address:'Avenida Santos Ferreira, 1240', neighborhood:'Igara', km:'2,6', openHour:18, closeHour:23,
+      photo:'burger', description:'Hambúrgueres artesanais e porções para a noite.',
+      deals:[{id:'canoas-igara',discount:20,terms:'no combo da casa',products:'Combo burger com fritas',rule:'Um combo por associado.'}]
+    },
+    {
+      name:'Mercado Sapucaia', category:'Mercados', type:'Mercado de bairro', city:'Sapucaia do Sul, RS',
+      address:'Avenida Primor, 410', neighborhood:'Centro', km:'1,4', openHour:7, closeHour:21,
+      photo:'market', description:'Hortifruti, padaria e itens do dia a dia.',
+      deals:[{id:'sapucaia-mercado',discount:8,terms:'nas compras acima de R$ 60',products:'Itens da mercearia',rule:'Não cumulativo com outras promoções.',min:60}]
+    },
+    {
+      name:'Café Primor', category:'Cafeterias', type:'Cafeteria', city:'Sapucaia do Sul, RS',
+      address:'Rua São Cristóvão, 95', neighborhood:'Primor', km:'2,0', openHour:8, closeHour:19,
+      photo:'coffee2', description:'Cafés, salgados e doces da casa.',
+      deals:[{id:'sapucaia-cafe',discount:15,terms:'no café da tarde',products:'Bebidas e fatias',rule:'Não inclui bebidas alcoólicas.'}]
+    },
+    {
+      name:'Studio Esteio', category:'Salões de beleza', type:'Cabelo', city:'Esteio, RS',
+      address:'Rua 24 de Agosto, 210', neighborhood:'Centro', km:'1,2', openHour:9, closeHour:19,
+      photo:'salon', description:'Cortes, escovas e hidratação com hora marcada.',
+      deals:[{id:'esteio-salao',discount:15,terms:'em cortes e hidratação',products:'Cortes e hidratação',rule:'Agendamento obrigatório.'}]
+    },
+    {
+      name:'Açaí Tamandaré', category:'Açaí', type:'Açaí', city:'Esteio, RS',
+      address:'Avenida Presidente Vargas, 760', neighborhood:'Tamandaré', km:'2,3', openHour:12, closeHour:22,
+      description:'Tigelas de açaí com frutas e granola.',
+      deals:[{id:'esteio-acai',discount:20,terms:'em tigelas de 500 ml',products:'Tigelas de açaí',rule:'Adicionais cobrados à parte.'}]
+    },
+    {
+      name:'Pizzaria São José', category:'Pizzarias', type:'Pizza', city:'São Leopoldo, RS',
+      address:'Rua Independência, 330', neighborhood:'São José', km:'2,1', openHour:18, closeHour:23,
+      photo:'pizza2', description:'Pizzas de forno e massas da casa.',
+      deals:[{id:'sl-pizza',discount:18,terms:'em pizzas grandes',products:'Pizzas grandes',rule:'Válido no salão ou retirada.'}]
+    },
+    {
+      name:'Academia Rio dos Sinos', category:'Academias', type:'Musculação', city:'São Leopoldo, RS',
+      address:'Avenida João Corrêa, 540', neighborhood:'Centro', km:'1,5', openHour:6, closeHour:22,
+      photo:'1534438327276-14e5300c3a48', description:'Musculação e aulas coletivas.',
+      deals:[{id:'sl-gym',discount:20,terms:'na mensalidade',products:'Plano mensal',rule:'Válido para novos alunos.'}]
+    },
+    {
+      name:'Pet Gravataí', category:'Pet shops', type:'Banho e tosa', city:'Gravataí, RS',
+      address:'Avenida Dorival Cândido de Oliveira, 1500', neighborhood:'Centro', km:'1,7', openHour:8, closeHour:18,
+      photo:'pets', description:'Banho, tosa e produtos para cães e gatos.',
+      deals:[{id:'grava-pet',discount:15,terms:'no banho',products:'Banho convencional',rule:'Agendamento pelo estabelecimento.'}]
+    },
+    {
+      name:'Restaurante Parque dos Anjos', category:'Restaurantes', type:'Comida caseira', city:'Gravataí, RS',
+      address:'Rua Ari José Valle, 88', neighborhood:'Parque dos Anjos', km:'3,0', openHour:11, closeHour:15,
+      photo:'lunch', description:'Almoço caseiro com buffet de saladas.',
+      deals:[{id:'grava-almoco',discount:15,terms:'no buffet',products:'Buffet por quilo',rule:'Bebidas cobradas à parte.'}]
+    },
+    {
+      name:'Barbearia Cachoeirinha', category:'Barbearias', type:'Barbearia', city:'Cachoeirinha, RS',
+      address:'Avenida General Flores da Cunha, 1020', neighborhood:'Centro', km:'1,3', openHour:9, closeHour:20,
+      photo:'1585747860715-2ba37e788b70', description:'Cortes clássicos e barba com hora marcada.',
+      deals:[{id:'cach-barba',discount:20,terms:'no corte',products:'Corte com máquina ou tesoura',rule:'Agende o horário antes da visita.'}]
+    },
+    {
+      name:'Lavagem Vila City', category:'Lava-rápidos', type:'Lavagem automotiva', city:'Cachoeirinha, RS',
+      address:'Rua Espírito Santo, 245', neighborhood:'Vila City', km:'2,4', openHour:8, closeHour:18,
+      photo:'wash', description:'Lavagem externa e higienização interna.',
+      deals:[{id:'cach-lavagem',discount:18,terms:'na lavagem simples',products:'Lavagem externa',rule:'Válido para carros de passeio.'}]
     }
   ]
   const slug = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0, 24)

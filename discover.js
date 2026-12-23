@@ -92,7 +92,7 @@ function resetFilters(){
   query=''
 }
 function districtSelect(){
-  return `<select aria-label="Bairro" data-filter="district"><option value="">Todos os bairros</option>${areaDistricts().map(n=>`<option ${n===district?'selected':''}>${escapeHTML(n)}</option>`).join('')}</select>`
+  return `<select aria-label="Bairro" data-filter="district"><option value="">Todos os bairros</option>${areaDistricts().map(n=>`<option value="${escapeHTML(n.key)}" ${n.key===district||n.neighborhood===district?'selected':''}>${escapeHTML(n.label)}</option>`).join('')}</select>`
 }
 function categoryTiles(){
   return Object.entries(categories).slice(0,expanded?Infinity:8).map(([label,key])=>
@@ -100,7 +100,7 @@ function categoryTiles(){
 }
 function topBar(){
   return `<header class="top">${logo()}<div class="tools">${cityButton()}<a href="#beneficios" aria-label="Favoritos">${icon('heart')}</a><a class="notify" href="#avisos" aria-label="Notificações">${icon('bell')}</a></div></header>
-  <div class="lookup">${search()}<small>${city===nationwide?'Ofertas e empresas de todo o Brasil':'Ofertas e empresas da sua cidade'}</small></div>`
+  <div class="lookup">${search()}<small>${city===nationwide?'Todas as lojas, cidades e bairros':'Lojas da sua região, cidades e bairros vizinhos'}</small></div>`
 }
 function home(){
   const st = typeof platformConfig!=='undefined' ? platformConfig.state : null
@@ -187,12 +187,13 @@ function results(){
     main.querySelector('#nearby').innerHTML=''
     main.classList.toggle('searching',!!term)
   }
-  const matches=localOffers().filter(o=>
+  const place=placeFromTerm(term)
+  const matches=(term?searchPool():localOffers()).filter(o=>
     !o.hiddenByAdmin &&
-    (!district||o.neighborhood===district) &&
+    (place || matchDistrict(o)) &&
     (!listing||((category==='Todos'||category===o.category) && (!options.occasion||(Array.isArray(o.occasions)&&o.occasions.includes(options.occasion))) && (!+options.radius||km(o)<=options.radius) &&
     o.discount>=options.minimum && (!options.open||isOpen(o)) && (!options.saved||favorites.has(o.id)))) &&
-    normalize([o.name,o.category,o.type,o.products,o.neighborhood,deal(o)].join(' ')).includes(term))
+    (place || normalize([o.name,o.category,o.type,o.products,o.neighborhood,o.city,deal(o)].join(' ')).includes(term)))
   const companies=bestOffers(matches)
   const output=main.querySelector('#sections')
   if(listing)main.querySelector('#count').textContent=companies.length+(companies.length===1?' empresa':' empresas')
@@ -235,10 +236,10 @@ function results(){
     ? shelf('Empresas próximas',nearbyList,'','','distance')
     : `<section><div class="sectionTitle"><h2>Empresas próximas</h2><a href="#explorar">Explorar ${icon('right')}</a></div>
       <div class="nearbyGate">
-        <div><h3>Quer ver empresas perto de você?</h3><p>Ative a localização do dispositivo ou escolha sua cidade para ordenar por distância.</p></div>
+        <div><h3>Ative a localização para ver o que tem perto de você</h3><p>Com a localização ligada, o site encontra sua cidade e puxa os bairros. Você também pode buscar Canoas, Sapucaia ou outro lugar.</p></div>
         <div class="nearbyActions">
           <button type="button" class="nearbyBtn" data-enable-nearby>${icon('pin')} Ativar localização</button>
-          <button type="button" class="nearbyBtnGhost" data-action="city">Escolher cidade</button>
+          <button type="button" class="nearbyBtnGhost" data-action="city">Buscar cidade ou bairro</button>
         </div>
         <div id="nearbyStatus" class="nearbyStatus" role="status"></div>
       </div></section>`
@@ -271,9 +272,10 @@ function bindDiscovery(){
     if(term.length<1){suggest.hidden=true;suggest.innerHTML='';return}
     const seen=new Set()
     const items=[]
-    localOffers().forEach(o=>{
+    const pool=placeFromTerm(term) ? searchPool() : [...localOffers(), ...offers.filter(o=>normalize(branchCity(o)+' '+o.neighborhood).includes(term))]
+    pool.forEach(o=>{
       const hay=normalize([o.name,o.category,o.neighborhood,o.city,o.type].join(' '))
-      if(!hay.includes(term)) return
+      if(!hay.includes(term) && !placeFromTerm(term)) return
       const key=o.name+'|'+ (o.city||'')
       if(seen.has(key)) return
       seen.add(key)
@@ -282,7 +284,7 @@ function bindDiscovery(){
     const picks=items.slice(0,6)
     if(!picks.length){suggest.hidden=true;suggest.innerHTML='';return}
     suggest.hidden=false
-    suggest.innerHTML=picks.map(o=>`<button type="button" role="option" data-suggest="${escapeHTML(o.name)}"><strong>${escapeHTML(o.name)}</strong><small>${escapeHTML(o.category)} · ${escapeHTML(city===nationwide?(o.city||''):o.neighborhood)}</small></button>`).join('')
+    suggest.innerHTML=picks.map(o=>`<button type="button" role="option" data-suggest="${escapeHTML(o.name)}"><strong>${escapeHTML(o.name)}</strong><small>${escapeHTML(o.category)} · ${escapeHTML(o.neighborhood)} · ${escapeHTML((o.city||'').split(',')[0])}</small></button>`).join('')
   }
   field.oninput=()=>{query=field.value;pageSize=10;renderSuggest();results();if(query.trim().length===1) novaesMember.track?.('search')}
   field.onfocus=renderSuggest
@@ -337,7 +339,6 @@ document.addEventListener('click',e=>{
   }
   if('enableNearby' in data){
     chooseCity()
-    locate()
     return
   }
   if(data.occ){

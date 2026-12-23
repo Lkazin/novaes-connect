@@ -410,7 +410,7 @@ const accountScreens = (() => {
       </section>`:''}
       ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
       <div class="acPanel acList">
-        <button data-action="city">${icon('pin')}<span>Onde moro: ${escapeHTML(city)}${district?' · '+escapeHTML(district):''}</span>${icon('right')}</button>
+        <button data-action="city">${icon('pin')}<span>${typeof locReady!=='undefined'&&!locReady?'Ativar localização':`Onde estou: ${escapeHTML(city===nationwide?'Todos os lugares':city)}`} ${district?' · '+escapeHTML(districtLabel()):''}</span>${icon('right')}</button>
         ${row('#carteira','Assinatura e carteirinha','gift')}
         ${hasActivePaidPlan() && !cancelAtEnd && !isCorpOnly ? row('cancelMySub','Cancelar minha assinatura','tag') : ''}
         ${row('#qr','Meu QR Code','grid')}

@@ -744,20 +744,6 @@ const supabaseAdapter = (() => {
     })
   }
 
-  async function spinWeeklyRoulette() {
-    return request('/rest/v1/rpc/spin_weekly_roulette', {
-      method: 'POST',
-      body: '{}'
-    })
-  }
-
-  async function generateRouletteQr(spinId) {
-    return request('/rest/v1/rpc/generate_roulette_qr', {
-      method: 'POST',
-      body: JSON.stringify({ p_spin_id: spinId })
-    })
-  }
-
   async function getMyStoreLoyalty() {
     return request('/rest/v1/rpc/get_my_store_loyalty', {
       method: 'POST',
@@ -773,8 +759,8 @@ const supabaseAdapter = (() => {
         p_visit_goal: 8,
         p_prize_label: '',
         p_loyalty_paused: true,
-        p_roulette_enabled: !!payload.rouletteEnabled,
-        p_prizes: Array.isArray(payload.prizes) ? payload.prizes : []
+        p_roulette_enabled: false,
+        p_prizes: []
       })
     })
   }
@@ -979,8 +965,6 @@ const supabaseAdapter = (() => {
     getPublicLoyaltyCatalog,
     getStoreStampCounts,
     getMyClubPlay,
-    spinWeeklyRoulette,
-    generateRouletteQr,
     getMyStoreLoyalty,
     saveStoreLoyalty,
     getMyNotifications,
