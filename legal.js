@@ -1,7 +1,7 @@
 // Documentos legais oficiais do Novaes Connect by NovaesWeb (adequados à LGPD — Lei 13.709/2018)
 const legalDocs = (() => {
-  const updatedAt = '21/12/2026'
-  const termsVersion = '1.2'
+  const updatedAt = '23/12/2026'
+  const termsVersion = '1.3'
   const privacyVersion = '1.1'
 
   const termsHtml = `
@@ -15,8 +15,9 @@ const legalDocs = (() => {
       <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança via <strong>Supabase Auth</strong> e você é responsável por manter sua senha protegida.</p>
       <h3>4. Benefícios, planos, arrependimento e exclusão</h3>
       <ul>
-        <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas ou oferta de 1º mês promocional antes da cobrança integral. <strong>Antifraude:</strong> limitado a <strong>1 uso por pessoa, WhatsApp, e-mail normalizado e aparelho</strong> (contas duplicadas são bloqueadas automaticamente).</li>
-        <li>O acesso contínuo aos demais benefícios depende de assinatura ativa (ex.: plano individual de <strong>R$ 12,00/mês</strong>, ou valor vigente na plataforma) com pagamento confirmado pelo provedor autorizado.</li>
+        <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas. A oferta de entrada é <strong>15 dias por R$ 4,90</strong>, válida só na primeira assinatura. <strong>Antifraude:</strong> limitado a <strong>1 uso por pessoa, WhatsApp, e-mail normalizado e aparelho</strong> (contas duplicadas são bloqueadas automaticamente).</li>
+        <li>O acesso contínuo aos demais benefícios depende de assinatura ativa (ex.: plano individual de <strong>R$ 13,90/mês</strong>, anual de <strong>R$ 152,90</strong> com 1 mês grátis, ou valor vigente na plataforma) com pagamento confirmado pelo provedor autorizado. Funcionário de empresa conveniada pode assinar com 20% de desconto.</li>
+        <li>O associado com plano ativo pode usar até <strong>6 (seis) cupons por mês</strong>, com no máximo <strong>1 (um) cupom por loja no mesmo mês</strong>. Ofertas de primeira compra valem uma única vez. O saldo mensal volta no dia 1.</li>
         <li><strong>Direito de arrependimento (CDC, Art. 49):</strong> em contratações online, o consumidor pode solicitar cancelamento em até <strong>7 (sete) dias corridos</strong> após o pagamento da primeira assinatura.</li>
         <li><strong>Exclusão de conta com plano ativo:</strong> ao solicitar exclusão em <em>Meu Perfil → Excluir minha conta</em>, quem possui plano ativo não perde os dias já pagos — a conta continua funcionando até o fim do período e é <strong>excluída automaticamente após o vencimento</strong>, sem renovação.</li>
         <li>Os valores e regras de planos podem ser atualizados pela NovaesWeb, respeitando sempre os ciclos já contratados.</li>
@@ -33,7 +34,7 @@ const legalDocs = (() => {
       <ul>
         <li>Cada QR Code ou código numérico é <strong>individual, temporário e de uso único</strong>.</li>
         <li><strong>Várias pessoas na mesa (ex.: 5 amigos):</strong> todas podem aproveitar o desconto, <strong>desde que cada pessoa apresente e valide o seu próprio QR Code individual</strong> no seu celular (não é permitido usar 1 código para a mesa inteira).</li>
-        <li>Cada oferta exibe claramente seu <strong>limite por cliente</strong> (uso único, diário, semanal ou mensal), <strong>dias permitidos</strong> e <strong>horário de utilização</strong>.</li>
+        <li>Cada oferta exibe claramente seu <strong>limite por cliente</strong> (uso único ou mensal), <strong>dias permitidos</strong> e <strong>horário de utilização</strong>. A regra do clube prevalece: até 6 cupons por mês e 1 cupom por loja no mês.</li>
         <li>É proibido tentar reutilizar, fraudar ou compartilhar códigos de benefício.</li>
       </ul>
       <h3>7. Responsabilidade das lojas parceiras</h3>
@@ -98,8 +99,8 @@ const legalDocs = (() => {
       <ul>
         <li><strong>Separação Admin × Lojista:</strong> a NovaesWeb cuida das imagens, categorias, aprovação/pausa de lojas, planos, leads e suporte; o lojista define seus descontos, produtos participantes e regras da oferta.</li>
         <li><strong>Padrão de qualidade:</strong> a NovaesWeb pode solicitar ajuste de imagem ou pausar lojas/ofertas com informações enganosas, fotos impróprias ou reclamações recorrentes.</li>
-        <li><strong>1º cupom grátis + assinatura:</strong> novos consumidores podem testar 1 benefício grátis (quando ativo); depois, o uso contínuo depende de assinatura confirmada (R$ 12,00/mês ou plano vigente).</li>
-        <li><strong>Separação financeira:</strong> todo o valor das vendas realizadas na loja pertence <strong>100% ao lojista parceiro</strong> (sem comissão da Novaes Connect). Já a mensalidade do aplicativo (ex.: <strong>R$ 12,00/mês</strong>) pertence <strong>exclusivamente à Novaes Connect / NovaesWeb</strong> e não tem vínculo com o faturamento das lojas.</li>
+        <li><strong>1º cupom grátis + assinatura:</strong> novos consumidores podem testar 1 benefício grátis (quando ativo); depois, o uso contínuo depende de assinatura confirmada (R$ 13,90/mês ou plano vigente), com até 6 cupons por mês e 1 cupom por loja no mês.</li>
+        <li><strong>Separação financeira:</strong> todo o valor das vendas realizadas na loja pertence <strong>100% ao lojista parceiro</strong> (sem comissão da Novaes Connect). Já a mensalidade do aplicativo (ex.: <strong>R$ 13,90/mês</strong>) pertence <strong>exclusivamente à Novaes Connect / NovaesWeb</strong> e não tem vínculo com o faturamento das lojas.</li>
         <li><strong>Privacidade e LGPD:</strong> sugestões enviadas na aba <em>Sugestões</em> são 100% privadas (nunca aparecem no site) e não exigimos CPF sem necessidade legal.</li>
       </ul>
     </div>`

@@ -47,29 +47,29 @@ const offers = (() => {
   const center='Centro', north='Berto Círio', south='Califórnia'
   const branches = [
     {
-      name:'Pizzaria Marco Zero', category:'Pizzarias', type:'Pizza artesanal',
+      name:'Pizzaria Marco Zero', category:'Pizzarias', type:'Pizza artesanal', founding:true,
       address:'Rua das Fornalhas, 80', neighborhood:center, km:'1,2', openHour:17, closeHour:23,
       photo:'1574071318508-1cdbab80d002', gallery:['pizza2','pizza3'],
       description:'Massas de longa fermentação e pizzas assadas em forno a lenha.',
       deals:[
         {id:'pizza',discount:20,terms:'em pizzas artesanais',products:'Pizzas médias e grandes',rule:'Válido para consumo no salão ou retirada no balcão.'},
-        {id:'pizza-dupla',discount:25,terms:'no combo para dois',products:'Pizza grande de dois sabores com duas bebidas',rule:'Escolha sabores tradicionais e consuma no salão.',min:75,photo:'pizza2'}
+        {id:'pizza-dupla',discount:25,terms:'no combo para dois',products:'Pizza grande de dois sabores com duas bebidas',rule:'Escolha sabores tradicionais e consuma no salão.',min:75,photo:'pizza2',clubExclusive:true}
       ]
     },
     {
-      name:'Burger Área Verde', category:'Hamburguerias', type:'Hambúrguer artesanal',
+      name:'Burger Área Verde', category:'Hamburguerias', type:'Hambúrguer artesanal', founding:true,
       address:'Rua das Acácias, 102', neighborhood:north, km:'1,7', openHour:11, closeHour:23,
       photo:'burger', gallery:['burger2'], description:'Hambúrgueres grelhados na hora com molhos da casa e opções vegetarianas.',
       deals:[{id:'burger',allowedStart:'11:00',allowedEnd:'23:00',discount:30,terms:'na primeira compra',products:'Hambúrgueres artesanais',rule:'Válido para um lanche individual, sem extras.',first:true}]
     },
     {
-      name:'Academia Evolution', category:'Academias', type:'Musculação e fitness',
+      name:'Academia Evolution', category:'Academias', type:'Musculação e fitness', founding:true,
       address:'Alameda do Esporte, 203', neighborhood:center, km:'1,4', openHour:6, closeHour:23,
       photo:'1534438327276-14e5300c3a48', description:'Musculação, treinos funcionais e aulas coletivas com acompanhamento.',
       deals:[{id:'iron',discount:50,terms:'na primeira mensalidade',products:'Plano mensal individual',rule:'A matrícula é cobrada separadamente.',first:true}]
     },
     {
-      name:'Açaí Tropical', category:'Açaí', type:'Açaí e cremes',
+      name:'Açaí Tropical', category:'Açaí', type:'Açaí e cremes', founding:true,
       address:'Rua dos Frutos, 42', neighborhood:south, km:'1,6', openHour:12, closeHour:22,
       description:'Tigelas de açaí com frutas frescas, cremes e granola crocante.',
       deals:[{id:'acai',discount:25,terms:'em todos os açaís',products:'Tigelas de 300, 500 e 700 ml',rule:'Adicionais são cobrados à parte.'}]
@@ -93,7 +93,7 @@ const offers = (() => {
       deals:[{id:'lavagem',discount:20,terms:'na lavagem',products:'Lavagem externa simples',rule:'Válido para carros de passeio, sem polimento.'}]
     },
     {
-      name:'Café Central', category:'Cafeterias', type:'Cafeteria',
+      name:'Café Central', category:'Cafeterias', type:'Cafeteria', founding:true,
       address:'Praça do Encontro, 9', neighborhood:center, km:'0,5', openHour:7, closeHour:20,
       photo:'coffee2',gallery:['cafe','bread'],description:'Cafés especiais de torra artesanal e pães frescos para acompanhar.',
       deals:[{id:'cafe',allowedStart:'08:00',allowedEnd:'17:00',discount:15,terms:'em cafés especiais',products:'Espresso, cappuccino e café coado',rule:'Apenas bebidas preparadas na hora.'}]
@@ -102,7 +102,7 @@ const offers = (() => {
       name:'Restaurante Sabor da Casa', category:'Restaurantes', type:'Cozinha brasileira',
       address:'Travessa do Sabor, 265', neighborhood:center, km:'0,9', openHour:11, closeHour:15,
       photo:'lunch', gallery:['bistro'],description:'Almoço caseiro com buffet de saladas, pratos quentes e grelhados.',
-      deals:[{id:'almoco',discount:20,terms:'no almoço',products:'Buffet por quilo',rule:'Bebidas e sobremesas são cobradas separadamente.'}]
+      deals:[{id:'almoco',discount:20,terms:'no almoço',products:'Buffet por quilo',rule:'Bebidas e sobremesas são cobradas separadamente.',clubExclusive:true}]
     },
     {
       name:'Sorveteria Polar', category:'Sorveterias', type:'Sorveteria artesanal',
@@ -251,7 +251,7 @@ const offers = (() => {
     reviewCount: business.reviewCount || (18 + slug(business.name).length * 3),
     demo: true,
     occasions: [...(categoryOccasions[business.category] || ['diaadia'])],
-    limit:deal.first ? 'Uma vez por associado' : 'Uma vez por dia por associado',
+    limit:deal.first ? 'Uma vez por associado' : 'Uma vez por mês por associado',
     ...deal
   })))
 })()

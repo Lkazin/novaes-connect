@@ -2,7 +2,7 @@
 let useBenefit, accountStatus
 const accountScreens = (() => {
   // Configuração lida dinamicamente do Admin (platformConfig) quando disponível
-  const fallbackConfig = { monthlyCents: 1200, annualCents: 12000, freeCouponsLimit: 1 }
+  const fallbackConfig = { monthlyCents: 1390, annualCents: 15290, firstMonthPromoCents: 490, introTrialDays: 15, freeCouponsLimit: 1, monthlyCouponCap: 6, storeMonthlyLimit: 1 }
   const planConfig = new Proxy(fallbackConfig, {
     get(target, prop) {
       if (typeof platformConfig !== 'undefined' && prop in platformConfig.state) return platformConfig.state[prop]
@@ -22,7 +22,9 @@ const accountScreens = (() => {
   let ledger = [], timer, pollTimer, billPollTimer, perkTimer, perkIdx = 0, economyLoaded = false, economyLoading = false
   let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false, cancelAtEnd = false
   let myRefData = null, refLoaded = false
-  let corpBenefit = null, ownsCorporate = false, myCorpOwned = null, corpOwnedLoaded = false
+  let corpBenefit = null, corpDiscount = null, ownsCorporate = false, myCorpOwned = null, corpOwnedLoaded = false
+  let commercialOffer = null, commercialLoaded = false, familyInviteCode = ''
+  let couponAllowance = null, couponAllowanceLoaded = false
   let publicCorp = { show_plans_on_site: false, allow_employee_signup: false, plans: [], companies: [] }, publicCorpLoaded = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = '', memberAvatar = '', memberUid = ''
   // Captura automaticamente ?ref=NC-XXXXXX quando o amigo abre o link compartilhado
@@ -182,6 +184,19 @@ const accountScreens = (() => {
       }
     } catch {}
   }
+  async function syncCommercialOffer(force = false) {
+    if (commercialLoaded && !force) return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getMyCommercialOffer) return
+    try {
+      const res = await supabaseAdapter.getMyCommercialOffer()
+      if (res?.ok) {
+        commercialOffer = res
+        commercialLoaded = true
+        if (res.annual_cents && typeof platformConfig !== 'undefined') platformConfig.state.annualCents = res.annual_cents
+        if (main.matches('.carteira,.perfil')) render()
+      }
+    } catch {}
+  }
   async function syncMyCorporate(force = false) {
     if (!signed || (corpOwnedLoaded && !force)) return
     if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token || !supabaseAdapter.getMyCorporateDashboard) return
@@ -194,6 +209,7 @@ const accountScreens = (() => {
         ownsCorporate = !!myCorpOwned
         if (res.employee_benefit?.active) {
           corpBenefit = res.employee_benefit
+          corpDiscount = null
           if (paymentStatus !== 'active') {
             paymentStatus = 'active'
             plan = 'Empresarial'
@@ -201,6 +217,7 @@ const accountScreens = (() => {
           }
         } else {
           corpBenefit = null
+          corpDiscount = res.employee_benefit?.discount ? res.employee_benefit : null
         }
         corpOwnedLoaded = true
         if (main.matches('.perfil,.carteira')) render()
@@ -216,6 +233,7 @@ const accountScreens = (() => {
         myPayments = Array.isArray(res.payments) ? res.payments : []
         ownsCorporate = !!res.owns_corporate || !!myCorpOwned
         corpBenefit = res.corporate_benefit?.active ? res.corporate_benefit : null
+        corpDiscount = res.corporate_benefit?.discount ? res.corporate_benefit : corpDiscount
         const sub = res.subscription
         if (sub?.status === 'active' && (!sub.current_period_end || new Date(sub.current_period_end).getTime() > Date.now())) {
           paymentStatus = 'active'
@@ -314,8 +332,29 @@ const accountScreens = (() => {
     } catch {}
     economyLoading = false
   }
+  async function syncCouponAllowance(force = false) {
+    if (!signed || (couponAllowanceLoaded && !force)) return
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()?.access_token || !supabaseAdapter.getMyCouponAllowance) return
+    try {
+      const owner = memberUid
+      const res = await supabaseAdapter.getMyCouponAllowance()
+      if (!signed || owner !== memberUid) return
+      if (res?.ok) {
+        couponAllowance = res
+        couponAllowanceLoaded = true
+        if (main.matches('.qr,.carteira,.perfil')) render()
+      }
+    } catch {}
+  }
+  const couponMonthNote = () => {
+    if (!hasActivePaidPlan()) return ''
+    const cap = couponAllowance?.cap || planConfig.monthlyCouponCap || 6
+    const remaining = Number.isFinite(couponAllowance?.remaining) ? couponAllowance.remaining : cap
+    return `<p class="acFreeTag"><span>${remaining} de ${cap} cupons neste mês</span><span>1 cupom por loja · o saldo volta no dia 1</span></p>`
+  }
+  const storeUsedThisMonth = name => Array.isArray(couponAllowance?.used_stores) && couponAllowance.used_stores.includes(name)
   setTimeout(() => syncPublicCorporate(false), 180)
-  if (signed) setTimeout(() => { syncProfileAvatar(); syncRealEconomy(false); syncMyCorporate(false); syncRealBilling(false).then(() => { if (paymentStatus === 'pending') checkPaymentNow(false) }) }, 120)
+  if (signed) setTimeout(() => { syncProfileAvatar(); syncRealEconomy(false); syncCouponAllowance(false); syncMyCorporate(false); syncRealBilling(false).then(() => { if (paymentStatus === 'pending') checkPaymentNow(false) }) }, 120)
   const hasActivePaidPlan = () => signed && ((plan && paymentStatus === 'active') || !!corpBenefit?.active)
   const canUseFreeCoupon = () => signed && !hasActivePaidPlan() && freeCouponsUsed < planConfig.freeCouponsLimit
   const canGenerateQr = () => hasActivePaidPlan() || canUseFreeCoupon()
@@ -388,12 +427,14 @@ const accountScreens = (() => {
         ${signed?row('logout','Sair da conta','back'):''}
         ${signed && !deletionScheduledFor?row('delete','Excluir minha conta','tag'):''}
       </div>
+      ${signed && hasActivePaidPlan() ? familyBoxHtml() : ''}
       <div class="acPanel acPartnerCta">
         <div>
-          <strong>Tem uma empresa? É 100% grátis para entrar!</strong>
-          <p>Você não paga nada para divulgar sua loja, ganha marketing local e atrai novos clientes todos os dias.</p>
+          <strong>Duas portas para empresas</strong>
+          <p>A loja entra de graça para oferecer desconto. A empresa pode pagar as vagas da equipe ou só liberar 20% na mensalidade do funcionário.</p>
         </div>
-        <a class="acMain" href="#seja-parceiro">Cadastrar minha empresa grátis</a>
+        <a class="acMain" href="#seja-parceiro">Sou loja · entrar grátis</a>
+        <a class="acLink" href="#beneficio-empresa">Sou empresa · benefício para funcionários</a>
         <a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro · Acessar portal</a>
         ${ownsCorporate ? '<a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Abrir painel RH da empresa</a>' : ''}
       </div>`)
@@ -490,19 +531,46 @@ const accountScreens = (() => {
   }
   function join() {
     const freeNote = planConfig.freeCouponsLimit > 0
-      ? `<p class="acFreeTag"><span>1º cupom grátis para testar</span><span>Depois ${money(planConfig.monthlyCents/100)}/mês</span></p>`
-      : `<p class="acFreeTag"><span>Acesso aos cupons</span><span>${money(planConfig.monthlyCents/100)}/mês após pagamento confirmado</span></p>`
+      ? `<p class="acFreeTag"><span>1º cupom grátis para testar</span><span>15 dias por ${money((planConfig.firstMonthPromoCents||490)/100)} · depois ${money(planConfig.monthlyCents/100)}/mês</span></p>`
+      : `<p class="acFreeTag"><span>Acesso aos cupons</span><span>15 dias por ${money((planConfig.firstMonthPromoCents||490)/100)} · depois ${money(planConfig.monthlyCents/100)}/mês</span></p>`
     return `<section class="acPanel acHero">${logo(true)}<h2>O clube na sua mão</h2>
       <p>Escolha uma oferta e apresente seu código no caixa. Acompanhe cada desconto em Minha Economia.</p>${freeNote}</section>
       ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}
       <section class="acPanel acGuestSteps"><h2>Como usar</h2><ol><li><b>Escolha uma oferta</b> no Explorar</li><li><b>Gere o QR Code</b> desta tela</li><li><b>Mostre no caixa</b> para receber o desconto</li></ol></section>`
   }
+  function familyBoxHtml() {
+    if (signed && hasActivePaidPlan() && !familyInviteCode) {
+      setTimeout(() => {
+        supabaseAdapter.getOrCreateFamilyInvite?.().then(res => {
+          if (res?.ok && res.invite_code) { familyInviteCode = res.invite_code; if (main.matches('.perfil,.carteira')) render() }
+        }).catch(() => {})
+      }, 40)
+    }
+    return `<section class="acPanel">
+      <strong>Combo família</strong>
+      <p>Quem já assina pode liberar 10% na mensalidade de um familiar. O familiar cria a conta, informa o código e assina com desconto.</p>
+      ${familyInviteCode ? `<p>Seu código: <strong class="nc-code">${escapeHTML(familyInviteCode)}</strong></p>
+        <button type="button" class="acLink" data-account="copyFamily">Copiar código da família</button>` : `<p><small>O código aparece assim que a assinatura estiver ativa.</small></p>`}
+      <form class="acForm" id="joinFamilyForm" style="display:grid;gap:8px;margin-top:10px">
+        <input type="text" name="code" maxlength="16" placeholder="Código da família (FAM-XXXXXX)" style="text-transform:uppercase">
+        <button type="submit" class="acMain">Ativar combo família</button>
+      </form>
+    </section>`
+  }
   function plans() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
+    if (!commercialLoaded) setTimeout(() => syncCommercialOffer(false), 80)
     const usedAll = freeCouponsUsed >= planConfig.freeCouponsLimit
-    const monthlyVal = money(planConfig.monthlyCents / 100)
+    const employeeOn = !!(commercialOffer?.employee_discount || corpDiscount)
+    const familyOn = !!commercialOffer?.family_eligible
+    const monthlyCentsNow = employeeOn ? (commercialOffer?.employee_cents || 1112) : familyOn ? (commercialOffer?.family_cents || 1251) : planConfig.monthlyCents
+    const monthlyVal = money(monthlyCentsNow / 100)
+    const publicMonthlyVal = money(planConfig.monthlyCents / 100)
     const annualVal = money(planConfig.annualCents / 100)
     const annualEquiv = money(planConfig.annualCents / 1200)
+    const trialVal = money((commercialOffer?.trial_cents || planConfig.firstMonthPromoCents || 490) / 100)
+    const trialDays = commercialOffer?.trial_days || planConfig.introTrialDays || 15
+    const showTrial = !employeeOn && !familyOn && (!signed || !commercialOffer || commercialOffer.trial_available)
 
     if (activeCheckout) {
       const hasPix = !!activeCheckout.pix_qr_code
@@ -538,9 +606,12 @@ const accountScreens = (() => {
       const isCorp = !!corpPlan || selectedPlanCode.startsWith('corporate_')
       const isAnnual = selectedPlanCode === 'individual_annual'
       const isTest = selectedPlanCode === 'test_pix_5'
-      const amountTxt = corpPlan ? money((corpPlan.price_cents || 8990) / 100) : isTest ? 'R$ 5,00' : isAnnual ? annualVal : monthlyVal
-      const cycleTxt = isTest ? 'único' : isAnnual ? '/ano' : '/mês'
-      const badgeTxt = corpPlan ? `PLANO EMPRESARIAL · ATÉ ${corpPlan.max_seats || 10} FUNCIONÁRIOS` : isTest ? 'TESTE PIX · SANDBOX/REAL' : isAnnual ? 'PLANO ANUAL · 2 MESES GRÁTIS' : 'PLANO MENSAL · MAIS POPULAR'
+      const isTrial = selectedPlanCode === 'trial_15'
+      const isEmployee = selectedPlanCode === 'employee_monthly'
+      const isFamily = selectedPlanCode === 'family_monthly' || selectedPlanCode === 'family_employee_monthly'
+      const amountTxt = corpPlan ? money((corpPlan.price_cents || 8990) / 100) : isTest ? 'R$ 5,00' : isTrial ? trialVal : isAnnual ? annualVal : monthlyVal
+      const cycleTxt = isTest || isTrial ? 'único' : isAnnual ? '/ano' : '/mês'
+      const badgeTxt = corpPlan ? `PLANO EMPRESARIAL · ATÉ ${corpPlan.max_seats || 10} FUNCIONÁRIOS` : isTest ? 'TESTE PIX · SANDBOX/REAL' : isTrial ? `OFERTA DE ENTRADA · ${trialDays} DIAS` : isAnnual ? 'PLANO ANUAL · 1 MÊS GRÁTIS' : isEmployee ? 'FUNCIONÁRIO CONVENIADO · 20% OFF' : isFamily ? 'COMBO FAMÍLIA · 10% OFF' : 'PLANO MENSAL · MAIS POPULAR'
       const defaultPay = isTest ? 'PIX' : 'CREDIT_CARD'
       const payOpt = (val, iconTxt, title, desc, tag = '') => `
         <label class="ckPayOpt${defaultPay === val ? ' isSel' : ''}">
@@ -561,7 +632,7 @@ const accountScreens = (() => {
           <div class="ckHeroPriceRow">
             <div>
               <div class="ckHeroPrice"><b>${amountTxt}</b><span>${cycleTxt}</span></div>
-              ${corpPlan ? `<small class="ckHeroSub">Benefício corporativo para até <strong>${corpPlan.max_seats || 10} colaboradores</strong> com painel RH e código exclusivo.</small>` : isAnnual ? `<small class="ckHeroSub">Equivale a apenas <strong>${annualEquiv}/mês</strong> · Você economiza 2 meses</small>` : isTest ? `<small class="ckHeroSub">Valor mínimo do Asaas para validar pagamento e liberação automática.</small>` : `<small class="ckHeroSub">Acesso ilimitado a todas as ofertas ativas do clube.</small>`}
+              ${corpPlan ? `<small class="ckHeroSub">Benefício corporativo para até <strong>${corpPlan.max_seats || 10} colaboradores</strong> com painel RH e código exclusivo.</small>` : isAnnual ? `<small class="ckHeroSub">Equivale a apenas <strong>${annualEquiv}/mês</strong> · Você economiza 1 mês</small>` : isTrial ? `<small class="ckHeroSub">${trialDays} dias de acesso por ${trialVal}. Depois segue a mensalidade de <strong>${monthlyVal}/mês</strong>.</small>` : isTest ? `<small class="ckHeroSub">Valor mínimo do Asaas para validar pagamento e liberação automática.</small>` : `<small class="ckHeroSub">Até ${planConfig.monthlyCouponCap || 6} cupons por mês, 1 por loja.</small>`}
             </div>
           </div>
           <div class="ckPerksStrip">
@@ -631,7 +702,7 @@ const accountScreens = (() => {
     const corpJoinBoxHtml = publicCorp.allow_employee_signup
       ? `<section class="acPanel" style="border-color:#d8c4f8;background:linear-gradient(180deg,#fff,#faf6ff)">
           <strong>🏢 Trabalha em empresa conveniada?</strong>
-          <p style="margin:4px 0 10px;font-size:13px">Se sua empresa paga o plano corporativo, selecione a empresa e ative o código do RH:</p>
+          <p style="margin:4px 0 10px;font-size:13px">Se a empresa paga as vagas, o código libera o clube. Se for convênio, o código libera 20% na mensalidade:</p>
           <form class="acForm" id="joinCorpCodeForm" style="display:grid;gap:10px">
             ${publicCorp.companies.length ? `<select name="companyId" required>
               <option value="">Selecione sua empresa…</option>
@@ -649,21 +720,33 @@ const accountScreens = (() => {
         ${logo(true)}
         <h2>Como funciona o Clube</h2>
         <p>${planConfig.freeCouponsLimit>0&&!usedAll?'Teste seu 1º cupom grátis! Depois, assine para continuar economizando em todas as lojas parceiras.':'Use descontos exclusivos no comércio local pagando apenas uma mensalidade simbólica — 100% da sua compra na loja fica com o comerciante.'}</p>
-        <p class="acFreeTag">${monthlyVal}/mês · Cancele quando quiser · Garantia de 7 dias</p>
+        <p class="acFreeTag">${showTrial ? `${trialDays} dias por ${trialVal} · depois ` : ''}${monthlyVal}/mês · Cancele quando quiser · Garantia de 7 dias</p>
       </section>
+      ${showTrial ? `<section class="acPanel planCard isFeatured">
+        <div class="planTop"><span class="planBadge">COMECE AGORA</span><span class="planCycle">${trialDays} dias</span></div>
+        <div class="planPrice"><b>${trialVal}</b><span>/${trialDays} dias</span></div>
+        <ul class="planPerks">
+          <li>Acesso completo ao clube por ${trialDays} dias</li>
+          <li>Depois segue ${publicMonthlyVal}/mês, sem fidelidade</li>
+          <li>Vale só na primeira assinatura</li>
+        </ul>
+        ${action('Trial15', `Começar ${trialDays} dias por ${trialVal}`, true)}
+      </section>` : ''}
+      ${employeeOn ? `<section class="acPanel"><strong>Convênio ${escapeHTML(commercialOffer?.employee_company || corpDiscount?.company_name || 'da sua empresa')}</strong><p>Sua mensalidade sai por ${monthlyVal}, com 20% de desconto.</p></section>` : ''}
+      ${familyOn ? `<section class="acPanel"><strong>Combo família ativo</strong><p>Sua mensalidade sai por ${monthlyVal}, com 10% de desconto.</p></section>` : ''}
       <div class="planGrid">
-        <section class="acPanel planCard isFeatured">
-          <div class="planTop"><span class="planBadge">MAIS POPULAR</span><span class="planCycle">Mensal</span></div>
+        <section class="acPanel planCard${showTrial ? '' : ' isFeatured'}">
+          <div class="planTop"><span class="planBadge">${employeeOn ? 'CONVENIADO' : familyOn ? 'FAMÍLIA' : 'MAIS POPULAR'}</span><span class="planCycle">Mensal</span></div>
           <div class="planPrice"><b>${monthlyVal}</b><span>/mês</span></div>
           <ul class="planPerks">
-            <li>Cupons ilimitados em lojas parceiras</li>
+            <li>Até ${planConfig.monthlyCouponCap || 6} cupons por mês, 1 por loja</li>
             <li>Cartão automático ou Pix mensal</li>
             <li>Cancele quando quiser (sem multa)</li>
           </ul>
-          ${action('Mensal','Assinar Mensal',true)}
+          ${action('Mensal', employeeOn || familyOn ? `Assinar por ${monthlyVal}` : 'Assinar Mensal', !showTrial)}
         </section>
         <section class="acPanel planCard">
-          <div class="planTop"><span class="planBadge isSave">2 MESES GRÁTIS</span><span class="planCycle">Anual</span></div>
+          <div class="planTop"><span class="planBadge isSave">1 MÊS GRÁTIS</span><span class="planCycle">Anual</span></div>
           <div class="planPrice"><b>${annualVal}</b><span>/ano</span></div>
           <small class="planEquiv">Equivale a apenas <b>${annualEquiv}/mês</b></small>
           <ul class="planPerks">
@@ -689,7 +772,14 @@ const accountScreens = (() => {
         <button type="button" class="planTestBtn" data-account="useFree">Usar grátis</button>
       </section>`:''}
       ${corpJoinBoxHtml}
+      ${signed ? familyBoxHtml() : ''}
       ${corpPlansHtml}
+      <section class="acPanel acPartnerCta">
+        <strong>Empresa ou loja?</strong>
+        <p>Loja entra grátis. Empresa pode pagar as vagas ou liberar 20% para o funcionário assinar.</p>
+        <a class="acMain" href="#seja-parceiro">Sou loja</a>
+        <a class="acLink" href="#beneficio-empresa">Sou empresa</a>
+      </section>
       <p class="planTrustNote">🔒 Pagamento processado com segurança pelo <strong>Asaas</strong> · Sem fidelidade · Garantia CDC de 7 dias</p>`
   }
   function nextPerkHtml() {
@@ -784,6 +874,7 @@ const accountScreens = (() => {
   function wallet() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
     if (signed && !economyLoaded) setTimeout(() => syncRealEconomy(false), 120)
+    if (signed && !couponAllowanceLoaded) setTimeout(() => syncCouponAllowance(false), 140)
     const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : new Date(Date.now()+(plan==='Anual'?365:30)*86400000).toLocaleDateString('pt-BR')
     const totalSaved = money(ledger.reduce((s, r) => s + (r.saving || 0), 0) / 100)
     const payStatusLbl = { pending:'Pendente', confirmed:'Pago', overdue:'Atrasado', refunded:'Estornado', canceled:'Cancelado' }
@@ -840,9 +931,10 @@ const accountScreens = (() => {
       </section>
       <div class="vipStats">
         <div class="acPanel"><small>Economia total</small><strong class="acGreen">${totalSaved}</strong></div>
-        <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
+        <div class="acPanel"><small>Cupons neste mês</small><strong>${couponAllowance?.used ?? 0}/${couponAllowance?.cap || planConfig.monthlyCouponCap || 6}</strong></div>
         <div class="acPanel"><small>Status</small><strong class="acGreen">${cancelAtEnd?'Ativo*':'Ativo'}</strong></div>
       </div>
+      ${couponMonthNote()}
       ${referralBarHtml()}
       ${nextPerkHtml()}
       ${link('qr','Gerar QR Code agora',true)}
@@ -919,6 +1011,7 @@ const accountScreens = (() => {
             }
             activeToken = null; expires = 0; economyLoaded = false
             syncRealEconomy(true)
+            syncCouponAllowance(true)
             render()
           } else if (st?.status === 'expired' || st?.status === 'cancelled') {
             clearInterval(timer); clearInterval(pollTimer)
@@ -936,6 +1029,7 @@ const accountScreens = (() => {
       <p>${confirmed.originalCents?`Original: <b>${money(confirmed.originalCents/100)}</b> · `:''}Economia real: <strong class="acGreen">${money(confirmed.saving/100)}</strong>${confirmed.finalCents?` · Pago: <b>${money(confirmed.finalCents/100)}</b>`:''}.</p>
       <p>O código foi invalidado com segurança.${confirmed.usedFree?' Seu 1º cupom grátis foi utilizado — os próximos exigirão assinatura ativa.':''}</p></section>
       ${link('economia','Ver minha economia',true)}${hasActivePaidPlan()?action('reset','Escolher outra oferta'):link('carteira','Ver planos de assinatura')}`)
+    if (signed && !couponAllowanceLoaded) setTimeout(() => syncCouponAllowance(false), 80)
     if(!canGenerateQr()) return wrap(title,plans())
     const visible=offers.filter(o=>!o.hiddenByAdmin && o.active!==false)
     const item=visible.find(o=>o.id===selected) || visible.find(availableNow) || visible[0]
@@ -974,7 +1068,9 @@ const accountScreens = (() => {
       : uniqueStores
     const storeDeals = visible.filter(o => o.name === item.name)
     return wrap(title,`<section class="acPanel acForm">
-      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> busque pelo nome ou código da loja para gerar seu QR Code real.</p>':''}
+      ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> busque pelo nome ou código da loja para gerar seu QR Code real.</p>':couponMonthNote()}
+      ${!isFreeRun && storeUsedThisMonth(item.name)?'<p role="status">Você já usou o cupom desta loja neste mês. Escolha outra loja ou volte no mês que vem.</p>':''}
+      ${!isFreeRun && couponAllowance && couponAllowance.remaining <= 0?'<p role="status">Você já usou os cupons deste mês. O saldo volta no dia 1.</p>':''}
       ${expires && !timeLeft()?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
       <label>1. Buscar estabelecimento (nome ou código)
         <div class="qrSearchWrap">
@@ -1008,7 +1104,7 @@ const accountScreens = (() => {
       </div>
       <input type="hidden" id="acDeal" value="${escapeHTML(item.id)}">
       <p><small>O código gerado é individual, temporário e de uso único (sem dados pessoais dentro do QR Code).</small></p>
-      ${availableNow(item)?action('generate','Gerar QR Code',true):'<p role="status">Oferta indisponível no momento. Selecione outra.</p>'}${link('carteira','Ver assinatura e carteirinha')}</section>`)
+      ${!isFreeRun && storeUsedThisMonth(item.name)?'':!isFreeRun && couponAllowance && couponAllowance.remaining <= 0?'':availableNow(item)?action('generate','Gerar QR Code',true):'<p role="status">Oferta indisponível no momento. Selecione outra.</p>'}${link('carteira','Ver assinatura e carteirinha')}</section>`)
   }
 
   function simulator(){
@@ -1171,6 +1267,20 @@ const accountScreens = (() => {
       })
       return
     }
+    if (form.id === 'joinFamilyForm') {
+      event.preventDefault()
+      if (!signed) { notice('Entre na conta', '<p>Faça login para ativar o combo família.</p>'); return }
+      const code = form.elements.code.value.trim().toUpperCase()
+      if (!code) return
+      supabaseAdapter.joinFamilyWithCode(code).then(res => {
+        if (res?.ok) {
+          commercialLoaded = false
+          syncCommercialOffer(true).then(() => render())
+          notice('Combo família ativado', `<p>${escapeHTML(res.message || 'Desconto de 10% liberado.')}</p>`)
+        } else notice('Não foi possível ativar', `<p>${escapeHTML(res?.error || 'Confira o código.')}</p>`)
+      }).catch(err => notice('Erro', `<p>${escapeHTML(err?.message || 'Tente novamente.')}</p>`))
+      return
+    }
     if (form.id === 'joinCorpCodeForm') {
       event.preventDefault()
       if (!signed) { notice('Entre na conta', '<p>Faça login ou crie sua conta para ativar o benefício da empresa.</p>'); return }
@@ -1183,8 +1293,9 @@ const accountScreens = (() => {
         if (res?.ok) {
           corpOwnedLoaded = false; billingLoaded = false
           Promise.all([syncMyCorporate(true), syncRealBilling(true)]).then(() => render())
+          commercialLoaded = false
           if (typeof novaesCelebrate !== 'undefined') {
-            novaesCelebrate.fire({ eyebrow: 'BENEFÍCIO CORPORATIVO', title: res.company_name || 'Acesso liberado!', subtitle: 'Seus cupons do clube já estão liberados!' })
+            novaesCelebrate.fire({ eyebrow: res.discount ? 'CONVÊNIO ATIVADO' : 'BENEFÍCIO CORPORATIVO', title: res.company_name || 'Acesso liberado!', subtitle: res.discount ? 'Sua mensalidade agora tem 20% de desconto.' : 'Seus cupons do clube já estão liberados!' })
           }
           notice('Benefício ativado! 🎉', `<p>${escapeHTML(res.message || 'Sua conta foi vinculada à empresa com sucesso.')}</p>`)
         } else {
@@ -1207,7 +1318,7 @@ const accountScreens = (() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           activeCheckout = res
           paymentStatus = 'pending'
-          plan = selectedPlanCode === 'individual_annual' ? 'Anual' : selectedPlanCode.startsWith('corporate_') ? 'Empresarial' : 'Mensal'
+          plan = selectedPlanCode === 'individual_annual' ? 'Anual' : selectedPlanCode === 'trial_15' ? '15 dias' : selectedPlanCode.startsWith('corporate_') ? 'Empresarial' : 'Mensal'
           selectedPlanCode = ''
           render()
         })
@@ -1468,7 +1579,7 @@ const accountScreens = (() => {
       case 'logout':
         clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        corpBenefit=null;ownsCorporate=false;myCorpOwned=null;corpOwnedLoaded=false;myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';document.dispatchEvent(new Event('novaes-auth'));go('perfil');break
+        corpBenefit=null;corpDiscount=null;ownsCorporate=false;myCorpOwned=null;corpOwnedLoaded=false;commercialOffer=null;commercialLoaded=false;familyInviteCode='';couponAllowance=null;couponAllowanceLoaded=false;myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';document.dispatchEvent(new Event('novaes-auth'));go('perfil');break
       case 'copyRefCode': {
         const r = activeRefInfo()
         navigator.clipboard?.writeText(r.code).then(() => {
@@ -1478,9 +1589,15 @@ const accountScreens = (() => {
         break
       }
       case 'change': case 'cancelPending': selectedPlanCode='';activeCheckout=null;if(paymentStatus!=='active')paymentStatus='none';render();break
-      case 'Mensal': selectedPlanCode='individual_monthly';render();break
+      case 'Mensal': selectedPlanCode = (commercialOffer?.employee_discount || corpDiscount) ? 'employee_monthly' : commercialOffer?.family_eligible ? (commercialOffer.family_plan_code || 'family_monthly') : 'individual_monthly'; render(); break
       case 'Anual': selectedPlanCode='individual_annual';render();break
+      case 'Trial15': selectedPlanCode='trial_15';render();break
       case 'Teste5': selectedPlanCode='test_pix_5';render();break
+      case 'copyFamily': {
+        if (!familyInviteCode) break
+        navigator.clipboard?.writeText(familyInviteCode).then(() => notice('Código copiado!', `<p>Compartilhe <strong>${escapeHTML(familyInviteCode)}</strong> com o familiar.</p>`)).catch(() => notice('Código da família', `<p>${escapeHTML(familyInviteCode)}</p>`))
+        break
+      }
       case 'refreshBilling': checkPaymentNow(true);break
       case 'copyPix': {
         const inp = document.querySelector('#pixCopyInput')
@@ -1498,6 +1615,8 @@ const accountScreens = (() => {
         selected = selEl?.value || selected
         const item = offers.find(o => o.id === selected)
         if (!item || !availableNow(item)) return notice('Oferta indisponível','Confira os dias e horários da oferta.')
+        if (hasActivePaidPlan() && storeUsedThisMonth(item.name)) return notice('Loja já usada neste mês', '<p>Você já usou o cupom desta loja neste mês. Escolha outra loja ou volte no mês que vem.</p>')
+        if (hasActivePaidPlan() && couponAllowance && couponAllowance.remaining <= 0) return notice('Limite do mês', '<p>Você já usou os cupons deste mês. O saldo volta no dia 1.</p>')
         novaesMember.track?.('qr')
         if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.access_token) {
           if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando QR Code seguro…')
@@ -1506,7 +1625,7 @@ const accountScreens = (() => {
             offerSlug: item.id,
             offerTitle: `${item.discount}% de desconto ${item.terms}`,
             discountPct: item.discount,
-            usageLimit: item.usageLimit || (item.first ? 'once' : 'daily')
+            usageLimit: item.usageLimit || (item.first ? 'once' : 'monthly')
           }).then(res => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
             if (!res?.ok) {

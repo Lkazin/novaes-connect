@@ -198,6 +198,12 @@ main:is(.admin,.business){max-width:1320px;padding-bottom:32px}
 .pnWizSummary small{font-size:13px;color:#5f5470}
 .pnWizNav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding-top:14px;border-top:1px solid #f0eaf7;flex-wrap:wrap}
 @media(max-width:860px){.pnWizLayout{grid-template-columns:1fr}.pnGridAddr{grid-template-columns:1fr}}
+.pnDoorGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px}
+.pnDoor{display:grid;gap:4px;padding:14px 16px;border:1px solid #e7e1f0;border-radius:16px;background:#fff;color:#191129;text-decoration:none}
+.pnDoor strong{font-size:16px}
+.pnDoor span{font-size:13px;color:#5f5470}
+.pnDoor.isOn{border-color:#7900ff;background:#f7f1ff}
+@media(max-width:560px){.pnDoorGrid{grid-template-columns:1fr}}
 .pnPartnerHero{background:linear-gradient(120deg,#5b00b8,#c40072 68%,#ff1744);color:#fff;border-radius:22px;padding:24px 26px;margin-bottom:16px;box-shadow:0 12px 28px rgba(121,0,255,.18)}
 .pnHeroFreePill{display:inline-block;margin-bottom:10px;padding:5px 12px;border-radius:999px;background:#fff;color:#6200c4;font-size:11px;font-weight:900;letter-spacing:.08em}
 .pnPartnerHero h2{margin:0 0 8px;font-size:22px;color:#fff}

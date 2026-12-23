@@ -71,12 +71,13 @@ const cityIds=new Map(cities.map((c,i)=>[c,i]))
 const distance = o => `<span class="distance">${icon('pin')}${escapeHTML(city===nationwide?branchCity(o):o.neighborhood)}${city===nationwide||!o.km?'':' · '+escapeHTML(o.km)+' km'}</span>`
 const deal = o => `${o.discount}% de desconto ${escapeHTML(o.terms)}`
 function card(o, row=false) {
-  const visits = typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
+  const visits = typeof novaesClub!=='undefined' ? novaesClub.cashierVisits(o.name) : 0
+  const roulette = typeof novaesClub!=='undefined' && novaesClub.programOf(o.name)?.roulette_enabled
   const isNew = typeof platformConfig!=='undefined' ? platformConfig.isCustomStore(o.name) : false
-  const badge = o.sponsored ? '<span class="badgeTag isNew">Patrocinado</span>' : !row ? (isNew ? '<span class="badgeTag isNew">Novo</span>' : visits >= 5 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
+  const badge = o.sponsored ? '<span class="badgeTag isNew">Patrocinado</span>' : !row ? (o.founding ? '<span class="badgeTag isFounder">Parceiro Fundador</span>' : o.clubExclusive ? '<span class="badgeTag isClub">Exclusivo do clube</span>' : isNew ? '<span class="badgeTag isNew">Novo</span>' : roulette ? '<span class="badgeTag isClub">Roleta</span>' : visits >= 1 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
   return `<div class="tile"><a class="card ${row?'row':''}" href="#empresa/${o.id}">
     <div class="photo">${photo(o)}${badge}${row?'':`<strong>${o.discount}% OFF</strong>`}</div>
-    <div class="copy"><h3>${escapeHTML(o.name)}</h3><small>${escapeHTML(o.category)}${visits>=5?` · ${visits} visitas`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    <div class="copy"><h3>${escapeHTML(o.name)}</h3><small>${escapeHTML(o.category)}${visits>=1?` · ${visits} no caixa`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
     <p>${deal(o)}</p>${distance(o)}</div>${row?icon('right'):''}</a>${favorite(o)}</div>`
 }
 const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
@@ -105,7 +106,7 @@ const publicSiteUrl = 'https://novaes-connect.vercel.app/'
 function render(){
   const route=location.hash.slice(1)
   const legal=typeof legalDocs!=='undefined'?legalDocs.screens:{}
-  let screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,sugerir:novaesNotify.suggestScreen,roteiro:outing,hoje:dayClub,...accountScreens,...panelScreens,...legal}
+  let screens={inicio:home,explorar:explore,beneficios:benefits,avisos:notifications,sugerir:novaesNotify.suggestScreen,roteiro:outing,hoje:dayClub,roleta:typeof novaesClub!=='undefined'?novaesClub.screen:home,...accountScreens,...panelScreens,...legal}
   let defaultTab='inicio'
   if(portalMode==='cliente'){
     delete screens.admin
@@ -137,7 +138,7 @@ function render(){
   const tab=Object.hasOwn(screens,route)?route:defaultTab
   const tabAlias={
     carteira:'perfil',beneficios:'perfil',login:'perfil',cadastro:'perfil',recuperar:'perfil',indicacoes:'perfil',
-    simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio'
+    simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio',roleta:'inicio','seja-parceiro':'perfil','beneficio-empresa':'perfil'
   }
   const active=Object.hasOwn(tabs,tab)?tab:(tabAlias[tab]||'')
   nav.hidden=portalMode==='business'||portalMode==='admin'||!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
@@ -145,7 +146,6 @@ function render(){
     `<a href="#${key}" ${key===active?'aria-current="page"':''}>${icon(symbol)}${label}</a>`).join('')
   main.className=o?(route.startsWith('empresa/')?'storefront':'detail'):tab
   if(o){
-    if(route.startsWith('empresa/') && typeof platformConfig!=='undefined') platformConfig.recordStoreVisit(o.name)
     novaesMember.track?.('store')
     recent=[o.id,...recent.filter(id=>id!==o.id)].slice(0,4)
     saveList('recent',recent)
@@ -157,7 +157,7 @@ function render(){
   window.scrollTo(0,history.state?.y||0)
 }
 function openWelcome(){
-  const monthly = typeof platformConfig!=='undefined' ? money(platformConfig.state.monthlyCents/100) : 'R$ 12,00'
+  const monthly = typeof platformConfig!=='undefined' ? money(platformConfig.state.monthlyCents/100) : 'R$ 13,90'
   const hasFree = typeof platformConfig!=='undefined' ? platformConfig.state.freeCouponsLimit > 0 : true
   try { localStorage.setItem('novaes.welcomeSeen','1') } catch {}
   notice('', `<button type="button" class="closeWelcome" data-wl-close aria-label="Fechar">×</button><div class="wlBox">
@@ -167,11 +167,13 @@ function openWelcome(){
     <div class="wlGrid">
       <div><b>Até 50% OFF</b><span>Em ${Object.keys(categories).length} categorias locais</span></div>
       <div><b>${hasFree?'1º cupom grátis':'Acesso total'}</b><span>${hasFree?`Teste antes · depois ${monthly}/mês`:`${monthly}/mês após pagar`}</span></div>
-      <div><b>3 passos</b><span>Escolha → QR Code → Caixa</span></div>
+      <div><b>6 cupons</b><span>Por mês, 1 por loja</span></div>
+      <div><b>Roleta</b><span>1 giro por semana com prêmio da loja</span></div>
     </div>
     <div class="wlActions">
       <button type="button" class="primary wlBtn" data-wl-close>Explorar ofertas agora</button>
-      <a class="wlPartner" href="#seja-parceiro" data-wl-close>Tenho uma empresa · Entrar 100% grátis</a>
+      <a class="wlPartner" href="#seja-parceiro" data-wl-close>Sou loja · Entrar 100% grátis</a>
+      <a class="wlPartner" href="#beneficio-empresa" data-wl-close>Sou empresa · Benefício para funcionários</a>
     </div>
   </div>`)
   dialog.classList.add('wlDialog')
@@ -288,7 +290,7 @@ document.addEventListener('novaes-auth', () => { novaesMember.syncFavorites?.() 
 if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase){
   platformConfig.syncPublicFromSupabase().then(ok => {
     novaesNotify.checkFavorites?.()
-    if(ok && main.matches('.inicio,.explorar,.carteira,.admin,.hoje,.roteiro') && !main.querySelector('input:focus,select:focus')) render()
+    if(ok && (main.matches('.inicio,.explorar,.carteira,.admin,.hoje,.roteiro,.detail,.storefront,.perfil,.qr') || location.hash.startsWith('#oferta/') || location.hash.startsWith('#empresa/')) && !main.querySelector('input:focus,select:focus')) render()
     else if(ok && main.matches('.inicio,.explorar')) results()
   })
 }

@@ -36,6 +36,7 @@ const sharedFiles = [
   'supabase-config.js',
   'platform.js',
   'storefront.js',
+  'club.js',
   'routes.js',
   'explore.css',
   'discover.js',

@@ -73,6 +73,18 @@ function isValidCpfOrCnpj(raw: string): boolean {
   return d.length === 11 ? isValidCpf(d) : d.length === 14 ? isValidCnpj(d) : false
 }
 
+function periodDaysFor(planCode: string): number {
+  if (planCode === 'trial_15') return 15
+  if (planCode === 'individual_annual') return 365
+  return 31
+}
+
+function addDaysIso(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
 Deno.serve(async (req) => {
   activeCors = buildCors(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: activeCors })
@@ -145,16 +157,19 @@ Deno.serve(async (req) => {
           lastAsaasStatus = ap?.status || ''
           if (ap?.status === 'RECEIVED' || ap?.status === 'CONFIRMED' || ap?.status === 'RECEIVED_IN_CASH') {
             const paidAt = new Date().toISOString()
-            const isAnnual = p.plan_code === 'individual_annual'
-            const periodEnd = new Date(Date.now() + (isAnnual ? 365 : 31) * 86400000).toISOString()
-            const { data: planRow } = await sb.from('plans').select('id, is_corporate, max_seats').eq('code', p.plan_code).maybeSingle()
+            const { data: exSub } = await sb.from('subscriptions').select('id, plan_id, plan_code').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
+            const introTrial = p.plan_code === 'trial_15'
+            const activePlanCode = introTrial
+              ? (exSub?.plan_code && exSub.plan_code !== 'trial_15' ? exSub.plan_code : 'individual_monthly')
+              : p.plan_code
+            const periodEnd = new Date(Date.now() + periodDaysFor(introTrial ? 'trial_15' : activePlanCode) * 86400000).toISOString()
+            const { data: planRow } = await sb.from('plans').select('id, is_corporate, max_seats').eq('code', activePlanCode).maybeSingle()
             await sb.from('payments').update({ status: 'confirmed', paid_at: paidAt, updated_at: paidAt }).eq('id', p.id)
-            const { data: exSub } = await sb.from('subscriptions').select('id, plan_id').eq('user_id', user.id).order('updated_at', { ascending: false }).limit(1).maybeSingle()
             const { error: subErr } = await sb.from('subscriptions').upsert({
               ...(exSub?.id ? { id: exSub.id } : {}),
               user_id: user.id,
               plan_id: planRow?.id || exSub?.plan_id,
-              plan_code: p.plan_code,
+              plan_code: activePlanCode,
               asaas_customer_id: p.asaas_customer_id || ap?.customer || null,
               asaas_subscription_id: p.asaas_subscription_id || ap?.subscription || null,
               status: 'active',
@@ -202,11 +217,85 @@ Deno.serve(async (req) => {
       return json({ error: 'Informe um CPF ou CNPJ válido (exigência do Asaas/Banco Central para emitir a cobrança).' }, 400)
     }
 
+    const { data: memberRow } = await sb
+      .from('corporate_members')
+      .select('company_id')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .maybeSingle()
+    let employeeDiscount = false
+    if (memberRow?.company_id) {
+      const { data: companyRow } = await sb
+        .from('corporate_accounts')
+        .select('billing_mode, status, current_period_end')
+        .eq('id', memberRow.company_id)
+        .maybeSingle()
+      employeeDiscount = companyRow?.billing_mode === 'employee_discount'
+        && companyRow?.status === 'active'
+        && (!companyRow.current_period_end || new Date(companyRow.current_period_end).getTime() > Date.now())
+    }
+
+    const { data: familyRow } = await sb
+      .from('family_members')
+      .select('sponsor_user_id')
+      .eq('member_user_id', user.id)
+      .eq('status', 'active')
+      .maybeSingle()
+    let familyEmployee = false
+    if (familyRow?.sponsor_user_id) {
+      const { data: sponsorMember } = await sb
+        .from('corporate_members')
+        .select('company_id')
+        .eq('user_id', familyRow.sponsor_user_id)
+        .eq('status', 'active')
+        .maybeSingle()
+      if (sponsorMember?.company_id) {
+        const { data: sponsorCompany } = await sb
+          .from('corporate_accounts')
+          .select('billing_mode, status')
+          .eq('id', sponsorMember.company_id)
+          .maybeSingle()
+        familyEmployee = sponsorCompany?.billing_mode === 'employee_discount' && sponsorCompany?.status === 'active'
+      }
+    }
+
+    let resolvedPlanCode = rawPlanCode
+    if (rawPlanCode === 'individual_monthly' && employeeDiscount) resolvedPlanCode = 'employee_monthly'
+    if (rawPlanCode === 'individual_monthly' && familyRow && !employeeDiscount) {
+      resolvedPlanCode = familyEmployee ? 'family_employee_monthly' : 'family_monthly'
+    }
+    if (rawPlanCode === 'employee_monthly' && !employeeDiscount) {
+      return json({ error: 'O preço de funcionário exige o código de uma empresa conveniada.' }, 403)
+    }
+    if ((rawPlanCode === 'family_monthly' || rawPlanCode === 'family_employee_monthly') && !familyRow) {
+      return json({ error: 'O combo família exige o código enviado pelo titular da assinatura.' }, 403)
+    }
+    if (rawPlanCode === 'trial_15') {
+      const { data: trialUsed } = await sb
+        .from('payments')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('plan_code', 'trial_15')
+        .eq('status', 'confirmed')
+        .limit(1)
+        .maybeSingle()
+      const { data: anyPaid } = await sb
+        .from('payments')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('status', 'confirmed')
+        .limit(1)
+        .maybeSingle()
+      if (trialUsed || anyPaid) {
+        return json({ error: 'A oferta de 15 dias por R$ 4,90 vale só na primeira assinatura.' }, 409)
+      }
+    }
+
     // Busca preço OFICIAL do banco (nunca confia em valor enviado pelo cliente)
     const { data: plan, error: planErr } = await sb
       .from('plans')
       .select('id, code, name, price_cents, interval, active, is_corporate, max_seats')
-      .eq('code', rawPlanCode)
+      .eq('code', resolvedPlanCode)
       .eq('active', true)
       .single()
 
@@ -214,6 +303,15 @@ Deno.serve(async (req) => {
     if (plan.is_corporate && companyName.length < 2) {
       return json({ error: 'Informe o nome da sua empresa para contratar o plano empresarial.' }, 400)
     }
+
+    const followPlanCode = employeeDiscount
+      ? 'employee_monthly'
+      : familyRow
+        ? (familyEmployee ? 'family_employee_monthly' : 'family_monthly')
+        : 'individual_monthly'
+    const { data: followPlan } = plan.code === 'trial_15'
+      ? await sb.from('plans').select('id, code, name, price_cents, interval').eq('code', followPlanCode).eq('active', true).maybeSingle()
+      : { data: plan }
 
     const { data: profile } = await sb
       .from('profiles')
@@ -233,7 +331,7 @@ Deno.serve(async (req) => {
       return json({ error: 'Você já possui uma assinatura ativa.' }, 409)
     }
 
-    if (existingSub?.status === 'pending' && existingSub.asaas_subscription_id && existingSub.plan_code === plan.code) {
+    if (existingSub?.status === 'pending' && existingSub.asaas_subscription_id && (existingSub.plan_code === plan.code || (plan.code === 'trial_15' && existingSub.plan_code === followPlanCode))) {
       const { data: pendingPay } = await sb
         .from('payments')
         .select('id, asaas_payment_id, invoice_url, pix_qr_code, pix_payload, due_date, billing_type, amount_cents')
@@ -283,27 +381,56 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 2. Cria assinatura recorrente no Asaas
+    // 2. Cria cobrança no Asaas. A oferta de 15 dias é um Pix/cartão avulso;
+    // a mensalidade seguinte começa 15 dias depois, no preço vigente.
     const today = new Date().toISOString().slice(0, 10)
-    const value = Number((plan.price_cents / 100).toFixed(2))
-    const cycle = plan.interval === 'year' ? 'YEARLY' : 'MONTHLY'
+    const isTrial = plan.code === 'trial_15'
+    const chargePlan = isTrial ? (followPlan || plan) : plan
+    const value = Number(((isTrial ? plan.price_cents : chargePlan.price_cents) / 100).toFixed(2))
+    const cycle = chargePlan.interval === 'year' ? 'YEARLY' : 'MONTHLY'
 
-    const subscription = await asaasFetch('/subscriptions', {
-      method: 'POST',
-      body: JSON.stringify({
-        customer: customerId,
-        billingType,
-        value,
-        nextDueDate: today,
-        cycle,
-        description: `Novaes Connect — ${plan.name}`,
-        externalReference: user.id
+    let subscription: any = null
+    let firstPay: any = null
+    if (isTrial) {
+      firstPay = await asaasFetch('/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer: customerId,
+          billingType,
+          value,
+          dueDate: today,
+          description: 'Novaes Connect — 15 dias por R$ 4,90',
+          externalReference: user.id
+        })
       })
-    })
-
-    // 3. Busca a 1ª cobrança gerada para devolver QR Code Pix / link de pagamento
-    const payList = await asaasFetch(`/subscriptions/${subscription.id}/payments`)
-    const firstPay = Array.isArray(payList?.data) ? payList.data[0] : null
+      subscription = await asaasFetch('/subscriptions', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer: customerId,
+          billingType,
+          value: Number((chargePlan.price_cents / 100).toFixed(2)),
+          nextDueDate: addDaysIso(15),
+          cycle: 'MONTHLY',
+          description: `Novaes Connect — ${chargePlan.name}`,
+          externalReference: user.id
+        })
+      })
+    } else {
+      subscription = await asaasFetch('/subscriptions', {
+        method: 'POST',
+        body: JSON.stringify({
+          customer: customerId,
+          billingType,
+          value,
+          nextDueDate: today,
+          cycle,
+          description: `Novaes Connect — ${plan.name}`,
+          externalReference: user.id
+        })
+      })
+      const payList = await asaasFetch(`/subscriptions/${subscription.id}/payments`)
+      firstPay = Array.isArray(payList?.data) ? payList.data[0] : null
+    }
 
     let pixQrCode = ''
     let pixPayload = ''
@@ -319,8 +446,8 @@ Deno.serve(async (req) => {
     const { error: subErr } = await sb.from('subscriptions').upsert({
       ...(existingSub?.id ? { id: existingSub.id } : {}),
       user_id: user.id,
-      plan_id: plan.id,
-      plan_code: plan.code,
+      plan_id: (isTrial ? followPlan?.id : plan.id) || plan.id,
+      plan_code: isTrial ? followPlanCode : plan.code,
       asaas_customer_id: customerId,
       asaas_subscription_id: subscription.id,
       status: 'pending',
@@ -357,7 +484,7 @@ Deno.serve(async (req) => {
       asaas_subscription_id: subscription.id,
       asaas_payment_id: firstPay?.id || null,
       billing_type: billingType,
-      amount_cents: plan.price_cents,
+      amount_cents: isTrial ? plan.price_cents : chargePlan.price_cents,
       status: 'pending',
       invoice_url: firstPay?.invoiceUrl || null,
       pix_qr_code: pixQrCode || null,
@@ -372,7 +499,7 @@ Deno.serve(async (req) => {
       event: 'checkout_created',
       target_type: 'payment',
       target_id: savedPayment?.id || subscription.id,
-      metadata: { plan_code: plan.code, billing_type: billingType, amount_cents: plan.price_cents, env: isSandbox ? 'sandbox' : 'production' }
+      metadata: { plan_code: plan.code, follow_plan: isTrial ? followPlanCode : plan.code, billing_type: billingType, amount_cents: isTrial ? plan.price_cents : chargePlan.price_cents, env: isSandbox ? 'sandbox' : 'production' }
     })
 
     return json({
@@ -381,7 +508,7 @@ Deno.serve(async (req) => {
       payment_id: savedPayment?.id || null,
       asaas_payment_id: firstPay?.id || null,
       plan_name: plan.name,
-      amount_cents: plan.price_cents,
+      amount_cents: isTrial ? plan.price_cents : chargePlan.price_cents,
       billing_type: billingType,
       invoice_url: firstPay?.invoiceUrl || null,
       pix_qr_code: pixQrCode || null,

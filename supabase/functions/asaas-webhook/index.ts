@@ -61,8 +61,11 @@ Deno.serve(async (req) => {
     }
 
     const userId = payRow?.user_id || subRow?.user_id || null
-    const planCode = payRow?.plan_code || subRow?.plan_code || 'individual_monthly'
-    const isAnnual = planCode === 'individual_annual'
+    const introTrial = payRow?.plan_code === 'trial_15'
+    const planCode = introTrial
+      ? (subRow?.plan_code && subRow.plan_code !== 'trial_15' ? subRow.plan_code : 'individual_monthly')
+      : (payRow?.plan_code || subRow?.plan_code || 'individual_monthly')
+    const periodDays = introTrial ? 15 : planCode === 'individual_annual' ? 365 : 31
     const { data: planRow } = await sb.from('plans').select('id, is_corporate, max_seats').eq('code', planCode).maybeSingle()
     const planId = planRow?.id || subRow?.plan_id || null
 
@@ -86,7 +89,7 @@ Deno.serve(async (req) => {
       }
 
       const paidAt = new Date().toISOString()
-      const periodEnd = new Date(Date.now() + (isAnnual ? 365 : 31) * 86400000).toISOString()
+      const periodEnd = new Date(Date.now() + periodDays * 86400000).toISOString()
 
       if (payRow) {
         const { error: pErr } = await sb.from('payments').update({ status: 'confirmed', paid_at: paidAt, updated_at: paidAt }).eq('id', payRow.id)

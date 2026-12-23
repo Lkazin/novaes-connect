@@ -588,6 +588,28 @@ const supabaseAdapter = (() => {
     })
   }
 
+  async function getMyCommercialOffer() {
+    try {
+      const auth = getAuthSession()
+      return await request('/rest/v1/rpc/get_my_commercial_offer', {
+        method: 'POST',
+        useUserToken: !!auth?.access_token,
+        body: '{}'
+      })
+    } catch { return null }
+  }
+
+  async function getOrCreateFamilyInvite() {
+    return request('/rest/v1/rpc/get_or_create_family_invite', { method: 'POST', body: '{}' })
+  }
+
+  async function joinFamilyWithCode(code) {
+    return request('/rest/v1/rpc/join_family_with_code', {
+      method: 'POST',
+      body: JSON.stringify({ p_code: String(code || '').trim().toUpperCase() })
+    })
+  }
+
   async function getAdminCorporateOverview() {
     return request('/rest/v1/rpc/get_admin_corporate_overview', { method: 'POST', body: '{}' })
   }
@@ -647,6 +669,13 @@ const supabaseAdapter = (() => {
   }
 
   // --- QR Code REAL, validação no servidor e Economia real ---
+  async function getMyCouponAllowance() {
+    return request('/rest/v1/rpc/get_my_coupon_allowance', {
+      method: 'POST',
+      body: JSON.stringify({})
+    })
+  }
+
   async function generateLiveQr({ storeName, offerSlug, offerTitle, discountPct, usageLimit }) {
     return request('/rest/v1/rpc/generate_live_qr', {
       method: 'POST',
@@ -655,7 +684,7 @@ const supabaseAdapter = (() => {
         p_offer_slug: offerSlug,
         p_offer_title: offerTitle,
         p_discount_pct: Number(discountPct) || 10,
-        p_usage_limit: usageLimit || 'once',
+        p_usage_limit: usageLimit || 'monthly',
         p_device_id: getDeviceId()
       })
     })
@@ -689,6 +718,78 @@ const supabaseAdapter = (() => {
         p_code: String(code || '').replace(/\D/g, ''),
         p_original_cents: Math.round(Number(originalCents) || 0)
       })
+    })
+  }
+
+  async function getPublicLoyaltyCatalog() {
+    return request('/rest/v1/rpc/get_public_loyalty_catalog', {
+      method: 'POST',
+      useUserToken: false,
+      body: '{}'
+    })
+  }
+
+  async function getStoreStampCounts() {
+    return request('/rest/v1/rpc/get_store_stamp_counts', {
+      method: 'POST',
+      useUserToken: false,
+      body: '{}'
+    })
+  }
+
+  async function getMyClubPlay() {
+    return request('/rest/v1/rpc/get_my_club_play', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function spinWeeklyRoulette() {
+    return request('/rest/v1/rpc/spin_weekly_roulette', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function generateRouletteQr(spinId) {
+    return request('/rest/v1/rpc/generate_roulette_qr', {
+      method: 'POST',
+      body: JSON.stringify({ p_spin_id: spinId })
+    })
+  }
+
+  async function getMyStoreLoyalty() {
+    return request('/rest/v1/rpc/get_my_store_loyalty', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function saveStoreLoyalty(payload) {
+    return request('/rest/v1/rpc/save_store_loyalty', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_loyalty_enabled: false,
+        p_visit_goal: 8,
+        p_prize_label: '',
+        p_loyalty_paused: true,
+        p_roulette_enabled: !!payload.rouletteEnabled,
+        p_prizes: Array.isArray(payload.prizes) ? payload.prizes : []
+      })
+    })
+  }
+
+  async function getMyNotifications() {
+    return request('/rest/v1/rpc/get_my_notifications', {
+      method: 'POST',
+      body: '{}'
+    })
+  }
+
+  async function markMyNotificationsRead() {
+    return request('/rest/v1/rpc/mark_my_notifications_read', {
+      method: 'POST',
+      body: '{}'
     })
   }
 
@@ -869,11 +970,21 @@ const supabaseAdapter = (() => {
     listAllPrivacyRequests,
     updatePrivacyRequest,
     listAuditLogs,
+    getMyCouponAllowance,
     generateLiveQr,
     getLiveQrStatus,
     cancelLiveQr,
     previewLiveQr,
     redeemLiveQr,
+    getPublicLoyaltyCatalog,
+    getStoreStampCounts,
+    getMyClubPlay,
+    spinWeeklyRoulette,
+    generateRouletteQr,
+    getMyStoreLoyalty,
+    saveStoreLoyalty,
+    getMyNotifications,
+    markMyNotificationsRead,
     getMyEconomySummary,
     getPanelRedemptions,
     createAsaasCheckout,
@@ -897,6 +1008,9 @@ const supabaseAdapter = (() => {
     rotateCompanyAccessCode,
     removeCompanyEmployee,
     joinCompanyWithCode,
+    getMyCommercialOffer,
+    getOrCreateFamilyInvite,
+    joinFamilyWithCode,
     getAdminCorporateOverview,
     adminUpdateCorporateSettings,
     adminSaveCorporatePlan,

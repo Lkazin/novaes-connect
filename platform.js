@@ -9,12 +9,15 @@ const platformConfig = (() => {
     'education','homegoods','spa','service','tech'
   ]
   const defaults = {
-    monthlyCents: 1200,
-    annualCents: 12000,
-    firstMonthPromoCents: 0,
+    monthlyCents: 1390,
+    annualCents: 15290,
+    firstMonthPromoCents: 490,
+    introTrialDays: 15,
     freeCouponsLimit: 1,
+    monthlyCouponCap: 6,
+    storeMonthlyLimit: 1,
     heroTitle: 'Descubra vantagens\nperto de você.',
-    heroSubtitle: 'Até 50% de desconto no comércio local. Teste o 1º cupom grátis e depois R$ 12,00/mês (valor de referência).',
+    heroSubtitle: 'Até 50% de desconto no comércio local. Teste o 1º cupom grátis e depois R$ 13,90/mês (valor de referência).',
     heroPhoto: 'burger',
     customCategories: [],
     customStores: [],     // novas lojas adicionadas pelo Admin
@@ -43,13 +46,23 @@ const platformConfig = (() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(storageKey))
       if (!parsed || typeof parsed !== 'object') return { ...defaults }
-      return {
+      const merged = {
         ...defaults,
         ...parsed,
         storeVisits: parsed.storeVisits && typeof parsed.storeVisits === 'object' ? parsed.storeVisits : { ...defaults.storeVisits },
         feedbacks: Array.isArray(parsed.feedbacks) ? parsed.feedbacks : [...defaults.feedbacks],
         leads: Array.isArray(parsed.leads) ? parsed.leads : [...defaults.leads]
       }
+      if (merged.annualCents === 13900) merged.annualCents = 15290
+      if (!Number.isFinite(merged.monthlyCouponCap)) merged.monthlyCouponCap = 6
+      try {
+        if (merged.monthlyCouponCap === 8 && localStorage.getItem('novaes.cap6') !== '1') {
+          merged.monthlyCouponCap = 6
+          localStorage.setItem('novaes.cap6', '1')
+        }
+      } catch {}
+      if (!Number.isFinite(merged.storeMonthlyLimit)) merged.storeMonthlyLimit = 1
+      return merged
     } catch {
       return { ...defaults }
     }
@@ -96,6 +109,13 @@ const platformConfig = (() => {
       o.promoStart=o.allowedStart??o.promoStart??''
       o.promoEnd=o.allowedEnd??o.promoEnd??''
       o.city ||= state.customStores.find(c=>c.name===o.name)?.city || 'Nova Santa Rita, RS'
+      if (o.first || o.usageLimit === 'once' || /Uma vez por associado$/i.test(o.limit || '')) {
+        o.usageLimit = 'once'
+        o.limit = 'Uma vez por associado'
+      } else {
+        o.usageLimit = 'monthly'
+        o.limit = 'Uma vez por mês por associado'
+      }
     })
   }
   function getCompanies() {
@@ -111,11 +131,13 @@ const platformConfig = (() => {
     if (photo !== undefined) state.heroPhoto = photo
     save()
   }
-  function updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit }) {
+  function updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit, monthlyCouponCap, storeMonthlyLimit }) {
     if (Number.isFinite(monthlyCents) && monthlyCents >= 0) state.monthlyCents = Math.round(monthlyCents)
     if (Number.isFinite(annualCents) && annualCents >= 0) state.annualCents = Math.round(annualCents)
     if (Number.isFinite(firstMonthPromoCents) && firstMonthPromoCents >= 0) state.firstMonthPromoCents = Math.round(firstMonthPromoCents)
     if (Number.isFinite(freeCouponsLimit) && freeCouponsLimit >= 0) state.freeCouponsLimit = Math.floor(freeCouponsLimit)
+    if (Number.isFinite(monthlyCouponCap) && monthlyCouponCap >= 1) state.monthlyCouponCap = Math.floor(monthlyCouponCap)
+    if (Number.isFinite(storeMonthlyLimit) && storeMonthlyLimit >= 1) state.storeMonthlyLimit = Math.floor(storeMonthlyLimit)
     save()
   }
   function addCategory(name) {
@@ -151,7 +173,7 @@ const platformConfig = (() => {
       min: 0,
       first: false,
       expires: '31/12/2027',
-      limit: 'Uma vez por dia por associado',
+      limit: 'Uma vez por mês por associado',
       active: false
     }
     state.customStores.push(base)
@@ -223,12 +245,12 @@ const platformConfig = (() => {
       min: Math.max(0, Number(data.min) || 0),
       first: !!data.first,
       expires: data.expires || '31/12/2027',
-      usageLimit: data.usageLimit || (data.first ? 'once' : 'daily'),
+      usageLimit: data.usageLimit || (data.first ? 'once' : 'monthly'),
       allowedDays: Array.isArray(data.allowedDays) && data.allowedDays.length ? [...data.allowedDays] : ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],
       allowedStart: data.allowedStart || '',
       allowedEnd: data.allowedEnd || '',
       allowGroup: data.allowGroup !== false,
-      limit: data.limit || (data.first ? 'Uma vez por associado' : 'Uma vez por dia por associado'),
+      limit: data.limit || (data.first ? 'Uma vez por associado' : 'Uma vez por mês por associado'),
       active: true
     }
     state.customOffers.push(newOffer)
@@ -387,7 +409,8 @@ const platformConfig = (() => {
               min: (Number(offer.min_amount_cents) || 0) / 100,
               first: !!offer.first_purchase,
               expires,
-              limit: offer.usage_limit || 'Uma vez por dia por associado',
+              usageLimit: offer.usage_limit === 'once' || offer.first_purchase ? 'once' : 'monthly',
+              limit: offer.usage_limit === 'once' || offer.first_purchase ? 'Uma vez por associado' : 'Uma vez por mês por associado',
               allowedDays: offer.allowed_days,
               allowedStart: offer.allowed_start || '',
               allowedEnd: offer.allowed_end || '',
@@ -406,6 +429,11 @@ const platformConfig = (() => {
       if (annual) state.annualCents = annual.price_cents
       if (settings) {
         if (Number.isFinite(settings.free_coupons_limit)) state.freeCouponsLimit = settings.free_coupons_limit
+        if (Number.isFinite(settings.monthly_coupon_cap)) state.monthlyCouponCap = settings.monthly_coupon_cap
+        if (Number.isFinite(settings.store_monthly_limit)) state.storeMonthlyLimit = settings.store_monthly_limit
+        if (Number.isFinite(settings.intro_trial_cents)) state.firstMonthPromoCents = settings.intro_trial_cents
+        else if (Number.isFinite(settings.first_month_promo_cents)) state.firstMonthPromoCents = settings.first_month_promo_cents
+        if (Number.isFinite(settings.intro_trial_days)) state.introTrialDays = settings.intro_trial_days
         if (settings.hero_title) state.heroTitle = settings.hero_title
         if (settings.hero_subtitle) state.heroSubtitle = settings.hero_subtitle
       }
@@ -538,6 +566,8 @@ const panelScreens = (() => {
   let adminRefError = ''
   let bizPreviewToken = null
   let bizLastReceipt = null
+  let bizRoulette = null
+  let bizRouletteLoaded = false
   let metricsOwner='', metricsDays=30
   let bizMetricsItems = []
   let bizMetricsLoaded = false
@@ -1075,12 +1105,10 @@ const panelScreens = (() => {
   const weekDays = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']
   const limitOptions = [
     ['once', 'Uma vez por associado (uso único na loja)'],
-    ['daily', 'Uma vez por dia por associado'],
-    ['weekly', 'Uma vez por semana por associado'],
     ['monthly', 'Uma vez por mês por associado']
   ]
-  const limitLabelOf = (code, fallback) => (limitOptions.find(([k]) => k === code)?.[1]) || fallback || 'Uma vez por dia por associado'
-  const inferLimitCode = o => o.usageLimit || (o.first || /Uma vez por associado$/i.test(o.limit || '') ? 'once' : /mês/i.test(o.limit || '') ? 'monthly' : /semana/i.test(o.limit || '') ? 'weekly' : 'daily')
+  const limitLabelOf = (code, fallback) => (limitOptions.find(([k]) => k === code)?.[1]) || fallback || 'Uma vez por mês por associado'
+  const inferLimitCode = o => o.usageLimit === 'once' || o.first || /Uma vez por associado$/i.test(o.limit || '') ? 'once' : 'monthly'
   let newOfferDays = [...weekDays]
 
   function formatWhatsapp(val) {
@@ -1209,6 +1237,8 @@ const panelScreens = (() => {
       </div>`
     }
 
+    const kitIg = 'Novaes Connect chegou! Mostre o QR da loja no caixa e ofereça o desconto exclusivo do clube. Cliente novo, divulgação local e adesão 100% grátis. #NovaesConnect'
+    const kitWa = 'Oi! Somos parceiros do Novaes Connect. Mostre o QR no caixa e use o desconto do clube. A loja não paga mensalidade para participar.'
     return `<div class="pnPartnerPage">
       <div class="pnHead">
         <div>
@@ -1216,6 +1246,10 @@ const panelScreens = (() => {
           <h1>Cadastrar minha empresa</h1>
         </div>
         <a class="pnBack" href="#perfil">Voltar</a>
+      </div>
+      <div class="pnDoorGrid">
+        <a class="pnDoor isOn" href="#seja-parceiro"><strong>Sou loja</strong><span>Entrar grátis e oferecer desconto</span></a>
+        <a class="pnDoor" href="#beneficio-empresa"><strong>Sou empresa</strong><span>Dar o clube como benefício</span></a>
       </div>
       <section class="pnPartnerHero">
         <div>
@@ -1229,6 +1263,31 @@ const panelScreens = (() => {
           <span>✓ Mais clientes no seu balcão</span>
           <span>✓ Controle total das promoções</span>
         </div>
+      </section>
+      <section class="pnCard">
+        <h2>Selo Parceiro Fundador e oferta do clube</h2>
+        <p>As primeiras lojas da cidade ganham o selo Parceiro Fundador por 90 dias em troca de uma oferta forte. Restaurante e comércio podem criar um prato ou serviço exclusivo só para o Novaes Connect.</p>
+      </section>
+      <section class="pnCard">
+        <h2>Kit Instagram e WhatsApp</h2>
+        <p>Copie o texto, publique e coloque o QR da loja no caixa.</p>
+        <label>Instagram<textarea readonly rows="3">${kitIg}</textarea></label>
+        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(kitIg)}">Copiar texto do Instagram</button>
+        <label>WhatsApp<textarea readonly rows="3">${kitWa}</textarea></label>
+        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(kitWa)}">Copiar texto do WhatsApp</button>
+      </section>
+      <section class="pnCard">
+        <h2>Indique uma empresa</h2>
+        <p>Indique outra loja ou uma empresa que queira dar o clube aos funcionários. Quem indicar pode ganhar destaque ou um mês extra, combinado com a NovaesWeb.</p>
+        <form class="pnForm" id="companyReferForm">
+          <label>Seu nome<input name="ownerName" required minlength="2"></label>
+          <label>WhatsApp<input name="whatsapp" required minlength="8"></label>
+          <label>Empresa indicada<input name="businessName" required minlength="2"></label>
+          <label>Tipo
+            <select name="kind"><option value="loja">Loja ou restaurante</option><option value="empresa">Empresa para benefício</option></select>
+          </label>
+          <button class="pnBtn" type="submit">Enviar indicação</button>
+        </form>
       </section>
       <div class="pnWizLayout">
         <form class="pnCard pnForm pnNoMargin" id="partnerLeadForm">
@@ -1248,6 +1307,55 @@ const panelScreens = (() => {
           <p class="pnMiniNote" id="wizPrevAddr">${leadDraft.street?`📍 ${escapeHTML(leadDraft.street)}${leadDraft.number?', '+escapeHTML(leadDraft.number):''}`:'Preencha o endereço no passo 2 para ver aqui.'}</p>
         </aside>
       </div>
+    </div>`
+  }
+
+  function companyBenefitSignup() {
+    return `<div class="pnPartnerPage">
+      <div class="pnHead">
+        <div>
+          <span class="pnEyebrow">BENEFÍCIO PARA FUNCIONÁRIOS</span>
+          <h1>Sou empresa</h1>
+        </div>
+        <a class="pnBack" href="#perfil">Voltar</a>
+      </div>
+      <div class="pnDoorGrid">
+        <a class="pnDoor" href="#seja-parceiro"><strong>Sou loja</strong><span>Entrar grátis e oferecer desconto</span></a>
+        <a class="pnDoor isOn" href="#beneficio-empresa"><strong>Sou empresa</strong><span>Dar o clube como benefício</span></a>
+      </div>
+      <section class="pnPartnerHero">
+        <div>
+          <span class="pnHeroFreePill">DOIS JEITOS DE OFERECER O CLUBE</span>
+          <h2>A empresa escolhe pagar as vagas ou só liberar 20% na mensalidade.</h2>
+          <p>No primeiro modelo, a empresa contrata um pacote e o funcionário usa sem pagar. No segundo, a empresa adere ao convênio e cada colaborador assina por R$ 11,12.</p>
+        </div>
+      </section>
+      <div class="pnSplit2">
+        <section class="pnCard">
+          <h2>A empresa paga as vagas</h2>
+          <p>Pacotes atuais: 10 vagas por R$ 89,90, 30 por R$ 219,90 e 100 por R$ 599,00. O RH inclui e remove funcionários no painel.</p>
+          <a class="pnBtn" href="#carteira">Ver planos empresariais</a>
+        </section>
+        <section class="pnCard">
+          <h2>Convênio com 20% para o funcionário</h2>
+          <p>A empresa não assume a mensalidade de todo mundo. O colaborador cria a conta, informa o código e assina com desconto.</p>
+        </section>
+      </div>
+      <form class="pnCard pnForm" id="companyBenefitForm">
+        <h2>Quero oferecer o Novaes Connect</h2>
+        <label>Nome da empresa<input name="businessName" required minlength="2"></label>
+        <label>Responsável<input name="ownerName" required minlength="2"></label>
+        <label>WhatsApp<input name="whatsapp" required minlength="8"></label>
+        <label>Cidade<input name="city" required value="Nova Santa Rita, RS"></label>
+        <label>Modelo
+          <select name="kind">
+            <option value="vagas">A empresa paga as vagas</option>
+            <option value="convenio">Convênio: funcionário paga com 20%</option>
+          </select>
+        </label>
+        <label>Quantos funcionários?<input name="notes" placeholder="Ex.: 25 pessoas"></label>
+        <button class="pnBtn" type="submit">Enviar pedido</button>
+      </form>
     </div>`
   }
 
@@ -1697,7 +1805,7 @@ const panelScreens = (() => {
             <b class="pnGreen">${money(st.monthlyCents/100)}/mês</b>
           </div>
           <div class="pnPlanRow">
-            <div><strong>Individual Anual</strong><small>2 meses de economia</small></div>
+            <div><strong>Individual Anual</strong><small>1 mês de economia</small></div>
             <b>${money(st.annualCents/100)}/ano</b>
           </div>
           <p class="pnHint" style="margin-top:12px"><strong>Separação financeira:</strong> a mensalidade é 100% da NovaesWeb. O faturamento das lojas parceiras nunca entra como receita da plataforma.</p>
@@ -1901,7 +2009,7 @@ const panelScreens = (() => {
             <p class="pnCorpPlanDesc">${escapeHTML(p.description || `Benefício completo Novaes Connect para equipes de até ${seats} colaboradores.`)}</p>
             <ul class="pnCorpPlanPerks">
               <li>Painel exclusivo da empresa para gerir até ${seats} vagas</li>
-              <li>Descontos ilimitados em toda a rede parceira</li>
+              <li>Até 6 cupons por mês, 1 por loja, em toda a rede parceira</li>
               <li>Troca livre de funcionários desligados sem custo extra</li>
             </ul>
             <div class="pnCorpPlanActions">
@@ -1935,7 +2043,7 @@ const panelScreens = (() => {
               <div>
                 <strong style="font-size:16px">${escapeHTML(c.company_name)}</strong>
                 <small style="display:block;color:#625575;margin-top:2px">Responsável: <b>${escapeHTML(c.owner_name)}</b> (${escapeHTML(c.owner_email)}) · Validade: <b>${endStr}</b></small>
-                <small style="display:block;color:#4a009e;margin-top:4px">Código: <strong style="letter-spacing:.06em;background:#f3ecff;padding:2px 8px;border-radius:6px">${escapeHTML(c.access_code)}</strong> · Limite: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> · Menu: <b>${escapeHTML(activeMenus)}</b></small>
+                <small style="display:block;color:#4a009e;margin-top:4px">Código: <strong style="letter-spacing:.06em;background:#f3ecff;padding:2px 8px;border-radius:6px">${escapeHTML(c.access_code)}</strong> · Limite: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> · ${c.billing_mode==='employee_discount'?'Convênio 20%':'Empresa paga'} · Menu: <b>${escapeHTML(activeMenus)}</b></small>
               </div>
               <span class="pnPill ${c.status==='active'?'pnActive':'pnPaused'}">${c.status==='active'?'Ativa':'Pausada'}</span>
             </div>
@@ -1945,6 +2053,7 @@ const panelScreens = (() => {
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="grant_days" data-corp-id="${escapeHTML(c.id)}">+30 dias</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="make_permanent" data-corp-id="${escapeHTML(c.id)}">Permanente</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="toggle_status" data-corp-id="${escapeHTML(c.id)}">${c.status==='active'?'Pausar':'Reativar'}</button>
+              <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="${c.billing_mode==='employee_discount'?'set_company_pays':'set_convenio'}" data-corp-id="${escapeHTML(c.id)}">${c.billing_mode==='employee_discount'?'Mudar para empresa paga':'Virar convênio 20%'}</button>
               <button type="button" class="pnBtnDanger pnNoMargin" data-admin-corp-act="delete" data-corp-id="${escapeHTML(c.id)}">Excluir</button>
             </div>
             <details style="margin-top:10px;padding-top:8px;border-top:1px solid #f2ecf9">
@@ -1967,7 +2076,7 @@ const panelScreens = (() => {
             <label>Mensalidade (R$)<input type="number" name="monthly" min="0" step="0.01" value="${(st.monthlyCents/100).toFixed(2)}"></label>
             <label>Plano anual (R$)<input type="number" name="annual" min="0" step="0.01" value="${(st.annualCents/100).toFixed(2)}"></label>
           </div>
-          <label>1º mês promocional (R$ — opcional, 0 = desativado)
+            <label>15 dias de teste (R$ — 0 = desativado)
             <input type="number" name="firstMonthPromo" min="0" step="0.01" value="${((st.firstMonthPromoCents||0)/100).toFixed(2)}" placeholder="Ex.: 4,90">
           </label>
           <label>Cupons grátis antes de cobrar
@@ -1976,6 +2085,10 @@ const panelScreens = (() => {
               <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — 1º cupom grátis (trava WhatsApp + e-mail + aparelho)</option>
             </select>
           </label>
+          <div class="pnGrid2">
+            <label>Cupons por mês<input type="number" name="monthlyCouponCap" min="1" max="60" value="${st.monthlyCouponCap||6}"></label>
+            <label>Cupons por loja no mês<input type="number" name="storeMonthlyLimit" min="1" max="8" value="${st.storeMonthlyLimit||1}"></label>
+          </div>
           <p class="pnHint" style="margin-top:10px">Antifraude: <strong>WhatsApp único</strong> + <strong>e-mail normalizado</strong> (bloqueia <code>+1</code> e pontos no Gmail) + <strong>limite por aparelho</strong>.</p>
           <button class="pnBtn pnBtnWide" type="submit">Salvar regras dos planos</button>
         </form>
@@ -2100,10 +2213,15 @@ const panelScreens = (() => {
       body = `${heroHtml}
       <div class="pnStats">
         <div class="pnCard pnStatCard pnStatAccent"><small>Funcionários ativos</small><strong>${seatsUsed} / ${maxSeats}</strong><span>limite contratado</span></div>
-        <div class="pnCard pnStatCard"><small>Vagas livres</small><strong class="${seatsLeft>0?'pnGreen':'pnWarn'}">${seatsLeft}</strong><span>${seatsLeft>0?'prontas para uso':'pacote completo'}</span></div>
-        <div class="pnCard pnStatCard"><small>Status do benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>rede Novaes Connect</span></div>
+        <div class="pnCard pnStatCard"><small>Ativados neste mês</small><strong class="pnGreen">${Number(comp.activated_this_month)||0}</strong><span>meta de uso da equipe</span></div>
+        <div class="pnCard pnStatCard"><small>Status do benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>${comp.billing_mode==='employee_discount'?'convênio 20%':'empresa paga as vagas'}</span></div>
         <div class="pnCard pnStatCard"><small>Validade atual</small><strong>${escapeHTML(endStr)}</strong><span>renovação empresarial</span></div>
       </div>
+      <section class="pnCard">
+        <h2>Relatório do mês</h2>
+        <p>${seatsUsed} funcionários vinculados · ${Number(comp.activated_this_month)||0} ativaram neste mês · ${seatsLeft} vagas livres.</p>
+        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(`Relatório ${comp.company_name}: ${seatsUsed} vinculados, ${Number(comp.activated_this_month)||0} ativados neste mês.`)}">Copiar relatório do RH</button>
+      </section>
       ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, remova um colaborador desligado ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
       <div class="pnSplit2" style="margin-top:16px">
         ${canManageEmp ? `<section class="pnCard pnNoMargin">
@@ -2191,7 +2309,7 @@ const panelScreens = (() => {
         <p style="margin:0 0 14px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas em uso: <strong>${seatsUsed} de ${maxSeats}</strong></p>
         <ul class="pnCorpPlanPerks" style="font-size:14px;gap:9px;padding-top:14px">
           <li>Carteirinha digital VIP e QR Code antifraude para até <strong>${maxSeats} colaboradores</strong></li>
-          <li>Descontos reais e ilimitados em toda a rede de lojas parceiras Novaes Connect</li>
+          <li>Até 6 cupons por mês, 1 por loja, em toda a rede de lojas parceiras Novaes Connect</li>
           <li>Substituição livre de colaboradores em caso de desligamento ou contratação</li>
           <li>Controle em tempo real de vagas ocupadas e bloqueio automático contra excedentes</li>
         </ul>
@@ -2278,6 +2396,7 @@ const panelScreens = (() => {
       ['showcase','Vitrine','home'],
       ['metrics','Resultados','wallet'],
       ['validate','Validar cupom','qr'],
+      ['roulette','Roleta','gift'],
       ['feedback','Sugestões','heart'],
       ['rules','Regras','tag']
     ]
@@ -2416,6 +2535,8 @@ const panelScreens = (() => {
           <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-biz-metrics>${bizMetricsLoaded?'Atualizar':'Carregar do Supabase'}</button>
         </div>
         <p class="pnHint">Todo o faturamento das vendas na loja pertence <strong>100% à sua empresa</strong>.</p>
+        <p><strong>Relatório do período:</strong> ${totalUses} cupons · ${counts.size || 0} clientes · ${money(netCents/100)} recebidos na loja.</p>
+        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(`Relatório ${bizStore}: ${totalUses} cupons, ${money(netCents/100)} recebidos.`)}">Copiar relatório mensal</button>
         ${rows.length ? `<div class="pnRefList">${rows.map(r => `<div class="pnRefRow">
           <div class="pnGrow">
             <strong>${escapeHTML(r.offer_title)}</strong>
@@ -2470,28 +2591,45 @@ const panelScreens = (() => {
         <div class="pnCardHead"><h2>Regras da Parceria e do Cardápio</h2><span class="pnPill pnActive">✓ Aceito (v${rulesVer()})</span></div>
         ${rulesHtml}
       </section>`
+    } else if (bizTab === 'roulette' && store) {
+      if (!bizRouletteLoaded && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getMyStoreLoyalty) {
+        bizRouletteLoaded = true
+        supabaseAdapter.getMyStoreLoyalty().then(res => {
+          if (res?.ok) { bizRoulette = res; render() }
+        }).catch(() => {})
+      }
+      const cfg = bizRoulette || { roulette_enabled: false, prizes: [] }
+      const prizes = Array.isArray(cfg.prizes) ? cfg.prizes : []
+      body = `<form class="pnCard pnForm" id="bizRouletteForm">
+        <h2>Roleta de ${escapeHTML(store.name)}</h2>
+        <p>Cadastre até 5 prêmios simples da casa: bebida, adicional, sobremesa. Sem prêmio caro e sem dinheiro.</p>
+        <label class="acCheck"><input type="checkbox" name="rouletteEnabled" ${cfg.roulette_enabled?'checked':''}> Participar da roleta semanal do clube</label>
+        ${[0,1,2,3,4].map(i => `<label>Prêmio ${i+1}<input name="prize${i}" maxlength="80" value="${escapeHTML(prizes[i]?.label || '')}" placeholder="Ex.: Refrigerante lata"></label>`).join('')}
+        <button class="pnBtn" type="submit">Salvar roleta</button>
+      </form>`
     } else if (bizTab === 'validate' && store) {
+      const isPrize = bizPreviewToken && bizPreviewToken.token_kind && bizPreviewToken.token_kind !== 'coupon'
       const previewBlock = bizPreviewToken ? `<div class="pnCard" style="margin-top:14px;background:#f8f4ff;border-color:#d8c4fa">
         <div class="pnCardHead">
-          <strong>${escapeHTML(bizPreviewToken.member_first_name || 'Associado')} · ${bizPreviewToken.discount_pct}% OFF</strong>
-          <span class="pnPill pnActive">${bizPreviewToken.used_free_coupon?'1º cupom grátis':'Cupom válido'}</span>
+          <strong>${escapeHTML(bizPreviewToken.member_first_name || 'Associado')} · ${isPrize ? 'Prêmio da roleta' : bizPreviewToken.discount_pct + '% OFF'}</strong>
+          <span class="pnPill pnActive">${isPrize ? 'Roleta' : bizPreviewToken.used_free_coupon?'1º cupom grátis':'Cupom válido'}</span>
         </div>
-        <p style="margin:6px 0">${escapeHTML(bizPreviewToken.store_name)} — ${escapeHTML(bizPreviewToken.offer_title)}</p>
+        <p style="margin:6px 0">${escapeHTML(bizPreviewToken.store_name)} — ${escapeHTML(bizPreviewToken.prize_label || bizPreviewToken.offer_title)}</p>
         <form class="pnForm" id="bizConfirmRedeemForm" style="margin-top:10px">
-          <label>Valor original da compra (R$) *
+          ${isPrize ? '<p class="pnHint">Confirme a entrega do prêmio. Não precisa informar valor de compra.</p>' : `<label>Valor original da compra (R$) *
             <input type="number" name="amount" id="bizRedeemAmount" min="0.01" step="0.01" placeholder="Ex.: 100.00" required autofocus>
           </label>
-          <p id="bizLiveCalc" class="pnHint">Digite o valor da compra para calcular desconto e valor final.</p>
+          <p id="bizLiveCalc" class="pnHint">Digite o valor da compra para calcular desconto e valor final.</p>`}
           <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button class="pnBtn pnNoMargin" type="submit">Confirmar utilização</button>
+            <button class="pnBtn pnNoMargin" type="submit">${isPrize ? 'Confirmar prêmio' : 'Confirmar utilização'}</button>
             <button class="pnBtnGhost pnNoMargin" type="button" data-biz-cancel-preview>Cancelar</button>
           </div>
         </form>
       </div>` : ''
       const receiptBlock = bizLastReceipt ? `<div class="pnResult" style="margin-top:14px">
-        <strong class="pnGreen">✅ Cupom validado e registrado!</strong>
-        <p><b>${escapeHTML(bizLastReceipt.member_first_name)}</b> · ${escapeHTML(bizLastReceipt.offer_title)}</p>
-        <p>Original: <b>${money(bizLastReceipt.original_cents/100)}</b> · Desconto (${bizLastReceipt.discount_pct}%): <b class="pnGreen">−${money(bizLastReceipt.discount_cents/100)}</b> · Final: <b>${money(bizLastReceipt.final_cents/100)}</b></p>
+        <strong class="pnGreen">✅ ${bizLastReceipt.token_kind && bizLastReceipt.token_kind !== 'coupon' ? 'Prêmio confirmado!' : 'Cupom validado e registrado!'}</strong>
+        <p><b>${escapeHTML(bizLastReceipt.member_first_name)}</b> · ${escapeHTML(bizLastReceipt.prize_label || bizLastReceipt.offer_title)}</p>
+        ${bizLastReceipt.token_kind && bizLastReceipt.token_kind !== 'coupon' ? '<p>Entregue o prêmio combinado da roleta.</p>' : `<p>Original: <b>${money(bizLastReceipt.original_cents/100)}</b> · Desconto (${bizLastReceipt.discount_pct}%): <b class="pnGreen">−${money(bizLastReceipt.discount_cents/100)}</b> · Final: <b>${money(bizLastReceipt.final_cents/100)}</b></p>`}
         <small>O QR Code foi invalidado no servidor e a economia do cliente já foi atualizada.</small>
       </div>` : ''
       body = `<section class="pnCard">
@@ -2516,7 +2654,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">BUSINESS · LOJISTA</span>
-            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':'Validar Cupom'}</h1>
+            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':bizTab==='roulette'?'Roleta':'Validar Cupom'}</h1>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             ${bizCorpData ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="corporate">🏢 Painel Empresarial</button>` : ''}
@@ -2625,6 +2763,12 @@ const panelScreens = (() => {
   })
 
   document.addEventListener('click', e => {
+    const copyKit = e.target.closest('[data-copy-kit]')
+    if (copyKit) {
+      const text = copyKit.getAttribute('data-copy-kit') || ''
+      navigator.clipboard?.writeText(text).then(() => notice('Texto copiado', '<p>Cole no Instagram, no WhatsApp ou no relatório.</p>')).catch(() => notice('Copie o texto', `<p>${escapeHTML(text)}</p>`))
+      return
+    }
     const soundBtn = e.target.closest('[data-sound-toggle]')
     if (soundBtn) {
       const next = !authFx.enabled()
@@ -2701,7 +2845,7 @@ const panelScreens = (() => {
     const atab = e.target.closest('[data-admin-tab]')?.dataset.adminTab
     if (atab) { adminTab = atab; adminSelectedStore = ''; render(); return }
     const btab = e.target.closest('[data-biz-tab]')?.dataset.bizTab
-    if (btab) { bizTab = btab; render(); return }
+    if (btab) { bizTab = btab; if (btab === 'roulette') bizRouletteLoaded = false; render(); return }
     const ctab = e.target.closest('[data-corp-tab]')?.dataset.corpTab
     if (ctab) { corpTab = ctab; render(); return }
     const switchMode = e.target.closest('[data-switch-portal-mode]')?.dataset.switchPortalMode
@@ -3782,6 +3926,28 @@ const panelScreens = (() => {
       render()
       return
     }
+    if (form.id === 'companyBenefitForm' || form.id === 'companyReferForm') {
+      e.preventDefault()
+      const kind = form.elements.kind?.value || 'empresa'
+      const lead = {
+        businessName: form.elements.businessName.value.trim(),
+        category: form.id === 'companyReferForm' ? 'Indicação de empresa' : 'Benefício empresarial',
+        city: form.elements.city?.value.trim() || 'Nova Santa Rita, RS',
+        neighborhood: 'Centro',
+        street: 'A combinar',
+        number: 's/n',
+        ownerName: form.elements.ownerName.value.trim(),
+        whatsapp: form.elements.whatsapp.value.trim(),
+        benefitIdea: kind === 'convenio' ? 'Convênio 20% para funcionários' : kind === 'loja' ? 'Indicação de loja parceira' : 'Empresa paga as vagas',
+        notes: form.elements.notes?.value.trim() || (form.id === 'companyReferForm' ? 'Indicação enviada pelo site' : ''),
+        occasions: []
+      }
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        supabaseAdapter.insertLead(lead).then(() => notice('Pedido enviado', '<p>A NovaesWeb vai falar com você pelo WhatsApp.</p>')).catch(() => notice('Não foi possível enviar', '<p>Tente de novo em instantes.</p>'))
+      } else notice('Pedido registrado', '<p>A NovaesWeb vai falar com você pelo WhatsApp.</p>')
+      form.reset()
+      return
+    }
     if (form.id === 'partnerLeadForm') {
       e.preventDefault()
       if(leadStep!==3){
@@ -3884,15 +4050,20 @@ const panelScreens = (() => {
       const annualCents = Math.round(Number(form.elements.annual.value) * 100)
       const firstMonthPromoCents = Math.round((Number(form.elements.firstMonthPromo?.value) || 0) * 100)
       const freeCouponsLimit = Number(form.elements.freeLimit.value)
-      platformConfig.updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit })
+      const monthlyCouponCap = Math.max(1, Math.min(60, Number(form.elements.monthlyCouponCap?.value) || 6))
+      const storeMonthlyLimit = Math.max(1, Math.min(8, Number(form.elements.storeMonthlyLimit?.value) || 1))
+      platformConfig.updatePlans({ monthlyCents, annualCents, firstMonthPromoCents, freeCouponsLimit, monthlyCouponCap, storeMonthlyLimit })
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
         Promise.all([
           supabaseAdapter.updatePlanPrice('individual_monthly', monthlyCents),
           supabaseAdapter.updatePlanPrice('individual_annual', annualCents),
-          supabaseAdapter.updatePlatformSettings({ free_coupons_limit: freeCouponsLimit })
+          supabaseAdapter.updatePlanPrice('employee_monthly', Math.round(monthlyCents * 0.8)),
+          supabaseAdapter.updatePlanPrice('family_monthly', Math.round(monthlyCents * 0.9)),
+          supabaseAdapter.updatePlanPrice('trial_15', firstMonthPromoCents || 490),
+          supabaseAdapter.updatePlatformSettings({ free_coupons_limit: freeCouponsLimit, first_month_promo_cents: firstMonthPromoCents, intro_trial_cents: firstMonthPromoCents, intro_trial_days: 15, monthly_coupon_cap: monthlyCouponCap, store_monthly_limit: storeMonthlyLimit })
         ]).catch(err => console.warn('Supabase plans update:', err.message))
       }
-      notice('Regras salvas', '<p>Os valores e a regra do 1º cupom grátis foram atualizados.</p>')
+      notice('Regras salvas', '<p>Os valores, o 1º cupom grátis e o limite mensal de cupons foram atualizados.</p>')
       render()
     } else if (form.id === 'adminHeroForm') {
       e.preventDefault()
@@ -3934,7 +4105,7 @@ const panelScreens = (() => {
       }
     } else if (form.dataset.bizEdit) {
       e.preventDefault()
-      const usageLimit = form.elements.usageLimit?.value || 'daily'
+      const usageLimit = form.elements.usageLimit?.value || 'monthly'
       platformConfig.updateOfferByOwner(form.dataset.bizEdit, {
         discount: Math.max(1, Math.min(90, Number(form.elements.discount.value) || 10)),
         min: Math.max(0, Number(form.elements.min.value) || 0),
@@ -3975,6 +4146,29 @@ const panelScreens = (() => {
         notice('Promoção salva na prévia', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa neste navegador.</p>`)
         render()
       }
+    } else if (form.id === 'bizRouletteForm') {
+      e.preventDefault()
+      const prizes = [0,1,2,3,4].map(i => ({ label: String(form.elements['prize'+i]?.value || '').trim() })).filter(p => p.label)
+      const payload = { rouletteEnabled: !!form.elements.rouletteEnabled?.checked, prizes }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando roleta…')
+      const done = res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (!res?.ok) {
+          notice('Não foi possível salvar', `<p>${escapeHTML(res?.message || 'Tente novamente.')}</p>`)
+          return
+        }
+        bizRoulette = res
+        notice('Roleta salva', '<p>Os prêmios desta loja já entram no giro semanal do clube.</p>')
+        render()
+      }
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.saveStoreLoyalty) {
+        supabaseAdapter.saveStoreLoyalty(payload).then(done).catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Erro de conexão', '<p>Não foi possível salvar a roleta agora.</p>')
+        })
+      } else {
+        done({ ok: false, message: 'Entre no Business com a conta vinculada à loja.' })
+      }
     } else if (form.id === 'bizValidateForm') {
       e.preventDefault()
       const cleanCode = String(form.elements.code.value || '').replace(/\D/g, '')
@@ -4007,8 +4201,9 @@ const panelScreens = (() => {
     } else if (form.id === 'bizConfirmRedeemForm') {
       e.preventDefault()
       if (!bizPreviewToken) return
-      const amount = Number(form.elements.amount.value)
-      if (!Number.isFinite(amount) || amount <= 0) return
+      const isPrize = bizPreviewToken.token_kind && bizPreviewToken.token_kind !== 'coupon'
+      const amount = isPrize ? 0 : Number(form.elements.amount.value)
+      if (!isPrize && (!Number.isFinite(amount) || amount <= 0)) return
       const originalCents = Math.round(amount * 100)
       if (typeof pageLoader !== 'undefined') pageLoader.show('Confirmando utilização…')
       supabaseAdapter.redeemLiveQr(bizPreviewToken.numeric_code, originalCents)
@@ -4039,6 +4234,7 @@ const panelScreens = (() => {
     admin,
     business,
     'seja-parceiro': partnerSignup,
+    'beneficio-empresa': companyBenefitSignup,
     'login-admin': () => roleLogin('admin'),
     'login-business': () => roleLogin('business'),
     'recuperar-admin': () => roleRecover('admin'),

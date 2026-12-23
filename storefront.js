@@ -105,13 +105,14 @@ function storefront(o) {
   <div class="nc-shop">
     <header class="nc-heading">
       <span aria-hidden="true" class="nc-logo" style="border:4px solid ${accent}">${escapeHTML(initials)}</span>
-      <div><small>${escapeHTML(o.category)} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${escapeHTML(o.name)}</h1></div>
+      <div><small>${escapeHTML(o.category)} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${escapeHTML(o.name)}</h1>${o.founding?'<span class="badgeTag isFounder">Parceiro Fundador</span>':''}${o.clubExclusive?'<span class="badgeTag isClub">Exclusivo do clube</span>':''}</div>
     </header>
     <p>${escapeHTML(preview.about||o.description)}</p>
     ${preview.sponsored?'<small>Patrocinado · Prévia local</small>':''}
     ${shopActions(preview)}
     ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
     ${storeTrust(o)}
+    ${typeof novaesClub!=='undefined'?novaesClub.storeBlock(o):''}
     <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${o.openHour}h – ${o.closeHour}h</div>
     <div class="nc-controls">
       <button data-store="address">${icon('pin')} Localização</button>
@@ -145,7 +146,8 @@ function detail(o) {
       ${storeTrust(o)}
       <section class="nc-highlight">
         <h1>${deal(o)}</h1>
-        <p>${icon('users')} 1º cupom grátis para testar · Depois R$ 12,00/mês</p>
+        ${o.clubExclusive?'<p><strong>Oferta exclusiva do clube</strong> · só para associados Novaes Connect.</p>':''}
+        <p>${icon('users')} 1º cupom grátis para testar · 15 dias por R$ 4,90 · depois ${typeof platformConfig!=='undefined'?money(platformConfig.state.monthlyCents/100):'R$ 13,90'}/mês</p>
       </section>
       ${storeUse(o)}
       <a class="nc-waBtn" href="https://wa.me/?text=${encodeURIComponent(`Olha essa oferta no Novaes Connect! ${escapeHTML(o.name)}${typeof getStoreCode==='function'?` (#${getStoreCode(o.name)})`:''}: ${deal(o)} — https://novaes-connect.vercel.app/#oferta/${o.id}`)}" target="_blank" rel="noopener noreferrer">Chamar amigos no WhatsApp</a>

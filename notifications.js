@@ -16,14 +16,20 @@ const novaesNotify = (() => {
     sound: true,
     vibrate: true,
     offers: true,
-    favorites: false,
+    favorites: true,
     account: true
   }
 
   function loadPrefs() {
     try {
       const saved = JSON.parse(localStorage.getItem(PREF_KEY) || '{}')
-      return { ...defaultPrefs, ...saved }
+      const merged = { ...defaultPrefs, ...saved }
+      if (!localStorage.getItem('novaes.favSmartOn')) {
+        merged.favorites = true
+        localStorage.setItem('novaes.favSmartOn', '1')
+        localStorage.setItem(PREF_KEY, JSON.stringify(merged))
+      }
+      return merged
     } catch {
       return { ...defaultPrefs }
     }
@@ -37,54 +43,21 @@ const novaesNotify = (() => {
   let deferredInstall = null
   let audioCtx = null
 
-  function seedInbox() {
-    const top50 = typeof offers !== 'undefined' ? offers.find(o => !o.hiddenByAdmin && o.discount >= 50) : null
-    const first = typeof offers !== 'undefined' ? offers.find(o => !o.hiddenByAdmin) : null
-    const now = Date.now()
-    const list = [
-      {
-        id: 'welcome-notif',
-        kind: 'account',
-        title: 'Alertas do Novaes Connect prontos',
-        body: 'Ative as notificações do navegador para ouvir e receber avisos no celular ou computador.',
-        url: '#avisos',
-        ts: now - 1000 * 60 * 5,
-        read: false
-      }
-    ]
-    if (top50) {
-      list.push({
-        id: 'promo-' + top50.id,
-        kind: 'offers',
-        title: `${top50.name} · ${top50.discount}% OFF`,
-        body: typeof deal === 'function' ? deal(top50) : 'Oferta em destaque na sua cidade.',
-        url: `#oferta/${top50.id}`,
-        ts: now - 1000 * 60 * 42,
-        read: false
-      })
-    }
-    if (first && (!top50 || first.id !== top50.id)) {
-      list.push({
-        id: 'promo-' + first.id,
-        kind: 'offers',
-        title: `Novidade em ${first.name}`,
-        body: typeof deal === 'function' ? deal(first) : 'Confira esse desconto no clube.',
-        url: `#oferta/${first.id}`,
-        ts: now - 1000 * 60 * 180,
-        read: true
-      })
-    }
-    return list
+  function isDemoAlert(item) {
+    const id = String(item?.id || '')
+    return id === 'welcome-notif' || id.startsWith('promo-')
   }
 
   function loadInbox() {
     try {
       const saved = JSON.parse(localStorage.getItem(INBOX_KEY) || 'null')
-      if (Array.isArray(saved) && saved.length) return saved
+      if (Array.isArray(saved)) {
+        const clean = saved.filter(item => item && !isDemoAlert(item))
+        if (clean.length !== saved.length) saveInbox(clean)
+        return clean
+      }
     } catch {}
-    const seeded = seedInbox()
-    saveInbox(seeded)
-    return seeded
+    return []
   }
   function saveInbox(items) {
     try { localStorage.setItem(INBOX_KEY, JSON.stringify(items.slice(0, 30))) } catch {}
@@ -259,6 +232,40 @@ const novaesNotify = (() => {
     items.forEach(i => { i.read = true })
     saveInbox(items)
     updateBellBadges()
+    if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.markMyNotificationsRead && supabaseAdapter.getAuthSession?.()?.access_token) {
+      supabaseAdapter.markMyNotificationsRead().catch(() => {})
+    }
+  }
+
+  async function syncAccountInbox() {
+    if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getMyNotifications || !supabaseAdapter.getAuthSession?.()?.access_token) return
+    try {
+      const res = await supabaseAdapter.getMyNotifications()
+      if (!res?.ok || !Array.isArray(res.items)) return
+      const items = ensureInbox()
+      const known = new Set(items.map(i => String(i.id)))
+      let changed = false
+      res.items.slice().reverse().forEach(row => {
+        const id = 'acct-' + row.id
+        if (known.has(id)) return
+        known.add(id)
+        items.unshift({
+          id,
+          kind: row.kind || 'account',
+          title: row.title,
+          body: row.body,
+          url: row.url || '#avisos',
+          ts: Date.parse(row.created_at) || Date.now(),
+          read: !!row.read
+        })
+        changed = true
+      })
+      if (changed) {
+        saveInbox(items)
+        updateBellBadges()
+        if (typeof main !== 'undefined' && main.matches('.avisos') && typeof render === 'function') render()
+      }
+    } catch {}
   }
 
   function markRead(id) {
@@ -564,14 +571,14 @@ const novaesNotify = (() => {
         ${prefRow('sound', 'Som ao receber aviso', 'Toca um toque suave quando chega uma notificação.')}
         ${prefRow('vibrate', 'Vibração no celular', 'Vibra rapidamente no Android junto com o alerta.')}
         ${prefRow('offers', 'Ofertas e descontos', 'Avisos de novas promoções e grandes descontos.')}
-        ${prefRow('favorites', 'Favoritos inteligentes', 'Ao abrir o app, veja nesta central as novas ofertas de empresas que você favoritou neste navegador.')}
+        ${prefRow('favorites', 'Favoritos inteligentes', 'Ligado de fábrica. Ao abrir o app, a central mostra novas ofertas das empresas que você favoritou.')}
         ${prefRow('account', 'Assinatura e QR Code', 'Confirmação de pagamento, cupons e segurança.')}
       </section>
 
       <a href="#sugerir" class="nfBtnSoft">Sugira uma empresa</a>
       <div class="nfListHead"><h2>Central de avisos (${items.length})</h2></div>
       <div class="nfList">
-        ${items.map(i => `
+        ${items.length ? items.map(i => `
           <a class="nfItem${i.read ? '' : ' isUnread'}" href="${esc(i.url || '#inicio')}" data-nf-read="${esc(i.id)}">
             <span class="nfDot" aria-hidden="true"></span>
             <div class="nfItemBody">
@@ -579,7 +586,7 @@ const novaesNotify = (() => {
               <p>${esc(i.body)}</p>
               <span class="nfItemCta">Abrir ${typeof icon === 'function' ? icon('right') : '→'}</span>
             </div>
-          </a>`).join('')}
+          </a>`).join('') : '<p class="nfNote">Nenhum aviso real por enquanto. Cupons, roleta e favoritos aparecem aqui.</p>'}
       </div>
 
       <p class="nfNote">${swLine}</p>
@@ -659,7 +666,8 @@ const novaesNotify = (() => {
     })
 
     // Atualiza o sininho após cada renderização e sincroniza avisos do Admin
-    setTimeout(()=>{ checkFavorites(); updateBellBadges() }, 120)
+    setTimeout(()=>{ checkFavorites(); updateBellBadges(); syncAccountInbox() }, 120)
+    document.addEventListener('novaes-auth', () => { syncAccountInbox() })
     if (typeof supabaseAdapter !== 'undefined' && typeof supabaseAdapter.fetchPushBroadcasts === 'function') {
       setTimeout(() => {
         supabaseAdapter.fetchPushBroadcasts(10).then(rows => {
@@ -708,6 +716,7 @@ const novaesNotify = (() => {
     markAllRead,
     unreadCount,
     updateBellBadges,
+    syncAccountInbox,
     optInBarHtml,
     renderScreen,
     permission,

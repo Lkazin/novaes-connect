@@ -93,7 +93,7 @@ create table if not exists public.offers (
   rule text,
   min_amount_cents integer not null default 0 check (min_amount_cents >= 0),
   first_purchase boolean not null default false,
-  usage_limit text not null default 'daily' check (usage_limit in ('once','daily','weekly','monthly')),
+  usage_limit text not null default 'monthly' check (usage_limit in ('once','daily','weekly','monthly')),
   allowed_days text[] not null default array['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'],
   allowed_start time,
   allowed_end time,
@@ -130,12 +130,14 @@ create table if not exists public.platform_settings (
   hero_title text not null default 'Descubra vantagens perto de você.',
   hero_subtitle text not null default 'Até 50% de desconto no comércio local.',
   hero_photo_url text,
-  qr_ttl_seconds integer not null default 60
+  qr_ttl_seconds integer not null default 60,
+  monthly_coupon_cap integer not null default 8,
+  store_monthly_limit integer not null default 1
 );
 
 insert into public.plans (code, name, price_cents, interval) values
-  ('individual_monthly', 'Individual Mensal', 1200, 'month'),
-  ('individual_annual',  'Individual Anual',  12000, 'year')
+  ('individual_monthly', 'Individual Mensal', 1390, 'month'),
+  ('individual_annual',  'Individual Anual',  15290, 'year')
 on conflict (code) do nothing;
 
 insert into public.platform_settings (id) values (1) on conflict (id) do nothing;

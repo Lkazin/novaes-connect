@@ -9,7 +9,7 @@ let nearbyEnabled=true
 
 function getHeroSlides(){
   const st = typeof platformConfig!=='undefined' ? platformConfig.state : null
-  const monthly = st ? money(st.monthlyCents/100) : 'R$ 12,00'
+  const monthly = st ? money(st.monthlyCents/100) : 'R$ 13,90'
   return [
     {
       eyebrow: 'CLUBE DE BENEFÍCIOS',
@@ -47,11 +47,13 @@ function startFeaturedRotation(){
     const companies=bestOffers(localOffers()).sort(featurePriority)
     if(companies.length <= 5) return
     featuredOffset = (featuredOffset + 1) % companies.length
-    const rotated = [...companies.slice(featuredOffset), ...companies.slice(0, featuredOffset)].slice(0, 5)
-    shelfEl.classList.remove('shelfSwap')
-    void shelfEl.offsetWidth
-    shelfEl.innerHTML = rotated.map(o => card(o)).join('')
-    shelfEl.classList.add('shelfSwap')
+    results()
+    const nextShelf = main.querySelector('#featuredShelf')
+    if (nextShelf) {
+      nextShelf.classList.remove('shelfSwap')
+      void nextShelf.offsetWidth
+      nextShelf.classList.add('shelfSwap')
+    }
   }, 6000)
 }
 function startHeroCarousel(){
@@ -102,10 +104,11 @@ function topBar(){
 }
 function home(){
   const st = typeof platformConfig!=='undefined' ? platformConfig.state : null
-  const monthly = st ? money(st.monthlyCents/100) : 'R$ 12,00'
+  const monthly = st ? money(st.monthlyCents/100) : 'R$ 13,90'
   const hasFree = st ? st.freeCouponsLimit > 0 : true
   return `${topBar()}
     ${renderHeroCarousel()}
+    ${typeof novaesClub!=='undefined'?novaesClub.homeStrip():''}
     <div id="featured"></div>
     <div class="homeExtras">
     <div class="sectionTitle"><h2>Categorias</h2><button data-expand aria-expanded="${expanded}">${expanded?'Mostrar menos':'Ver todas ('+Object.keys(categories).length+')'} ${icon('down')}</button></div>
@@ -122,13 +125,13 @@ function home(){
       <a href="#roteiro">${icon('travel')} Criar roteiro</a><a href="#simulador">${icon('wallet')} Simular economia</a>
     </div></div>
     <div id="sections" aria-live="polite"></div>
-    <div class="partnerLinks"><a href="#sugerir">Sugira uma empresa</a><a href="#seja-parceiro">Cadastrar minha empresa grátis →</a><a href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro</a></div>
+    <div class="partnerLinks"><a href="#sugerir">Sugira uma empresa</a><a href="#seja-parceiro">Sou loja · entrar grátis →</a><a href="#beneficio-empresa">Sou empresa · benefício</a><a href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro</a></div>
     ${novaesNotify.optInBarHtml()}
     <section class="walletCard">
       <div class="walletCopy">
         <span class="eyebrow">CARTEIRINHA DIGITAL</span>
         <h2>Vantagens de associado</h2>
-        <p>${hasFree?'1º cupom grátis para testar. Depois, ':''}${monthly}/mês após pagamento confirmado.</p>
+        <p>${hasFree?'1º cupom grátis para testar. Depois, ':''}15 dias por R$ 4,90 e então ${monthly}/mês.</p>
         <div class="walletBtns">
           <a class="cta" href="#qr">${hasFree?'Testar grátis':'Ver planos'} ${icon('right')}</a>
           <a class="walletGhost" href="#carteira">Ver carteirinha</a>
@@ -141,7 +144,8 @@ function home(){
         <div class="sfBrand">${logo(false)}<span>Conectando pessoas, empresas e oportunidades.</span></div>
         <div class="sfLinks">
           <a href="#explorar">Explorar</a>
-          <a href="#seja-parceiro">Seja parceiro</a>
+          <a href="#seja-parceiro">Sou loja</a>
+          <a href="#beneficio-empresa">Sou empresa</a>
           <a href="#regras-parceria">Regras</a>
           <a href="#termos">Termos</a>
           <a href="#privacidade">Privacidade</a>
@@ -209,15 +213,24 @@ function results(){
     <div class="shelf" ${idAttr}>${list.slice(0,5).map(o=>card(o)).join('')}</div></section>`:''
   companies.sort(featurePriority)
   const rotated=companies.length?[...companies.slice(featuredOffset%companies.length),...companies.slice(0,featuredOffset%companies.length)]:[]
-  const visitsOf = o => typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
-  const featuredIds = new Set(rotated.slice(0,5).map(o => o.id))
-  const nearbyList = [...companies].sort(near)
-  const mostVisited = companies.filter(o => visitsOf(o) >= 5).sort((a,b) => visitsOf(b) - visitsOf(a))
-  const shownIds = new Set([...featuredIds, ...nearbyList.slice(0,5).map(o => o.id), ...mostVisited.slice(0,5).map(o => o.id)])
-  const bestDiscounts = [...companies].sort(rank).filter(o => !shownIds.has(o.id))
-  bestDiscounts.slice(0,5).forEach(o => shownIds.add(o.id))
-  const newestFirst = companies.filter(o => typeof platformConfig!=='undefined' && platformConfig.isCustomStore(o.name) && !shownIds.has(o.id))
-  const availableToday = companies.filter(o => todayWindow(o) && !shownIds.has(o.id))
+  const visitsOf = o => typeof novaesClub!=='undefined' ? novaesClub.cashierVisits(o.name) : (typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0)
+  const usedStores = new Set()
+  const takeShelf = (list, n=5) => {
+    const out = []
+    for (const o of list) {
+      if (usedStores.has(o.name)) continue
+      usedStores.add(o.name)
+      out.push(o)
+      if (out.length >= n) break
+    }
+    return out
+  }
+  const featuredList = takeShelf(rotated)
+  const nearbyList = takeShelf([...companies].sort(near))
+  const mostVisited = takeShelf(companies.filter(o => visitsOf(o) >= 1).sort((a,b) => visitsOf(b) - visitsOf(a)))
+  const bestDiscounts = takeShelf([...companies].sort(rank))
+  const newestFirst = takeShelf(companies.filter(o => typeof platformConfig!=='undefined' && platformConfig.isCustomStore(o.name)))
+  const availableToday = takeShelf(companies.filter(o => todayWindow(o)))
   const nearbyBlock=(nearbyEnabled && city!==nationwide)
     ? shelf('Empresas próximas',nearbyList,'','','distance')
     : `<section><div class="sectionTitle"><h2>Empresas próximas</h2><a href="#explorar">Explorar ${icon('right')}</a></div>
@@ -230,11 +243,13 @@ function results(){
         <div id="nearbyStatus" class="nearbyStatus" role="status"></div>
       </div></section>`
   const tastes=new Set(offers.filter(o=>favorites.has(o.id)||recent.includes(o.id)).map(o=>o.category))
-  const picks=companies.filter(o=>tastes.has(o.category))
-  main.querySelector('#featured').innerHTML=shelf('Ofertas imperdíveis',rotated,'','id="featuredShelf"')
-  main.querySelector('#nearby').innerHTML=nearbyBlock
+  const picks=takeShelf(companies.filter(o=>tastes.has(o.category)))
+  main.querySelector('#featured').innerHTML=shelf('Ofertas imperdíveis',featuredList,'','id="featuredShelf"')
+  main.querySelector('#nearby').innerHTML=nearbyEnabled && city!==nationwide
+    ? shelf('Empresas próximas',nearbyList,'','','distance')
+    : nearbyBlock
   output.innerHTML=
-    shelf('Mais acessadas',mostVisited,'<span class="autoTag">5+ visitas</span>')+
+    shelf('Mais acessadas',mostVisited,'<span class="autoTag">Validadas no caixa</span>')+
     shelf('Melhores descontos',bestDiscounts)+
     shelf('Novos parceiros',newestFirst)+
     shelf('Disponíveis hoje',availableToday)+

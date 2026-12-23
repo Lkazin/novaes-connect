@@ -48,8 +48,8 @@ create policy "payments_own_or_admin_select" on public.payments
 
 -- 3. Atualiza descrições oficiais dos planos (sem fixar valor no código)
 insert into public.plans (code, name, price_cents, interval, active) values
-  ('individual_monthly', 'Individual Mensal', 1200, 'month', true),
-  ('individual_annual',  'Individual Anual',  12000, 'year', true)
+  ('individual_monthly', 'Individual Mensal', 1390, 'month', true),
+  ('individual_annual',  'Individual Anual',  15290, 'year', true)
 on conflict (code) do update set
   name = excluded.name,
   active = true;
