@@ -5,7 +5,7 @@ main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px 
 .nc-cover.cover button,.nc-cover.cover .save{width:42px;height:42px;border-radius:50%}
 .nc-cover.cover [aria-pressed=true]{color:#e00067}
 .nc-label{font-size:12px;font-weight:700;letter-spacing:.02em;border-radius:20px;padding:6px 12px;margin-top:6px;color:#5c0099}
-.nc-shop{padding:0 clamp(16px,4vw,30px);overflow-wrap:anywhere}
+.nc-shop{padding:0 clamp(16px,4vw,30px);overflow-wrap:break-word}
 .nc-shop p,.nc-shop small,.nc-meta{color:#5f5470;line-height:1.55}
 .nc-shop p{margin:10px 0}
 .nc-shop h1{font-size:clamp(24px,5.7vw,33px);line-height:1.12;margin:4px 0;color:#191129}
@@ -17,9 +17,17 @@ main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px 
 .nc-tag{color:#d90073;background:#ffeaf4;width:44px;height:44px}
 .nc-meta{font-size:14px}
 .nc-open{color:#0a8f56;background:#e6f8f0;padding:3px 9px;border-radius:999px;font-weight:700}
+.nc-trust{display:grid;grid-template-columns:1.2fr 1fr auto;gap:10px;align-items:center;margin:14px 0 4px;padding:12px 14px;border:1px solid #e7e1f0;border-radius:16px;background:#fff}
+.nc-trust small{display:block;font-size:11px;color:#6a5f7a;margin-bottom:3px}
+.nc-trust strong{font-size:13px;color:#191129}
+.nc-stars{color:#f5a524;letter-spacing:.04em}
+.nc-insta{justify-self:end;color:#c13584;font-size:13px;font-weight:800;text-decoration:none}
+.nc-insta.isMuted{color:#8a7d9b;font-weight:700}
+.accountPage .nc-trust{margin:10px 0 12px;grid-template-columns:1fr}
+@media(max-width:560px){.nc-trust{grid-template-columns:1fr;}.nc-insta{justify-self:start}}
 .nc-calculator output{color:#0a8f56;font-weight:700}
-.nc-controls{margin-top:16px;flex-wrap:wrap}
-.nc-controls button{border:1px solid #e7e1f0;background:#ffffff;color:#191129;min-height:45px;padding:10px 8px;border-radius:14px;font-size:14px;flex:1;gap:5px;box-shadow:0 4px 14px rgba(34,12,68,.06)}
+.nc-controls{margin-top:16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.nc-controls button{border:1px solid #e7e1f0;background:#ffffff;color:#191129;min-height:45px;padding:10px 6px;border-radius:14px;font-size:13px;gap:5px;box-shadow:0 4px 14px rgba(34,12,68,.06);white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
 .nc-controls button svg{color:#7900ff;width:18px}
 .nc-shop .nc-box,.nc-shop .steps{border-radius:18px;border:1px solid #e7e1f0;padding:18px;background:#ffffff;margin-top:14px;color:#191129;box-shadow:0 4px 18px rgba(34,12,68,.06)}
 .nc-deal a>div{flex:1}
@@ -47,6 +55,6 @@ main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px 
 .nc-calculator input:focus{outline:2px solid #7900ff}
 .nc-shop .steps h2{margin:0}
 @media(min-width:780px){.nc-cover.photo{border-radius:0 0 24px 24px;aspect-ratio:2.35}}
-@media(max-width:360px){.nc-controls button{font-size:12px}.nc-shop dl{font-size:13px}.nc-shop h3{font-size:16px}}
+@media(max-width:420px){.nc-controls{grid-template-columns:1fr}.nc-controls button{font-size:14px;justify-content:center}.nc-shop dl{font-size:13px}.nc-shop h3{font-size:16px}}
 .nc-shop-link{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:12px 15px;border:1px solid #9c6ac763;border-radius:14px;font-weight:700;color:inherit;margin:10px 0}
 .nc-shop-link small{font-weight:500;overflow-wrap:anywhere}

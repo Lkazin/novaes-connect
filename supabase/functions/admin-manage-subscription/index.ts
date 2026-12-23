@@ -9,11 +9,13 @@ const allowedOrigins = [
   'http://127.0.0.1:4173',
   'http://localhost:4173',
   'http://127.0.0.1:4174',
-  'http://localhost:4174'
+  'http://localhost:4174',
+  'http://127.0.0.1:3000',
+  'http://localhost:3000'
 ]
 
 let activeCors: Record<string, string> = {
-  'Access-Control-Allow-Origin': allowedOrigins[0],
+    'Access-Control-Allow-Origin': '',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Vary': 'Origin'
@@ -22,11 +24,24 @@ let activeCors: Record<string, string> = {
 function buildCors(req: Request) {
   const origin = req.headers.get('Origin') || ''
   return {
-    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
+    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : '',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin'
   }
+}
+
+async function findAuthUserByEmail(sb: ReturnType<typeof createClient>, email: string) {
+  const target = email.toLowerCase()
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 200 })
+    if (error) throw error
+    const users = data?.users || []
+    const hit = users.find((u: any) => (u.email || '').toLowerCase() === target)
+    if (hit) return hit
+    if (users.length < 200) return null
+  }
+  return null
 }
 
 function json(data: unknown, status = 200) {
@@ -81,8 +96,7 @@ Deno.serve(async (req) => {
       if (existingProf?.id) {
         ownerUid = existingProf.id
       } else {
-        const { data: usersPage } = await sb.auth.admin.listUsers({ page: 1, perPage: 200 })
-        const hit = usersPage?.users?.find((u: any) => (u.email || '').toLowerCase() === email)
+        const hit = await findAuthUserByEmail(sb, email)
         if (hit?.id) {
           ownerUid = hit.id
         } else if (sendInvite) {
@@ -107,6 +121,7 @@ Deno.serve(async (req) => {
         }
         await sb.from('profiles').upsert({ id: ownerUid, full_name: fullName, email })
       }
+      await sb.from('user_roles').upsert({ user_id: ownerUid, role: 'business' })
 
       const { data: exCorp } = await sb.from('corporate_accounts').select('id, access_code').eq('owner_user_id', ownerUid).maybeSingle()
       let accessCode = exCorp?.access_code || ''

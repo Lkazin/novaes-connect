@@ -2,7 +2,10 @@
 *{box-sizing:border-box}
 :root{--purple:#8100a4;--g:clamp(14px,4vw,24px);--shadow:0 3px 7px #21113412;--line:1px solid #dfdce5}
 body{margin:0;color:#110d21;background:#faf9fc;font:15px Inter,Arial,sans-serif}
-main{max-width:1040px;margin:auto;padding:0 var(--g) calc(100px + env(safe-area-inset-bottom));outline:none}
+html{scroll-padding-bottom:calc(108px + env(safe-area-inset-bottom))}
+main{max-width:1040px;margin:auto;padding:0 var(--g) calc(168px + env(safe-area-inset-bottom));outline:none}
+.skipLink{position:absolute;left:12px;top:-48px;z-index:20;background:#fff;color:#5c0099;padding:10px 14px;border-radius:10px;font-weight:800}
+.skipLink:focus{top:12px}
 a,button{color:inherit;text-decoration:none;cursor:pointer}
 button,input{font:inherit;border:0;background:none;padding:0}
 button,.location,.search,.distance,.place,.deal b{display:flex;align-items:center;gap:9px}
@@ -48,6 +51,7 @@ h3{font-size:clamp(14px,3.75vw,19px)}
 .distance svg{width:15px;height:16px}
 .card{display:flex;flex-direction:column}
 nav:not([hidden]){position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:2}
+nav:not([hidden]):before{content:'';position:absolute;left:0;right:0;bottom:100%;height:28px;background:linear-gradient(transparent,rgba(246,244,250,.94));pointer-events:none}
 nav a{position:relative;display:flex;align-items:center;flex-direction:column;gap:4px;padding:10px 0 15px;width:min(25%,210px);font-size:14px}
 nav svg{width:26px;height:26px}
 [aria-current]{color:var(--purple);font-weight:700}

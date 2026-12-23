@@ -173,7 +173,7 @@ main:is(.admin,.business){max-width:1320px;padding-bottom:32px}
 .pnResetRow small{color:#6a5f7a;font-size:13px}
 .pnFooter{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:28px;padding:16px 4px 4px;border-top:1px solid #e7e1f0;font-size:12px;color:#7a6e8a}
 /* Partner signup page (#seja-parceiro) & Admin Leads */
-.pnPartnerPage{max-width:980px;margin:0 auto;padding:22px 0 44px}
+.pnPartnerPage{max-width:980px;margin:0 auto;padding:22px 0 calc(168px + env(safe-area-inset-bottom))}
 .pnWizLayout{display:grid;grid-template-columns:1.35fr .85fr;gap:18px;align-items:start}
 .pnStepper{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:22px;padding-bottom:6px}
 .pnStepTrack{position:absolute;top:17px;left:16%;right:16%;height:3px;background:#ece5f6;border-radius:999px;z-index:0}
@@ -257,7 +257,7 @@ main:is(.admin,.business){max-width:1320px;padding-bottom:32px}
   padding:28px 30px 210px;min-height:610px;color:#fff;overflow:hidden;
   background:
     radial-gradient(ellipse 84% 38% at 50% 17%,rgba(255,255,255,.94) 0%,rgba(255,255,255,.52) 40%,transparent 76%),
-    url(assets/biz-login-bg.jpg) center bottom / cover no-repeat,
+    url(assets/biz-login-bg.jpg?v=68) center bottom / cover no-repeat,
     linear-gradient(135deg,#6600f5 0%,#b800c4 52%,#ff3d6f 100%)
 }
 .bzLogoStage{position:relative;z-index:1;width:100%;display:grid;place-items:center;padding:2px 0 8px}
@@ -517,3 +517,126 @@ dialog #message:has(.legalBody){max-height:60dvh;overflow:auto;padding-right:6px
 #bizShowcase input[type=color]{width:100%;height:48px;padding:6px;cursor:pointer}
 #partnerLeadForm details summary,.pnCard>summary{cursor:pointer;font-weight:700;padding:12px 0}
 #partnerLeadForm details[open]{display:grid;gap:12px}
+
+/* v68 — Unified Business / Corporate Account Creator & Corporate HR Portal */
+.pnTypeSwitch{
+  display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px;margin:4px 0 10px;
+  border-radius:14px;background:#f4effb;border:1px solid #e5daf5
+}
+.pnTypeSwitch button{
+  display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 12px;
+  border-radius:10px;border:0;background:transparent;color:#5a4d70;font-size:13.5px;font-weight:800;
+  cursor:pointer;transition:.16s
+}
+.pnTypeSwitch button:hover{color:#3c1361;background:rgba(255,255,255,.55)}
+.pnTypeSwitch button[aria-pressed="true"]{
+  background:linear-gradient(100deg,#6400f0,#a900bd 62%,#f52863);color:#fff;
+  box-shadow:0 6px 16px rgba(114,0,240,.22)
+}
+.pnSeatPresets{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pnSeatPresets span{font-size:12px;color:#6b5e80;font-weight:700;margin-right:2px}
+.pnSeatPresets button{
+  padding:5px 11px;border-radius:999px;border:1px solid #dfd3f3;background:#faf7ff;
+  color:#4f1693;font-size:12px;font-weight:800;cursor:pointer;transition:.14s
+}
+.pnSeatPresets button:hover,.pnSeatPresets button.isOn{
+  background:#7900ff;border-color:#7900ff;color:#fff
+}
+.pnFeatBox{
+  display:grid;gap:8px;padding:12px 14px;border-radius:14px;
+  background:#faf7ff;border:1px solid #e7dcf8;margin:4px 0
+}
+.pnFeatBox > strong{font-size:12.5px;color:#3d1668;letter-spacing:.02em;text-transform:uppercase}
+
+/* Upgraded Corporate Plan Cards in Admin */
+.pnCorpPlanGrid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px;margin-top:14px
+}
+.pnCorpPlanCard{
+  position:relative;display:flex;flex-direction:column;gap:10px;padding:20px 18px 18px;
+  border-radius:20px;background:linear-gradient(180deg,#ffffff 0%,#fbf9ff 100%);
+  border:1.5px solid #e7ddf6;box-shadow:0 10px 26px rgba(45,10,90,.05);transition:.18s
+}
+.pnCorpPlanCard:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(90,0,200,.1)}
+.pnCorpPlanCard.isFeatured{
+  border-color:#8c2eff;background:linear-gradient(180deg,#fcfaff 0%,#f5edff 100%);
+  box-shadow:0 14px 34px rgba(121,0,255,.12)
+}
+.pnCorpPlanCard.isOff{opacity:.68;background:#f8f6fb}
+.pnCorpPlanRibbon{
+  position:absolute;top:-11px;right:16px;padding:4px 11px;border-radius:999px;
+  background:linear-gradient(95deg,#6600f5,#e6007e);color:#fff;font-size:10.5px;font-weight:850;
+  letter-spacing:.06em;text-transform:uppercase;box-shadow:0 4px 12px rgba(121,0,255,.25)
+}
+.pnCorpPlanTop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pnCorpSeatBadge{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:999px;
+  background:#efe5ff;color:#4f00a8;font-size:11.5px;font-weight:850;letter-spacing:.04em
+}
+.pnCorpPlanCard h3{margin:2px 0 0;font-size:19px;font-weight:900;color:#1b1130;letter-spacing:-.02em}
+.pnCorpPlanPrice{display:flex;align-items:baseline;gap:4px;margin:2px 0}
+.pnCorpPlanPrice strong{font-size:28px;font-weight:900;color:#220b45;letter-spacing:-.03em}
+.pnCorpPlanPrice span{font-size:13.5px;color:#6b5e80;font-weight:700}
+.pnCorpPerSeat{
+  display:inline-block;align-self:flex-start;padding:5px 10px;border-radius:9px;
+  background:#e9fbf1;border:1px solid #bfead2;color:#0e6f3c;font-size:12px;font-weight:800
+}
+.pnCorpPlanDesc{margin:0;font-size:13px;color:#5e5273;line-height:1.45;min-height:36px}
+.pnCorpPlanPerks{list-style:none;padding:8px 0 0;margin:0;border-top:1px solid #ece4f8;display:grid;gap:6px;font-size:12.5px;color:#382b4d;font-weight:600}
+.pnCorpPlanPerks li::before{content:"✓ ";color:#129953;font-weight:900;background:none!important}
+.pnCorpPlanActions{display:flex;gap:8px;margin-top:auto;padding-top:10px}
+.pnCorpPlanActions button{flex:1}
+
+/* Corporate HR Dashboard inside novaes-parceiros.vercel.app */
+.cpHero{
+  padding:22px;border-radius:22px;color:#fff;
+  background:linear-gradient(125deg,#3e008f 0%,#7900ff 52%,#d61876 100%);
+  box-shadow:0 16px 36px rgba(84,0,180,.2);margin-bottom:16px
+}
+.cpHeroTop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cpHeroTop h2{margin:4px 0 2px;font-size:clamp(21px,2.5vw,26px);font-weight:900;color:#fff}
+.cpHeroTop p{margin:0;font-size:13.5px;color:rgba(255,255,255,.88)}
+.cpHeroPill{
+  padding:6px 13px;border-radius:999px;background:rgba(255,255,255,.18);
+  border:1px solid rgba(255,255,255,.3);color:#fff;font-size:12px;font-weight:850
+}
+.cpSeatMeter{margin-top:16px;padding:14px 16px;border-radius:16px;background:rgba(18,4,42,.28);border:1px solid rgba(255,255,255,.16)}
+.cpSeatMeterRow{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;font-weight:750;margin-bottom:8px}
+.cpSeatTrack{height:11px;border-radius:999px;background:rgba(255,255,255,.22);overflow:hidden}
+.cpSeatFill{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#5dffb3,#ffe169);transition:width .25s ease}
+.cpSeatFill.isFull{background:linear-gradient(90deg,#ffb347,#ff4b6e)}
+.cpLimitAlert{
+  margin-top:12px;padding:12px 14px;border-radius:13px;
+  background:#fff4f6;border:1px solid #f8c6d2;color:#981b3b;font-size:13.5px;font-weight:700
+}
+.cpCodeBanner{
+  display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;
+  padding:26px 20px;border-radius:20px;background:linear-gradient(180deg,#faf6ff 0%,#f2e8ff 100%);
+  border:1.5px dashed #b485f7;margin:10px 0 14px
+}
+.cpCodeValue{
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:clamp(26px,4vw,36px);
+  font-weight:900;letter-spacing:.12em;color:#3d0085;background:#fff;padding:10px 22px;
+  border-radius:14px;border:1.5px solid #dec9fb;box-shadow:0 6px 18px rgba(90,0,190,.08)
+}
+.cpPlanShowcase{
+  padding:22px;border-radius:20px;background:linear-gradient(180deg,#ffffff 0%,#f9f5ff 100%);
+  border:1.5px solid #e2d4f8
+}
+.cpModeSwitch{
+  display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;
+  border:1px solid #dfd3f3;background:#f7f2ff;color:#4f00a8;font-size:12.5px;font-weight:800;cursor:pointer
+}
+.cpModeSwitch:hover{background:#ece0ff}
+@media(max-width:719px){
+  .pnPartnerPage .pnHead{align-items:flex-start;gap:10px}
+  .pnPartnerPage h1{font-size:22px;line-height:1.15}
+  .pnPartnerHero{padding:16px;margin-bottom:12px;border-radius:18px}
+  .pnPartnerHero h2{font-size:18px;line-height:1.25}
+  .pnPartnerHero p{font-size:13px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  .pnPartnerPerks{gap:6px;margin-top:10px}
+  .pnStepDot span{font-size:11px;text-align:center;line-height:1.2}
+  .pnWizPane h2{font-size:18px}
+  .pnWizLayout{gap:12px}
+}
+

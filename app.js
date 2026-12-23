@@ -38,8 +38,8 @@ function pass() {
 function favorite(o) {
   return `<button class="save" aria-label="Salvar oferta de ${escapeHTML(o.name)}" data-id="${o.id}" data-action="favorite" aria-pressed="${favorites.has(o.id)}">${icon('heart')}</button>`
 }
-const search = () => `<label class="search">${icon('search')}<input type="search" aria-label="Buscar empresas e ofertas" placeholder="Buscar empresas e ofertas"></label>`
-const photo = o => o.photo ? `<img loading="lazy" src="${o.photo.startsWith('data:')?o.photo:'assets/'+o.photo+'.jpg'}" alt="">` : '<span class="acai"></span>'
+const search = () => `<div class="searchWrap"><label class="search">${icon('search')}<input type="search" aria-label="Buscar empresas e ofertas" placeholder="Buscar empresas e ofertas" autocomplete="off"></label><div class="searchSuggest" hidden role="listbox" aria-label="Sugestões de busca"></div></div>`
+const photo = o => o.photo ? `<img loading="lazy" src="${o.photo.startsWith('data:')||/^https?:\/\//.test(o.photo)?o.photo:'assets/'+o.photo+'.jpg'}" alt="">` : '<span class="acai"></span>'
 const cityButton = () => `<button class="location" data-action="city">${icon('pin')}<span>${city}<small>${district||'Todos os bairros'}</small></span>${icon('down')}</button>`
 function chooseCity() {
   const states=[...new Set(cities.map(c=>c.slice(-2)))].sort()
@@ -96,7 +96,11 @@ function benefits() {
     <a class="primary" href="#qr">${st.signed?'Ir para Meu QR Code':'Usar meu 1º cupom grátis'}</a>`
 }
 let eventOrder=''
-const portalMode = document.documentElement.dataset.portal || 'full'
+const portalMode = document.documentElement.dataset.portal || (
+  /admweb|admin/i.test(location.hostname) ? 'admin' :
+  /parceiros|business/i.test(location.hostname) ? 'business' :
+  'cliente'
+)
 const publicSiteUrl = 'https://novaes-connect.vercel.app/'
 function render(){
   const route=location.hash.slice(1)
@@ -131,13 +135,18 @@ function render(){
   }
   const o=(portalMode==='full'||portalMode==='cliente')?offers.find(item=>route==='empresa/'+item.id || route==='oferta/'+item.id):null
   const tab=Object.hasOwn(screens,route)?route:defaultTab
-  const active=Object.hasOwn(tabs,tab)?tab:'perfil'
+  const tabAlias={
+    carteira:'perfil',beneficios:'perfil',login:'perfil',cadastro:'perfil',recuperar:'perfil',indicacoes:'perfil',
+    simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio'
+  }
+  const active=Object.hasOwn(tabs,tab)?tab:(tabAlias[tab]||'')
   nav.hidden=portalMode==='business'||portalMode==='admin'||!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
   nav.innerHTML=Object.entries(tabs).map(([key,[label,symbol]])=>
     `<a href="#${key}" ${key===active?'aria-current="page"':''}>${icon(symbol)}${label}</a>`).join('')
   main.className=o?(route.startsWith('empresa/')?'storefront':'detail'):tab
   if(o){
     if(route.startsWith('empresa/') && typeof platformConfig!=='undefined') platformConfig.recordStoreVisit(o.name)
+    novaesMember.track?.('store')
     recent=[o.id,...recent.filter(id=>id!==o.id)].slice(0,4)
     saveList('recent',recent)
   }
@@ -241,8 +250,8 @@ document.addEventListener('click',e=>{
   switch(action){
     case 'back': if(history.state?.inside)history.back();else navigate('#inicio');break
     case 'favorite':
-      if(favorites.has(id))favorites.delete(id);else favorites.add(id)
-      saveList('saved',favorites)
+      if(favorites.has(id))favorites.delete(id);else { favorites.add(id); novaesMember.track?.('favorite') }
+      novaesMember.persistFavorites?.()
       novaesNotify.checkFavorites?.()
       main.querySelectorAll('[data-action=favorite]').forEach(b=>b.setAttribute('aria-pressed',favorites.has(b.dataset.id)))
       if(main.matches('.beneficios,.perfil') || (main.matches('.explorar')&&options.saved))render()
@@ -265,9 +274,17 @@ window.addEventListener('popstate',()=>{
   query=history.state?.query||''
   render()
 })
+const splashEl = document.querySelector('.splash')
+if (splashEl) {
+  const dropSplash = () => splashEl.remove()
+  splashEl.addEventListener('animationend', dropSplash, { once: true })
+  setTimeout(dropSplash, 1200)
+}
 if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureRecoveryFromHash) supabaseAdapter.captureRecoveryFromHash()
 if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
 render()
+novaesMember.syncFavorites?.()
+document.addEventListener('novaes-auth', () => { novaesMember.syncFavorites?.() })
 if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase){
   platformConfig.syncPublicFromSupabase().then(ok => {
     novaesNotify.checkFavorites?.()

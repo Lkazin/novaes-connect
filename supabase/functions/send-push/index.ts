@@ -6,13 +6,17 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 const ALLOWED_ORIGINS = new Set([
   'https://novaes-admweb.vercel.app',
   'http://127.0.0.1:4173',
-  'http://localhost:4173'
+  'http://localhost:4173',
+  'http://127.0.0.1:4174',
+  'http://localhost:4174',
+  'http://127.0.0.1:3000',
+  'http://localhost:3000'
 ])
 
 function corsHeaders(req: Request) {
   const origin = req.headers.get('origin') || ''
   return {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.has(origin) ? origin : 'https://novaes-admweb.vercel.app',
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.has(origin) ? origin : '',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json'

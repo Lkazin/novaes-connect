@@ -354,6 +354,52 @@ const platformConfig = (() => {
     if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.isConfigured()) return false
     try {
       const { plans, settings } = await supabaseAdapter.getPublicBootstrap()
+      if (supabaseAdapter.getPublicCatalog && typeof applyRemoteCatalog === 'function') {
+        try {
+          const catalog = await supabaseAdapter.getPublicCatalog()
+          const cityMap = new Map((catalog.cities || []).map(city => [city.id, `${city.name}, ${city.state}`]))
+          const categoryMap = new Map((catalog.categories || []).map(category => [category.id, category.name]))
+          const businessMap = new Map((catalog.businesses || []).map(business => [business.id, business]))
+          const remoteOffers = (catalog.offers || []).map(offer => {
+            const business = businessMap.get(offer.business_id)
+            if (!business) return null
+            const city = cityMap.get(business.city_id) || 'Nova Santa Rita, RS'
+            const expires = offer.expires_at ? new Date(offer.expires_at).toLocaleDateString('pt-BR') : '31/12/2027'
+            return {
+              id: offer.id,
+              businessId: business.id,
+              name: business.name,
+              category: categoryMap.get(business.category_id) || 'Comércio em geral',
+              type: categoryMap.get(business.category_id) || 'Loja parceira',
+              address: business.address || '',
+              neighborhood: business.neighborhood || '',
+              city,
+              km: '',
+              openHour: Number(business.open_hour) || 9,
+              closeHour: Number(business.close_hour) || 19,
+              photo: business.photo_url || offer.photo_url || '',
+              description: business.description || '',
+              occasions: Array.isArray(business.occasions) ? business.occasions : [],
+              discount: Number(offer.discount) || 0,
+              terms: offer.terms || '',
+              products: offer.products || '',
+              rule: offer.rule || '',
+              min: (Number(offer.min_amount_cents) || 0) / 100,
+              first: !!offer.first_purchase,
+              expires,
+              limit: offer.usage_limit || 'Uma vez por dia por associado',
+              allowedDays: offer.allowed_days,
+              allowedStart: offer.allowed_start || '',
+              allowedEnd: offer.allowed_end || '',
+              allowGroup: offer.allow_group !== false,
+              demo: false
+            }
+          }).filter(Boolean)
+          if (applyRemoteCatalog(remoteOffers) && typeof platformConfig !== 'undefined') applyToCatalog()
+        } catch (catalogErr) {
+          console.warn('Catálogo remoto indisponível:', catalogErr.message)
+        }
+      }
       const monthly = plans.find(p => p.code === 'individual_monthly')
       const annual = plans.find(p => p.code === 'individual_annual')
       if (monthly) state.monthlyCents = monthly.price_cents
@@ -550,8 +596,44 @@ const panelScreens = (() => {
   }
   let bizStore = ''
   let bizTab = 'offers'
+  let corpTab = 'overview'
+  let corpEmpSearch = ''
+  let bizCorpData = null
+  let bizCorpCheckedUid = ''
+  let bizCorpLoading = false
+  let bizPortalMode = 'auto' // auto | merchant | corporate
+  let adminBizCreateType = 'merchant' // merchant | corporate
+  let adminBizCorpSeats = 30
+  let adminBizSendInvite = true
   let pendingNewOfferPhoto = ''
   let pendingNewStorePhoto = ''
+
+  function loadBizCorporateDashboard(sess, force = false) {
+    if (!sess?.supabaseUid || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getMyCorporateDashboard) return
+    if (bizCorpLoading) return
+    if (!force && bizCorpCheckedUid === sess.supabaseUid) return
+    bizCorpLoading = true
+    supabaseAdapter.getMyCorporateDashboard()
+      .then(res => {
+        bizCorpLoading = false
+        bizCorpCheckedUid = sess.supabaseUid
+        bizCorpData = res?.owned_company || null
+        const cur = getSession()
+        if (cur && cur.supabaseUid === sess.supabaseUid) {
+          const companies = platformConfig.getCompanies()
+          const hasStore = Boolean(cur.store && companies.some(c => c.name === cur.store))
+          const hasCorp = Boolean(bizCorpData)
+          const nextType = hasCorp && hasStore ? 'both' : hasCorp ? 'corporate' : 'merchant'
+          if (cur.accountType !== nextType) setSession({ ...cur, accountType: nextType })
+        }
+        render()
+      })
+      .catch(() => {
+        bizCorpLoading = false
+        bizCorpCheckedUid = sess.supabaseUid
+        render()
+      })
+  }
 
   // Controle de sessão separado para Admin e Business (sem senhas fixas no código).
   // Quando supabase-config.js estiver preenchido, a validação passa a ser feita pelo Supabase Auth + RLS.
@@ -670,22 +752,22 @@ const panelScreens = (() => {
             <div class="bzLogoStage">
               <img src="assets/logo-novaes-slogan.png" alt="Novaes Connect — Conectando negócios ao futuro.">
             </div>
-            <span class="bzEyebrow">CONNECT CLUB • ÁREA DO PARCEIRO</span>
-            <h1 class="bzHeroTitle">Cupons que aproximam sua loja de novos clientes</h1>
-            <p class="bzHeroSub">Cadastre ofertas, defina descontos e acompanhe os benefícios da sua empresa no Novaes Connect Club.</p>
+            <span class="bzEyebrow">CONNECT CLUB • PARCEIROS &amp; EMPRESAS</span>
+            <h1 class="bzHeroTitle">Conecte sua empresa a clientes e colaboradores</h1>
+            <p class="bzHeroSub">Cadastre ofertas da sua loja parceira ou gerencie o plano de benefícios da sua equipe em um só portal.</p>
           </div>
           <div class="bzAuthRight">
             ${soundBtnHtml()}
             <form class="bzForm" data-role-login="business" autocomplete="on">
               <header class="bzFormHead">
                 <h2>Acesse sua conta</h2>
-                <p>Entre para gerenciar os cupons da sua empresa.</p>
+                <p>Entre com a conta autorizada da sua loja ou empresa.</p>
               </header>
               <div class="bzField">
                 <label for="bzEmailInput">E-mail corporativo</label>
                 <div class="bzInputBox">
                   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
-                  <input type="email" name="email" id="bzEmailInput" required placeholder="seuemail@loja.com.br" value="${escapeHTML(rememberedEmail)}">
+                  <input type="email" name="email" id="bzEmailInput" required placeholder="seuemail@empresa.com.br" value="${escapeHTML(rememberedEmail)}">
                 </div>
               </div>
               <div class="bzField">
@@ -705,7 +787,7 @@ const panelScreens = (() => {
               <button type="submit" class="bzSubmit">Entrar no portal <span aria-hidden="true">→</span></button>
               <div class="bzSecurity">
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z"/></svg>
-                <span>Acesso exclusivo para parceiros autorizados.</span>
+                <span>Acesso exclusivo para lojas parceiras e empresas autorizadas.</span>
               </div>
               <div class="bzDivider">
                 <p>Sua empresa ainda não participa?<br><a href="${sitePartnerHref}">Quero cadastrar minha loja</a></p>
@@ -1033,9 +1115,9 @@ const panelScreens = (() => {
     }
 
     const stepsMeta = [
-      [1, 'Sua empresa'],
-      [2, 'Endereço e contato'],
-      [3, 'Benefício e envio']
+      [1, 'Empresa'],
+      [2, 'Contato'],
+      [3, 'Envio']
     ]
     const progressPct = Math.round(((leadStep - 1) / 2) * 100)
     const stepper = `<div class="pnStepper" aria-label="Etapas do cadastro">
@@ -1322,43 +1404,110 @@ const panelScreens = (() => {
         }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar do Supabase" para listar todos os clientes, assinantes, gratuitos e permanentes.'}</p>`}
       </section>`
     } else if (adminTab === 'bizAccounts') {
+      if (!bizAccountsLoaded && !bizAccountsLoading && supabaseAdapter?.getAuthSession?.()) {
+        bizAccountsLoading = true
+        setTimeout(() => {
+          Promise.all([
+            supabaseAdapter.manageMerchant({ action: 'list' }),
+            supabaseAdapter.listRuleAcceptances().catch(() => [])
+          ]).then(([res, acceptances]) => {
+            bizAccountsLoading = false
+            bizAccounts = Array.isArray(res?.accounts) ? res.accounts : []
+            ruleAcceptMap = Object.fromEntries((Array.isArray(acceptances) ? acceptances : []).map(a => [a.user_id, a.version]))
+            bizAccountsError = ''
+            bizAccountsLoaded = true
+            render()
+          }).catch(err => {
+            bizAccountsLoading = false
+            bizAccountsLoaded = true
+            bizAccountsError = err.message
+            render()
+          })
+        }, 40)
+      }
+      if (!adminCorpLoaded && !adminCorpLoading && supabaseAdapter?.getAuthSession?.()) {
+        setTimeout(() => loadAdminCorporate(true), 60)
+      }
+      const isCorpMode = adminBizCreateType === 'corporate'
       const storeOpts = companies.map(c => `<option value="${escapeHTML(c.name)}">${escapeHTML(c.name)}</option>`).join('')
+      const seatPresets = [10, 20, 30, 50, 100].map(n =>
+        `<button type="button" class="${Number(adminBizCorpSeats)===n?'isOn':''}" data-seat-preset="${n}">${n} vagas</button>`
+      ).join('')
       body = `<div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminCreateBizForm">
-          <div class="pnCardHead"><h2>Criar login do lojista</h2><span class="pnPill pnActive">Exclusivo Admin</span></div>
-          <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o e-mail e a senha inicial aqui — eles entram direto em <code>https://novaes-parceiros.vercel.app/</code>.</p>
-          <label>Nome do responsável<input type="text" name="fullName" required placeholder="Ex.: Carlos Souza"></label>
-          <label>Loja vinculada<select name="storeName">${storeOpts}</select></label>
-          <label>E-mail de acesso *<input type="email" name="email" required placeholder="loja@sualoja.com.br"></label>
-          <label class="acCheck"><input type="checkbox" name="sendInvite" checked> Enviar link por e-mail para o lojista criar a própria senha (recomendado)</label>
-          <label id="adminBizPassWrap" style="display:none">Senha inicial (opcional)<input type="text" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>
-          <button type="submit" class="pnBtn pnBtnWide">Criar login Business</button>
-          <p class="pnHint" style="margin-top:12px">Segurança: este recurso usa a Edge Function <code>admin-manage-merchant</code> no servidor do Supabase para nunca expor a chave <code>service_role</code> no navegador.</p>
+          <div class="pnCardHead">
+            <h2>${isCorpMode ? 'Criar conta Empresarial' : 'Criar login do lojista'}</h2>
+            <span class="pnPill pnActive">Exclusivo Admin</span>
+          </div>
+          <div class="pnTypeSwitch" role="tablist" aria-label="Tipo de conta no Portal Parceiros">
+            <button type="button" data-biz-create-type="merchant" aria-pressed="${!isCorpMode}">🏪 Lojista Parceiro</button>
+            <button type="button" data-biz-create-type="corporate" aria-pressed="${isCorpMode}">🏢 Empresarial</button>
+          </div>
+          ${isCorpMode ? `
+            <p>A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e vê <strong>somente o Painel Empresarial</strong>, travado no limite de funcionários definido abaixo.</p>
+            <label>Nome da empresa contratante *<input type="text" name="companyName" required minlength="2" placeholder="Ex.: Construtora Silva Ltda"></label>
+            <div>
+              <label>Limite máximo de funcionários (vagas) *
+                <input type="number" name="maxSeats" id="adminCorpSeatsInput" min="1" max="5000" required value="${Number(adminBizCorpSeats)||30}">
+              </label>
+              <div class="pnSeatPresets"><span>Atalhos:</span>${seatPresets}</div>
+            </div>
+            <div class="pnGrid2">
+              <label>Nome do responsável (RH / Gestor) *<input type="text" name="fullName" required placeholder="Ex.: Mariana Costa"></label>
+              <label>Validade do plano
+                <select name="days">
+                  <option value="30">30 dias (Mensal)</option>
+                  <option value="365">365 dias (Anual)</option>
+                  <option value="0">Permanente / Cortesia</option>
+                </select>
+              </label>
+            </div>
+            <label>E-mail de acesso *<input type="email" name="email" required placeholder="rh@empresa.com.br"></label>
+            <div class="pnFeatBox">
+              <strong>Funções ativas no menu desta empresa</strong>
+              <label class="acCheck"><input type="checkbox" name="feat_employees" checked> Funcionários (adicionar e remover dentro do limite)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_code" checked> Código da Empresa (copiar e gerar novo código EMP-...)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_plan" checked> Meu Plano (visualizar pacote, validade e vagas)</label>
+            </div>
+          ` : `
+            <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o acesso aqui — eles entram em <code>https://novaes-parceiros.vercel.app/</code> vendo apenas as funções da loja.</p>
+            <label>Nome do responsável *<input type="text" name="fullName" required placeholder="Ex.: Carlos Souza"></label>
+            <label>Loja vinculada<select name="storeName">${storeOpts}</select></label>
+            <label>E-mail de acesso *<input type="email" name="email" required placeholder="loja@sualoja.com.br"></label>
+          `}
+          <label class="acCheck"><input type="checkbox" name="sendInvite" ${adminBizSendInvite?'checked':''}> Enviar link por e-mail para o cliente criar a própria senha</label>
+          <label id="adminBizPassWrap" style="display:${adminBizSendInvite?'none':'block'}">Senha inicial ${adminBizSendInvite?'(opcional)':'*'}<input type="text" name="password" minlength="6" ${adminBizSendInvite?'':'required'} placeholder="Mínimo de 6 caracteres"></label>
+          <button type="submit" class="pnBtn pnBtnWide">${isCorpMode ? 'Criar login Empresarial' : 'Criar login do Lojista'}</button>
+          <p class="pnHint" style="margin-top:12px">Segurança: processado pela Edge Function <code>admin-manage-merchant</code> no Supabase sem expor chaves sensíveis.</p>
         </form>
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
             <h2>Logins criados (${bizAccounts.length})</h2>
             <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-biz-accounts>Atualizar</button>
           </div>
-          ${bizAccountsError?`<p class="pnHint"><strong>Edge Function pendente:</strong> ${escapeHTML(bizAccountsError)}<br>Publique <code>supabase/functions/admin-manage-merchant</code> e rode <code>setup-business-accounts.sql</code> no Supabase.</p>`:''}
+          ${bizAccountsError?`<p class="pnHint"><strong>Aviso:</strong> ${escapeHTML(bizAccountsError)}</p>`:''}
           <div class="pnLeadList">
             ${bizAccounts.length ? bizAccounts.map(acc => {
+              const isCorp = acc.account_type === 'corporate' || (acc.company_id && !acc.store_name)
+              const isBoth = acc.account_type === 'both' || (acc.company_id && acc.store_name)
               const accepted = ruleAcceptMap[acc.user_id]
               return `<article class="pnFbMine">
               <div class="pnLeadTitleRow">
                 <strong>${escapeHTML(acc.full_name||acc.email)}</strong>
-                <span class="pnPill pnActive">${escapeHTML(acc.store_name||'Business')}</span>
-                <span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)} aceitas`:'Aguardando aceite'}</span>
+                ${isCorp || isBoth ? `<span class="pnPill pnActive" style="background:#efe4ff;color:#4f00a8">🏢 ${escapeHTML(acc.company_name||'Empresarial')} · ${Number(acc.seats_used)||0}/${Number(acc.max_seats)||0} vagas</span>` : ''}
+                ${!isCorp ? `<span class="pnPill pnActive">🏪 ${escapeHTML(acc.store_name||'Business')}</span>` : ''}
+                ${!isCorp ? `<span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)}`:'Aguardando aceite'}</span>` : ''}
               </div>
-              <small>${escapeHTML(acc.email)}</small>
+              <small>${escapeHTML(acc.email)}${acc.access_code ? ` · Código: <b>${escapeHTML(acc.access_code)}</b>` : ''}</small>
               <form class="pnFbReplyForm" data-biz-pass="${escapeHTML(acc.user_id)}">
                 <input type="text" name="newPassword" minlength="6" required placeholder="Nova senha (mín. 6)">
                 <button type="submit" class="pnBtnGhost pnNoMargin pnBtnXs">Trocar senha</button>
+                ${acc.company_id ? `<button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-admin-corp-edit="${escapeHTML(acc.company_id)}">Vagas e menu</button>` : ''}
                 <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-biz-send-reset="${escapeHTML(acc.email)}">Enviar e-mail</button>
                 <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-biz-del="${escapeHTML(acc.user_id)}">Excluir</button>
               </form>
             </article>`
-            }).join('') : '<p>Nenhum login Business carregado ainda. Clique em <strong>Atualizar</strong> após publicar a Edge Function.</p>'}
+            }).join('') : '<p>Nenhum login carregado ainda. Clique em <strong>Atualizar</strong> para consultar o Supabase.</p>'}
           </div>
         </section>
       </div>`
@@ -1697,97 +1846,116 @@ const panelScreens = (() => {
       <div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminCorpVisibilityForm">
           <div class="pnCardHead">
-            <h2>Controle de exibição no site</h2>
-            <span class="pnPill ${isPublic?'pnActive':'pnPaused'}">${isPublic?'Visível ao público':'Oculto no site'}</span>
+            <h2>Exibição dos Planos no Site</h2>
+            <span class="pnPill ${isPublic?'pnActive':'pnPaused'}">${isPublic?'Visível no site':'Oculto no site (Desativado)'}</span>
           </div>
-          <p>Enquanto desmarcado, <strong>nada empresarial aparece no site público</strong> — você organiza e cria contas empresariais apenas por aqui.</p>
-          <label class="acCheck"><input type="checkbox" name="show_plans_on_site" ${adminCorpSettings.show_plans_on_site?'checked':''}> Exibir Planos Empresariais para venda automática no site</label>
-          <label class="acCheck"><input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}> Exibir seleção de Empresa + Código no Cadastro e Carteirinha dos clientes</label>
-          <button type="submit" class="pnBtn pnBtnWide">Salvar exibição no site</button>
+          <p>Enquanto desmarcado, <strong>nenhum plano empresarial aparece no site público</strong> — apenas você cria e gerencia as empresas contratantes por aqui.</p>
+          <label class="acCheck"><input type="checkbox" name="show_plans_on_site" ${adminCorpSettings.show_plans_on_site?'checked':''}> Ativar Planos Empresariais na página de planos do site</label>
+          <label class="acCheck"><input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}> Permitir que funcionários ativem o código da empresa no Cadastro / Carteirinha</label>
+          <button type="submit" class="pnBtn pnBtnWide">Salvar visibilidade no site</button>
           ${adminCorpError?`<p class="pnHint" style="color:#b4234a;margin-top:8px">${escapeHTML(adminCorpError)}</p>`:''}
         </form>
 
-        <form class="pnCard pnForm pnNoMargin" id="adminCreateCorpForm">
-          <div class="pnCardHead">
-            <h2>Criar Conta Empresarial (Painel RH)</h2>
-            <span class="pnPill pnActive">Novo cliente B2B</span>
+        <section class="pnCard pnNoMargin" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
+          <div>
+            <div class="pnCardHead">
+              <h2>Portal Empresarial Unificado</h2>
+              <span class="pnPill pnActive">novaes-parceiros</span>
+            </div>
+            <p style="margin:6px 0 10px">As empresas contratantes entram pelo mesmo endereço dos parceiros (<code>https://novaes-parceiros.vercel.app/</code>), mas enxergam <strong>somente o Painel Empresarial</strong>:</p>
+            <ul class="pnCorpPlanPerks" style="border-top:0;padding-top:0">
+              <li>Trava automática no limite de funcionários que você definir (ex.: 30 vagas)</li>
+              <li>Adição e remoção de funcionários direto no painel da empresa</li>
+              <li>Controle individual das abas do menu que você quer liberar</li>
+            </ul>
           </div>
-          <p>O responsável entra no site com este e-mail e vê no Perfil o <strong>Painel Empresarial (RH)</strong> para gerar o código e gerenciar funcionários.</p>
-          <div class="pnGrid2">
-            <label>Nome da empresa<input type="text" name="company_name" required minlength="2" placeholder="Ex.: Construtora Silva"></label>
-            <label>Nome do responsável<input type="text" name="full_name" placeholder="Ex.: Marcos Silva (RH)"></label>
-          </div>
-          <div class="pnGrid2">
-            <label>E-mail do responsável<input type="email" name="email" required placeholder="rh@empresa.com.br"></label>
-            <label>Senha inicial (se novo login)<input type="password" name="password" minlength="6" placeholder="Mínimo 6 caracteres"></label>
-          </div>
-          <label class="acCheck"><input type="checkbox" name="send_invite"> Enviar convite por e-mail em vez de definir senha agora</label>
-          <div class="pnGrid2">
-            <label>Limite de funcionários (vagas)<input type="number" name="max_seats" min="1" max="5000" required value="10"></label>
-            <label>Validade inicial<select name="days">
-              <option value="30">30 dias (Mensal)</option>
-              <option value="365">365 dias (Anual)</option>
-              <option value="0">Permanente / Cortesia</option>
-            </select></label>
-          </div>
-          <button type="submit" class="pnBtn pnBtnWide">Criar empresa e gerar código RH</button>
-        </form>
+          <button type="button" class="pnBtn pnBtnWide pnNoMargin" data-goto-corp-create>+ Criar conta Empresarial em Acessos Business</button>
+        </section>
       </div>
 
       <section class="pnCard">
         <div class="pnCardHead">
-          <h2>Pacotes Empresariais (${adminCorpPlans.length})</h2>
+          <h2>Planos Empresariais (${adminCorpPlans.length})</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="pnBtnGhost pnNoMargin" data-corp-plan-modal="">+ Novo pacote</button>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-corp-plan-modal="">+ Novo plano empresarial</button>
             <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-corp>${adminCorpLoaded?'Atualizar':'Carregar'}</button>
           </div>
         </div>
-        <p class="pnHint">Edite valores, limite de funcionários e ative/desative cada pacote. Eles só aparecem no site quando a chave "Exibir Planos Empresariais" acima estiver ligada.</p>
-        ${adminCorpPlans.length ? `<div class="pnRefList">${adminCorpPlans.map(p => `<div class="pnRefRow" style="flex-wrap:wrap;gap:10px">
-          <div class="pnGrow">
-            <strong>${escapeHTML(p.name)} · ${money((p.price_cents||0)/100)}/mês</strong>
-            <small>Até <b>${p.max_seats||10} funcionários</b> · Código interno: <code>${escapeHTML(p.code)}</code>${p.description?' · '+escapeHTML(p.description):''}</small>
-          </div>
-          <span class="pnPill ${p.active?'pnActive':'pnPaused'}">${p.active?'Pacote ativo':'Desativado'}</span>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-plan-modal="${escapeHTML(p.code)}">Editar pacote</button>
-        </div>`).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhum pacote empresarial cadastrado.':'Carregando pacotes do Supabase…'}</p>`}
+        <p class="pnHint">Personalize preços, limite de funcionários e ative/desative cada pacote. Status atual no site público: <strong>${adminCorpSettings.show_plans_on_site ? 'Visível para contratação' : 'Oculto no site (apenas controle interno)'}</strong>.</p>
+        ${adminCorpPlans.length ? `<div class="pnCorpPlanGrid">${adminCorpPlans.map((p, idx) => {
+          const seats = Math.max(1, Number(p.max_seats) || 10)
+          const priceReais = (Number(p.price_cents) || 0) / 100
+          const perSeat = priceReais / seats
+          const isFeatured = seats === 30 || (adminCorpPlans.length >= 2 && idx === 1)
+          return `<article class="pnCorpPlanCard ${isFeatured?'isFeatured':''} ${p.active===false?'isOff':''}">
+            ${isFeatured ? '<span class="pnCorpPlanRibbon">Mais escolhido</span>' : ''}
+            <div class="pnCorpPlanTop">
+              <span class="pnCorpSeatBadge">🏢 ATÉ ${seats} FUNCIONÁRIOS</span>
+              <span class="pnPill ${p.active!==false?'pnActive':'pnPaused'}">${p.active!==false?'Ativo':'Inativo'}</span>
+            </div>
+            <h3>${escapeHTML(p.name)}</h3>
+            <div class="pnCorpPlanPrice">
+              <strong>${money(priceReais)}</strong><span>/mês</span>
+            </div>
+            <span class="pnCorpPerSeat">Sai apenas ${money(perSeat)} por funcionário</span>
+            <p class="pnCorpPlanDesc">${escapeHTML(p.description || `Benefício completo Novaes Connect para equipes de até ${seats} colaboradores.`)}</p>
+            <ul class="pnCorpPlanPerks">
+              <li>Painel exclusivo da empresa para gerir até ${seats} vagas</li>
+              <li>Descontos ilimitados em toda a rede parceira</li>
+              <li>Troca livre de funcionários desligados sem custo extra</li>
+            </ul>
+            <div class="pnCorpPlanActions">
+              <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-corp-plan-modal="${escapeHTML(p.code)}">Editar</button>
+              <button type="button" class="${p.active!==false?'pnBtnGhost':'pnBtn'} pnNoMargin pnBtnXs" data-corp-plan-toggle="${escapeHTML(p.code)}">${p.active!==false?'Desativar':'Ativar pacote'}</button>
+            </div>
+          </article>`
+        }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhum plano empresarial cadastrado.':'Carregando planos empresariais do Supabase…'}</p>`}
       </section>
 
       <section class="pnCard">
         <div class="pnCardHead">
           <h2>Empresas Contratantes (${adminCorpCompanies.length})</h2>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-corp>Atualizar empresas</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="pnBtnGhost pnNoMargin" data-goto-corp-create>+ Nova empresa</button>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-corp>Atualizar empresas</button>
+          </div>
         </div>
         ${adminCorpCompanies.length ? `<div class="pnRefList">${adminCorpCompanies.map(c => {
           const isPerm = c.current_period_end && (new Date(c.current_period_end).getFullYear() - new Date().getFullYear() > 10)
           const endStr = isPerm ? 'Permanente' : c.current_period_end ? new Date(c.current_period_end).toLocaleDateString('pt-BR') : 'Sem vencimento'
           const emps = Array.isArray(c.employees) ? c.employees : []
+          const feats = c.features || {}
+          const activeMenus = [
+            feats.can_manage_employees !== false ? 'Funcionários' : null,
+            feats.can_rotate_code !== false ? 'Código' : null,
+            feats.can_view_plan !== false ? 'Meu Plano' : null
+          ].filter(Boolean).join(', ') || 'Apenas Visão Geral'
           return `<article class="pnRowCard" style="margin-top:10px;padding:14px;border:1px solid #eae2f5;border-radius:16px;background:#fff">
             <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">
               <div>
                 <strong style="font-size:16px">${escapeHTML(c.company_name)}</strong>
-                <small style="display:block;color:#625575;margin-top:2px">Responsável RH: <b>${escapeHTML(c.owner_name)}</b> (${escapeHTML(c.owner_email)}) · Validade: <b>${endStr}</b></small>
-                <small style="display:block;color:#4a009e;margin-top:4px">Código atual da empresa: <strong style="letter-spacing:.06em;background:#f3ecff;padding:2px 8px;border-radius:6px">${escapeHTML(c.access_code)}</strong> · Vagas: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong></small>
+                <small style="display:block;color:#625575;margin-top:2px">Responsável: <b>${escapeHTML(c.owner_name)}</b> (${escapeHTML(c.owner_email)}) · Validade: <b>${endStr}</b></small>
+                <small style="display:block;color:#4a009e;margin-top:4px">Código: <strong style="letter-spacing:.06em;background:#f3ecff;padding:2px 8px;border-radius:6px">${escapeHTML(c.access_code)}</strong> · Limite: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> · Menu: <b>${escapeHTML(activeMenus)}</b></small>
               </div>
               <span class="pnPill ${c.status==='active'?'pnActive':'pnPaused'}">${c.status==='active'?'Ativa':'Pausada'}</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
+              <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-edit="${escapeHTML(c.id)}">Editar limite e menu</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="rotate_code" data-corp-id="${escapeHTML(c.id)}">Novo código</button>
-              <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-edit="${escapeHTML(c.id)}">Editar vagas/nome</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="grant_days" data-corp-id="${escapeHTML(c.id)}">+30 dias</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="make_permanent" data-corp-id="${escapeHTML(c.id)}">Permanente</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="toggle_status" data-corp-id="${escapeHTML(c.id)}">${c.status==='active'?'Pausar':'Reativar'}</button>
               <button type="button" class="pnBtnDanger pnNoMargin" data-admin-corp-act="delete" data-corp-id="${escapeHTML(c.id)}">Excluir</button>
             </div>
             <details style="margin-top:10px;padding-top:8px;border-top:1px solid #f2ecf9">
-              <summary style="cursor:pointer;font-size:13px;font-weight:750;color:#5c0099">Ver funcionários vinculados (${emps.length})</summary>
+              <summary style="cursor:pointer;font-size:13px;font-weight:750;color:#5c0099">Ver funcionários vinculados (${emps.length} de ${c.max_seats})</summary>
               ${emps.length ? `<div style="display:grid;gap:6px;margin-top:8px">${emps.map(emp => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#faf8fd;font-size:13px">
                 <div><strong>${escapeHTML(emp.full_name)}</strong> <small style="color:#6a5f7a">(${escapeHTML(emp.email)})</small></div>
                 <button type="button" class="pnBtnDanger pnNoMargin" style="padding:5px 10px;font-size:12px" data-admin-corp-rm-emp="${escapeHTML(emp.member_id)}">Remover</button>
-              </div>`).join('')}</div>` : `<p class="pnHint" style="margin:6px 0 0">Nenhum funcionário ativou o código desta empresa ainda.</p>`}
+              </div>`).join('')}</div>` : `<p class="pnHint" style="margin:6px 0 0">Nenhum funcionário cadastrado nesta empresa ainda.</p>`}
             </details>
           </article>`
-        }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhuma empresa contratante cadastrada ainda. Use o formulário acima para criar a primeira!':'Carregando empresas contratantes…'}</p>`}
+        }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhuma empresa contratante cadastrada ainda. Clique em "+ Nova empresa" para criar a primeira!':'Carregando empresas contratantes…'}</p>`}
       </section>`
     } else if (adminTab === 'settings') {
       const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
@@ -1880,11 +2048,208 @@ const panelScreens = (() => {
         .catch(() => {})
     }
   }
+  function renderCorporatePortal(sess, canSwitchToStore = false) {
+    const comp = bizCorpData
+    if (!comp) {
+      return `<section class="pnCard"><h2>Painel Empresarial indisponível</h2><p>Não encontramos uma empresa contratante ativa vinculada a <strong>${escapeHTML(sess.email)}</strong>. Fale com o suporte da NovaesWeb.</p><button class="pnBack" data-panel-logout="login-business">Sair</button></section>`
+    }
+    const feats = comp.features || {}
+    const canManageEmp = feats.can_manage_employees !== false
+    const canRotateCode = feats.can_rotate_code !== false
+    const canViewPlan = feats.can_view_plan !== false
+    const maxSeats = Math.max(1, Number(comp.max_seats) || 1)
+    const emps = Array.isArray(comp.employees) ? comp.employees : []
+    const seatsUsed = Number(comp.seats_used ?? emps.length) || 0
+    const seatsLeft = Math.max(0, maxSeats - seatsUsed)
+    const pct = Math.min(100, Math.round((seatsUsed / maxSeats) * 100))
+    const isPerm = comp.current_period_end && (new Date(comp.current_period_end).getFullYear() - new Date().getFullYear() > 10)
+    const endStr = isPerm ? 'Vitalício / Permanente' : comp.current_period_end ? new Date(comp.current_period_end).toLocaleDateString('pt-BR') : 'Ativo'
+    const isExpired = comp.current_period_end ? new Date(comp.current_period_end) <= new Date() : false
+    const isActive = comp.status === 'active' && !isExpired
+
+    const navItems = [['overview', 'Visão Geral', 'grid']]
+    if (canManageEmp) navItems.push(['employees', `Funcionários (${seatsUsed}/${maxSeats})`, 'users'])
+    if (canRotateCode) navItems.push(['code', 'Código da Empresa', 'qr'])
+    if (canViewPlan) navItems.push(['plan', 'Meu Plano', 'wallet'])
+    if (!navItems.some(([id]) => id === corpTab)) corpTab = 'overview'
+
+    const tabsHtml = navItems.map(([id, label, sym]) =>
+      `<button type="button" data-corp-tab="${id}" aria-pressed="${corpTab===id}">${icon(sym)}<span>${label}</span></button>`
+    ).join('')
+
+    const heroHtml = `<section class="cpHero">
+      <div class="cpHeroTop">
+        <div>
+          <small style="letter-spacing:.08em;font-weight:800;opacity:.88">BENEFÍCIO CORPORATIVO · NOVAES CONNECT</small>
+          <h2>${escapeHTML(comp.company_name)}</h2>
+          <p>Responsável: ${escapeHTML(sess.email)} · Validade: <strong>${escapeHTML(endStr)}</strong></p>
+        </div>
+        <span class="cpHeroPill">${isActive ? '● Empresa Ativa' : '● Conta Pausada / Vencida'}</span>
+      </div>
+      <div class="cpSeatMeter">
+        <div class="cpSeatMeterRow">
+          <span>Vagas utilizadas: <strong>${seatsUsed} de ${maxSeats} funcionários</strong></span>
+          <span>${seatsLeft > 0 ? `${seatsLeft} vaga${seatsLeft===1?'':'s'} disponível${seatsLeft===1?'':'is'}` : 'Limite máximo atingido'}</span>
+        </div>
+        <div class="cpSeatTrack"><i class="cpSeatFill ${seatsLeft===0?'isFull':''}" style="width:${pct}%"></i></div>
+      </div>
+    </section>`
+
+    let body = ''
+    if (corpTab === 'overview') {
+      body = `${heroHtml}
+      <div class="pnStats">
+        <div class="pnCard pnStatCard pnStatAccent"><small>Funcionários ativos</small><strong>${seatsUsed} / ${maxSeats}</strong><span>limite contratado</span></div>
+        <div class="pnCard pnStatCard"><small>Vagas livres</small><strong class="${seatsLeft>0?'pnGreen':'pnWarn'}">${seatsLeft}</strong><span>${seatsLeft>0?'prontas para uso':'pacote completo'}</span></div>
+        <div class="pnCard pnStatCard"><small>Status do benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>rede Novaes Connect</span></div>
+        <div class="pnCard pnStatCard"><small>Validade atual</small><strong>${escapeHTML(endStr)}</strong><span>renovação empresarial</span></div>
+      </div>
+      ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, remova um colaborador desligado ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
+      <div class="pnSplit2" style="margin-top:16px">
+        ${canManageEmp ? `<section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Gestão de Funcionários</h2><span class="pnPill pnActive">${seatsUsed}/${maxSeats}</span></div>
+          <p>Adicione colaboradores diretamente pelo e-mail ou desligue quem saiu da empresa para liberar a vaga imediatamente.</p>
+          <button type="button" class="pnBtn pnNoMargin" data-corp-tab="employees">Gerenciar funcionários (${seatsUsed}/${maxSeats})</button>
+        </section>` : ''}
+        ${canRotateCode ? `<section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Código Exclusivo</h2><span class="pnPill pnActive">${escapeHTML(comp.access_code)}</span></div>
+          <p>Compartilhe o código da empresa com sua equipe (respeitando automaticamente a trava máxima de ${maxSeats} vagas).</p>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-tab="code">Ver e compartilhar código</button>
+        </section>` : ''}
+      </div>`
+    } else if (corpTab === 'employees' && canManageEmp) {
+      const q = corpEmpSearch.trim().toLowerCase()
+      const filteredEmps = q
+        ? emps.filter(x => String(x.full_name||'').toLowerCase().includes(q) || String(x.email||'').toLowerCase().includes(q))
+        : emps
+      const locked = !isActive || seatsLeft <= 0
+      body = `${heroHtml}
+      <div class="pnSplit2">
+        <form class="pnCard pnForm pnNoMargin" id="corpPortalAddEmpForm">
+          <div class="pnCardHead">
+            <h2>Adicionar funcionário</h2>
+            <span class="pnPill ${seatsLeft>0?'pnActive':'pnPaused'}">${seatsLeft>0?`${seatsLeft} vaga${seatsLeft===1?'':'s'} livre${seatsLeft===1?'':'s'}`:'Limite atingido'}</span>
+          </div>
+          ${!isActive ? `<div class="cpLimitAlert">Esta conta empresarial está pausada ou vencida. Regularize com a NovaesWeb para adicionar colaboradores.</div>` : seatsLeft <= 0 ? `<div class="cpLimitAlert">Limite máximo de <strong>${maxSeats} funcionários</strong> atingido. Não é possível adicionar além do limite contratado — remova alguém da lista ao lado ou peça aumento de vagas.</div>` : `<p>Cadastre seu colaborador abaixo. Ele já terá o benefício empresarial ativo imediatamente ao entrar no app <code>novaes-connect.vercel.app</code>.</p>`}
+          <label>Nome completo do funcionário *
+            <input type="text" name="fullName" required minlength="2" placeholder="Ex.: Ana Paula Ribeiro" ${locked?'disabled':''}>
+          </label>
+          <label>E-mail do funcionário *
+            <input type="email" name="email" required placeholder="colaborador@email.com" ${locked?'disabled':''}>
+          </label>
+          <label>Senha inicial (usada se ele ainda não tiver conta no app)
+            <input type="text" name="password" minlength="6" placeholder="Mínimo 6 caracteres (ex.: Mudar123)" ${locked?'disabled':''}>
+          </label>
+          <button type="submit" class="pnBtn pnBtnWide" ${locked?'disabled':''}>${seatsLeft<=0 ? `Limite de ${maxSeats} funcionários atingido` : 'Vincular funcionário à empresa'}</button>
+        </form>
+
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead">
+            <h2>Equipe vinculada (${emps.length}/${maxSeats})</h2>
+            <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-corp-refresh>Atualizar</button>
+          </div>
+          ${emps.length > 3 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar funcionário por nome ou e-mail…" style="margin-bottom:10px">` : ''}
+          ${filteredEmps.length ? `<div class="pnRefList">${filteredEmps.map(emp => {
+            const since = emp.joined_at ? new Date(emp.joined_at).toLocaleDateString('pt-BR') : ''
+            return `<div class="pnRefRow" style="gap:10px">
+              <div class="pnGrow">
+                <strong>${escapeHTML(emp.full_name || emp.email)}</strong>
+                <small>${escapeHTML(emp.email)}${since ? ` · desde ${since}` : ''}</small>
+              </div>
+              <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-corp-rm-emp="${escapeHTML(emp.member_id)}" data-corp-rm-name="${escapeHTML(emp.full_name||emp.email)}">Remover</button>
+            </div>`
+          }).join('')}</div>` : `<p class="pnHint">${emps.length ? 'Nenhum funcionário encontrado para esta busca.' : 'Nenhum funcionário vinculado ainda. Adicione o primeiro no formulário ao lado!'}</p>`}
+        </section>
+      </div>`
+    } else if (corpTab === 'code' && canRotateCode) {
+      const waMsg = encodeURIComponent(`Olá! A empresa *${comp.company_name}* liberou seu acesso ao clube de descontos *Novaes Connect*!\n\nAcesse https://novaes-connect.vercel.app/ e utilize o código empresarial: *${comp.access_code}*`)
+      body = `${heroHtml}
+      <section class="pnCard">
+        <div class="pnCardHead"><h2>Código Exclusivo da Empresa</h2><span class="pnPill pnActive">Trava: ${seatsUsed}/${maxSeats} vagas</span></div>
+        <p>Seus colaboradores também podem ativar o benefício informando o código abaixo. Assim que as <strong>${maxSeats} vagas</strong> forem preenchidas, o sistema bloqueia novos vínculos automaticamente.</p>
+        <div class="cpCodeBanner">
+          <small style="font-weight:800;color:#5d3d8a;letter-spacing:.06em">CÓDIGO ATUAL DE ${escapeHTML(comp.company_name.toUpperCase())}</small>
+          <div class="cpCodeValue">${escapeHTML(comp.access_code)}</div>
+          <small style="color:#63557a">Restam <strong>${seatsLeft}</strong> de <strong>${maxSeats}</strong> vagas disponíveis neste código.</small>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+          <button type="button" class="pnBtn pnNoMargin" data-corp-copy-code="${escapeHTML(comp.access_code)}">Copiar código</button>
+          <a class="pnWaBtn" href="https://wa.me/?text=${waMsg}" target="_blank" rel="noopener noreferrer">Enviar código no WhatsApp</a>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-rotate-code="${escapeHTML(comp.id)}">Gerar novo código</button>
+        </div>
+        <p class="pnHint" style="text-align:center;margin-top:12px">Ao gerar um novo código, o código antigo deixa de funcionar para novas entradas, mas os funcionários já cadastrados continuam ativos normalmente.</p>
+      </section>`
+    } else if (corpTab === 'plan' && canViewPlan) {
+      const waUpgrade = encodeURIComponent(`Olá! Sou responsável pela empresa *${comp.company_name}* no Novaes Connect (atualmente com limite de ${maxSeats} funcionários) e gostaria de ampliar nosso limite de vagas.`)
+      body = `${heroHtml}
+      <section class="cpPlanShowcase">
+        <div class="pnCorpPlanTop">
+          <span class="pnCorpSeatBadge">🏢 PLANO CORPORATIVO CONTRATADO</span>
+          <span class="pnPill ${isActive?'pnActive':'pnPaused'}">${isActive?'Ativo':'Pausado'}</span>
+        </div>
+        <h2 style="margin:10px 0 4px;font-size:24px;color:#1b1030">${escapeHTML(comp.company_name)} · Até ${maxSeats} Funcionários</h2>
+        <p style="margin:0 0 14px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas em uso: <strong>${seatsUsed} de ${maxSeats}</strong></p>
+        <ul class="pnCorpPlanPerks" style="font-size:14px;gap:9px;padding-top:14px">
+          <li>Carteirinha digital VIP e QR Code antifraude para até <strong>${maxSeats} colaboradores</strong></li>
+          <li>Descontos reais e ilimitados em toda a rede de lojas parceiras Novaes Connect</li>
+          <li>Substituição livre de colaboradores em caso de desligamento ou contratação</li>
+          <li>Controle em tempo real de vagas ocupadas e bloqueio automático contra excedentes</li>
+        </ul>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
+          <a class="pnBtn pnNoMargin" href="https://wa.me/?text=${waUpgrade}" target="_blank" rel="noopener noreferrer">Solicitar aumento de limite de funcionários</a>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-refresh>Sincronizar dados do plano</button>
+        </div>
+      </section>`
+    }
+
+    const titleMap = {
+      overview: 'Painel Empresarial',
+      employees: 'Funcionários da Empresa',
+      code: 'Código da Empresa',
+      plan: 'Meu Plano Empresarial'
+    }
+    return `<div class="pnShell">
+      <aside class="pnSide pnSideBiz">
+        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Empresarial</strong><small>${escapeHTML(comp.company_name)}</small></div></div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Empresarial">${tabsHtml}</div>
+        ${canSwitchToStore ? `<button type="button" class="cpModeSwitch" style="margin:8px 12px" data-switch-portal-mode="merchant">🏪 Ir para Minha Loja</button>` : ''}
+        <button type="button" class="pnSideLogout" data-panel-logout="login-business">${icon('back')}<span>Sair</span></button>
+      </aside>
+      <div class="pnMain">
+        <div class="pnHead">
+          <div>
+            <span class="pnEyebrow">PORTAL EMPRESARIAL · RH &amp; GESTÃO</span>
+            <h1>${titleMap[corpTab] || 'Painel Empresarial'}</h1>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${canSwitchToStore ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="merchant">🏪 Minha Loja</button>` : ''}
+            <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-business">Sair</button>
+          </div>
+        </div>
+        <div class="pnTabs pnMobileOnly">${tabsHtml}</div>
+        ${body}
+        <footer class="pnFooter">
+          <span>© 2026 NovaesWeb · Novaes Connect Empresarial</span>
+          <span>Limite ativo: ${seatsUsed}/${maxSeats} funcionários</span>
+        </footer>
+      </div>
+    </div>`
+  }
+
   function business() {
     const sess = getSession()
     if (!sess || sess.role !== 'business') return roleLogin('business')
     const companies = platformConfig.getCompanies()
-    if(sess.supabaseUid && !companies.some(c=>c.name===sess.store)) return '<section class="pnCard"><h2>Loja indisponível</h2><p>Verifique o vínculo com a NovaesWeb.</p><button class="pnBack" data-panel-logout="login-business">Sair</button></section>'
+    const hasLinkedStore = Boolean(sess.store && companies.some(c => c.name === sess.store))
+    if (sess.supabaseUid && bizCorpCheckedUid !== sess.supabaseUid && (sess.accountType === 'corporate' || sess.accountType === 'both' || !hasLinkedStore)) {
+      loadBizCorporateDashboard(sess)
+      return '<section class="pnCard"><h2>Carregando seu painel…</h2><p>Sincronizando os dados da sua empresa no Novaes Connect.</p></section>'
+    }
+    const wantsCorp = Boolean(bizCorpData) && (sess.accountType === 'corporate' || !hasLinkedStore || bizPortalMode === 'corporate')
+    if (wantsCorp) return renderCorporatePortal(sess, hasLinkedStore)
+    if (sess.supabaseUid && !hasLinkedStore) {
+      return '<section class="pnCard"><h2>Conta sem loja ou empresa vinculada</h2><p>Verifique o vínculo do seu acesso com a NovaesWeb.</p><button class="pnBack" data-panel-logout="login-business">Sair</button></section>'
+    }
     if (sess.store && companies.some(c => c.name === sess.store)) bizStore = sess.store
     if (!bizStore || !companies.some(c => c.name === bizStore)) bizStore = companies[0]?.name || ''
     if (!hasAcceptedRules(sess.email)) {
@@ -2151,9 +2516,12 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">BUSINESS · LOJISTA</span>
-            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':'Validar Cupom'}</h1>
+            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':'Validar Cupom'}</h1>
           </div>
-          <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-business">Sair</button>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${bizCorpData ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="corporate">🏢 Painel Empresarial</button>` : ''}
+            <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-business">Sair</button>
+          </div>
         </div>
         <div class="pnTabs pnMobileOnly">${tabsHtml}</div>
         ${body}
@@ -2205,6 +2573,20 @@ const panelScreens = (() => {
       const metaEl = document.querySelector('#prevStoreMeta')
       if (nameEl) nameEl.textContent = form.elements.name.value.trim() || 'Nome da loja'
       if (metaEl) metaEl.textContent = `${form.elements.category.value} · ${form.elements.neighborhood.value.trim() || 'Bairro'}`
+      return
+    }
+    if (e.target.id === 'corpEmpSearchInput') {
+      corpEmpSearch = e.target.value
+      render()
+      const el = document.querySelector('#corpEmpSearchInput')
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
+      return
+    }
+    if (e.target.id === 'adminCorpSeatsInput') {
+      adminBizCorpSeats = Number(e.target.value) || 30
+      document.querySelectorAll('[data-seat-preset]').forEach(btn => {
+        btn.classList.toggle('isOn', Number(btn.dataset.seatPreset) === adminBizCorpSeats)
+      })
       return
     }
     if (e.target.id === 'adminMemberSearch') {
@@ -2295,6 +2677,11 @@ const panelScreens = (() => {
     const logoutTo = e.target.closest('[data-panel-logout]')?.dataset.panelLogout
     if (logoutTo) {
       if (typeof supabaseAdapter !== 'undefined') supabaseAdapter.signOut()
+      bizCorpData = null
+      bizCorpCheckedUid = ''
+      bizCorpLoading = false
+      bizPortalMode = 'auto'
+      corpTab = 'overview'
       setSession(null)
       navigate('#' + logoutTo)
       return
@@ -2315,6 +2702,85 @@ const panelScreens = (() => {
     if (atab) { adminTab = atab; adminSelectedStore = ''; render(); return }
     const btab = e.target.closest('[data-biz-tab]')?.dataset.bizTab
     if (btab) { bizTab = btab; render(); return }
+    const ctab = e.target.closest('[data-corp-tab]')?.dataset.corpTab
+    if (ctab) { corpTab = ctab; render(); return }
+    const switchMode = e.target.closest('[data-switch-portal-mode]')?.dataset.switchPortalMode
+    if (switchMode) { bizPortalMode = switchMode; render(); return }
+    const bizCreateType = e.target.closest('[data-biz-create-type]')?.dataset.bizCreateType
+    if (bizCreateType) {
+      adminBizCreateType = bizCreateType
+      adminBizSendInvite = bizCreateType === 'merchant'
+      render()
+      return
+    }
+    const seatPreset = e.target.closest('[data-seat-preset]')?.dataset.seatPreset
+    if (seatPreset) {
+      adminBizCorpSeats = Number(seatPreset) || 30
+      const inp = document.getElementById('adminCorpSeatsInput')
+      if (inp) inp.value = String(adminBizCorpSeats)
+      document.querySelectorAll('[data-seat-preset]').forEach(btn => {
+        btn.classList.toggle('isOn', Number(btn.dataset.seatPreset) === adminBizCorpSeats)
+      })
+      return
+    }
+    if (e.target.closest('[data-goto-corp-create]')) {
+      adminTab = 'bizAccounts'
+      adminBizCreateType = 'corporate'
+      adminBizSendInvite = false
+      render()
+      return
+    }
+    if (e.target.closest('[data-corp-refresh]')) {
+      const sess = getSession()
+      if (sess) loadBizCorporateDashboard(sess, true)
+      return
+    }
+    const copyCorpCode = e.target.closest('[data-corp-copy-code]')?.dataset.corpCopyCode
+    if (copyCorpCode) {
+      navigator.clipboard?.writeText(copyCorpCode).catch(() => {})
+      notice('Código copiado! 📋', `<p>O código <strong>${escapeHTML(copyCorpCode)}</strong> foi copiado para sua área de transferência.</p>`)
+      return
+    }
+    const rotCorpId = e.target.closest('[data-corp-rotate-code]')?.dataset.corpRotateCode
+    if (rotCorpId) {
+      notice('Gerar novo código da empresa?', '<p>O código atual deixará de aceitar novas entradas imediatamente. Os funcionários que já estão vinculados <strong>continuarão ativos normalmente</strong>.</p><div style="margin-top:14px"><button type="button" class="pnBtn pnBtnWide" data-corp-confirm-rotate="' + escapeHTML(rotCorpId) + '">Sim, gerar novo código agora</button></div>')
+      return
+    }
+    const confRotCorpId = e.target.closest('[data-corp-confirm-rotate]')?.dataset.corpConfirmRotate
+    if (confRotCorpId) {
+      dialog.close()
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando novo código empresarial…')
+      supabaseAdapter.rotateCompanyAccessCode(confRotCorpId).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          if (bizCorpData && bizCorpData.id === confRotCorpId) bizCorpData.access_code = res.access_code
+          notice('Novo código gerado! 🔑', `<p>Novo código da sua empresa: <strong>${escapeHTML(res.access_code)}</strong></p>`)
+          render()
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível gerar um novo código.')}</p>`)
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      return
+    }
+    const corpPortalRmBtn = e.target.closest('[data-corp-rm-emp]')
+    if (corpPortalRmBtn) {
+      const mid = corpPortalRmBtn.dataset.corpRmEmp
+      const empName = corpPortalRmBtn.dataset.corpRmName || 'este funcionário'
+      notice('Remover funcionário da empresa?', `<p>Deseja desvincular <strong>${escapeHTML(empName)}</strong> do plano empresarial? A vaga será liberada imediatamente para outro colaborador.</p><div style="margin-top:14px"><button type="button" class="pnBtnDanger pnBtnWide" data-corp-confirm-rm-emp="${escapeHTML(mid)}">Confirmar remoção</button></div>`)
+      return
+    }
+    const corpPortalConfRm = e.target.closest('[data-corp-confirm-rm-emp]')?.dataset.corpConfirmRmEmp
+    if (corpPortalConfRm) {
+      dialog.close()
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Desvinculando funcionário…')
+      supabaseAdapter.removeCompanyEmployee(corpPortalConfRm).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          const sess = getSession()
+          if (sess) loadBizCorporateDashboard(sess, true)
+          notice('Funcionário removido', '<p>O vínculo foi encerrado e 1 vaga foi liberada para sua empresa.</p>')
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível remover.')}</p>`)
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      return
+    }
     const openStore = e.target.closest('[data-admin-open-store]')?.dataset.adminOpenStore
     if (openStore) { adminSelectedStore = openStore; render(); return }
     if (e.target.closest('[data-admin-close-store]')) { adminSelectedStore = ''; render(); return }
@@ -2460,15 +2926,56 @@ const panelScreens = (() => {
       </form>`)
       return
     }
+    const planToggleBtn = e.target.closest('[data-corp-plan-toggle]')
+    if (planToggleBtn) {
+      const code = planToggleBtn.dataset.corpPlanToggle
+      const p = adminCorpPlans.find(x => x.code === code)
+      if (!p) return
+      const nextActive = p.active === false
+      if (typeof pageLoader !== 'undefined') pageLoader.show(nextActive ? 'Ativando pacote…' : 'Desativando pacote…')
+      supabaseAdapter.adminSaveCorporatePlan({
+        code: p.code,
+        name: p.name,
+        price_cents: p.price_cents,
+        max_seats: p.max_seats || 10,
+        active: nextActive,
+        description: p.description || ''
+      }).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.ok) {
+          p.active = nextActive
+          render()
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao alterar pacote.')}</p>`)
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      return
+    }
     const corpEditBtn = e.target.closest('[data-admin-corp-edit]')
     if (corpEditBtn) {
       const cid = corpEditBtn.dataset.adminCorpEdit
-      const c = adminCorpCompanies.find(x => x.id === cid)
+      const fromCorp = adminCorpCompanies.find(x => x.id === cid)
+      const fromAcc = bizAccounts.find(x => x.company_id === cid)
+      const c = fromCorp || (fromAcc ? {
+        id: fromAcc.company_id,
+        company_name: fromAcc.company_name,
+        max_seats: fromAcc.max_seats,
+        seats_used: fromAcc.seats_used,
+        features: fromAcc.features
+      } : null)
       if (!c) return
-      notice('Editar Empresa Contratante', `<form class="pnForm" id="adminEditCorpCompForm" data-corp-id="${escapeHTML(c.id)}">
-        <label>Nome da empresa<input type="text" name="company_name" required value="${escapeHTML(c.company_name)}"></label>
-        <label>Limite de funcionários (vagas)<input type="number" name="max_seats" min="1" max="5000" required value="${c.max_seats||10}"></label>
-        <button type="submit" class="pnBtn pnBtnWide">Salvar alterações</button>
+      const feats = c.features || {}
+      notice('Editar Limite e Menu Empresarial', `<form class="pnForm" id="adminEditCorpCompForm" data-corp-id="${escapeHTML(c.id)}">
+        <label>Nome da empresa<input type="text" name="company_name" required value="${escapeHTML(c.company_name||'')}"></label>
+        <label>Limite máximo de funcionários (vagas) *
+          <input type="number" name="max_seats" min="1" max="5000" required value="${Number(c.max_seats)||30}">
+        </label>
+        <small style="color:#5f5275;margin-top:-6px">Atualmente em uso: <strong>${Number(c.seats_used)||0} funcionário(s)</strong>. Para liberar mais vagas, aumente o número acima.</small>
+        <div class="pnFeatBox">
+          <strong>Funções liberadas no menu da empresa</strong>
+          <label class="acCheck"><input type="checkbox" name="feat_employees" ${feats.can_manage_employees!==false?'checked':''}> Funcionários (adicionar e remover equipe)</label>
+          <label class="acCheck"><input type="checkbox" name="feat_code" ${feats.can_rotate_code!==false?'checked':''}> Código da Empresa (copiar e gerar novo código)</label>
+          <label class="acCheck"><input type="checkbox" name="feat_plan" ${feats.can_view_plan!==false?'checked':''}> Meu Plano (visualizar vagas e validade)</label>
+        </div>
+        <button type="submit" class="pnBtn pnBtnWide">Salvar limite e funções</button>
       </form>`)
       return
     }
@@ -2797,6 +3304,7 @@ const panelScreens = (() => {
       leadDraft.category = e.target.value; render(); return
     }
     if (e.target.name === 'sendInvite' && e.target.closest('#adminCreateBizForm')) {
+      adminBizSendInvite = Boolean(e.target.checked)
       const wrap = document.getElementById('adminBizPassWrap')
       if (wrap) {
         wrap.style.display = e.target.checked ? 'none' : 'block'
@@ -2914,14 +3422,52 @@ const panelScreens = (() => {
       e.preventDefault()
       const company_id = form.dataset.corpId
       const company_name = form.elements.company_name.value.trim()
-      const max_seats = Number(form.elements.max_seats.value) || 10
+      const max_seats = Math.max(1, Number(form.elements.max_seats.value) || 30)
+      const features = {
+        can_manage_employees: Boolean(form.elements.feat_employees?.checked),
+        can_rotate_code: Boolean(form.elements.feat_code?.checked),
+        can_view_plan: Boolean(form.elements.feat_plan?.checked)
+      }
       dialog.close()
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Atualizando empresa…')
-      supabaseAdapter.adminManageCorporateCompany({ company_id, action: 'edit', company_name, max_seats }).then(res => {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando limite e menu da empresa…')
+      supabaseAdapter.adminManageCorporateCompany({ company_id, action: 'edit', company_name, max_seats, features }).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        if (res?.ok) loadAdminCorporate(true)
-        else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao editar empresa.')}</p>`)
+        if (res?.ok) {
+          const hitAcc = bizAccounts.find(x => x.company_id === company_id)
+          if (hitAcc) {
+            hitAcc.company_name = company_name
+            hitAcc.max_seats = max_seats
+            hitAcc.features = features
+          }
+          loadAdminCorporate(true)
+          notice('Empresa atualizada!', `<p>Limite de <strong>${max_seats} funcionários</strong> e permissões do menu atualizados para <strong>${escapeHTML(company_name)}</strong>.</p>`)
+          render()
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao editar empresa.')}</p>`)
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      return
+    }
+    if (form.id === 'corpPortalAddEmpForm') {
+      e.preventDefault()
+      if (!bizCorpData?.id) return
+      const full_name = form.elements.fullName.value.trim()
+      const email = form.elements.email.value.trim().toLowerCase()
+      const password = form.elements.password?.value || ''
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Vinculando funcionário…')
+      supabaseAdapter.corpAddEmployee({
+        company_id: bizCorpData.id,
+        full_name,
+        email,
+        password
+      }).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        form.reset()
+        const sess = getSession()
+        if (sess) loadBizCorporateDashboard(sess, true)
+        notice('Funcionário vinculado! 🎉', `<p><strong>${escapeHTML(full_name)}</strong> (${escapeHTML(email)}) agora faz parte do plano empresarial de <strong>${escapeHTML(bizCorpData.company_name)}</strong> (${res.seats_used}/${res.max_seats} vagas).</p>${res.created_new_user ? '<p><small>Uma nova conta foi criada com a senha inicial informada.</small></p>' : '<p><small>A conta existente deste colaborador já recebeu o benefício empresarial.</small></p>'}`)
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível vincular', `<p>${escapeHTML(err.message)}</p>`)
+      })
       return
     }
     if(form.id==='bizShowcase'){
@@ -3102,34 +3648,62 @@ const panelScreens = (() => {
     if (form.id === 'adminCreateBizForm') {
       e.preventDefault()
       if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
-        notice('Faça login no Admin', '<p>Entre com sua conta administradora para criar logins Business.</p>')
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para criar logins no Portal Parceiros.</p>')
         return
       }
+      const isCorp = adminBizCreateType === 'corporate'
       const sendInvite = Boolean(form.elements.sendInvite?.checked)
       const payload = {
         action: 'create',
+        account_type: isCorp ? 'corporate' : 'merchant',
         full_name: form.elements.fullName.value.trim(),
-        store_name: form.elements.storeName.value,
-        email: form.elements.email.value.trim(),
+        email: form.elements.email.value.trim().toLowerCase(),
         password: sendInvite ? '' : (form.elements.password?.value || ''),
         send_invite: sendInvite,
         redirect_to: 'https://novaes-parceiros.vercel.app/#nova-senha'
       }
-      if (typeof pageLoader !== 'undefined') pageLoader.show(sendInvite ? 'Enviando convite por e-mail…' : 'Criando login Business…')
+      if (isCorp) {
+        payload.company_name = form.elements.companyName.value.trim()
+        payload.max_seats = Math.max(1, Number(form.elements.maxSeats.value) || 30)
+        payload.days = Number(form.elements.days.value)
+        payload.features = {
+          can_manage_employees: Boolean(form.elements.feat_employees?.checked),
+          can_rotate_code: Boolean(form.elements.feat_code?.checked),
+          can_view_plan: Boolean(form.elements.feat_plan?.checked)
+        }
+      } else {
+        payload.store_name = form.elements.storeName.value
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show(sendInvite ? 'Enviando convite por e-mail…' : (isCorp ? 'Criando conta Empresarial…' : 'Criando login do Lojista…'))
       supabaseAdapter.manageMerchant(payload)
         .then(res => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
+          bizAccounts = bizAccounts.filter(a => a.user_id !== res.user_id)
           bizAccounts.unshift({
             user_id: res.user_id,
             full_name: payload.full_name,
             email: payload.email,
-            store_name: payload.store_name
+            account_type: isCorp ? 'corporate' : 'merchant',
+            store_name: isCorp ? '' : payload.store_name,
+            company_id: res.company?.id || null,
+            company_name: res.company?.company_name || payload.company_name || '',
+            max_seats: res.company?.max_seats || payload.max_seats || 0,
+            seats_used: 0,
+            access_code: res.company?.access_code || '',
+            features: res.company?.features || payload.features || null
           })
-          supabaseAdapter.logAccessEvent?.('biz_account_created', 'business_account', payload.email, { store: payload.store_name, invite: sendInvite })
-          notice('Login criado!', sendInvite
-            ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
-            : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`)
+          if (isCorp) loadAdminCorporate(true)
+          supabaseAdapter.logAccessEvent?.(isCorp ? 'corp_account_created' : 'biz_account_created', 'business_account', payload.email, {
+            type: payload.account_type,
+            target: isCorp ? payload.company_name : payload.store_name,
+            max_seats: payload.max_seats || null
+          })
+          notice(isCorp ? 'Conta Empresarial criada! 🏢' : 'Login do Lojista criado! 🏪', isCorp
+            ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong>${res.company?.access_code ? `<br>Código gerado: <strong>${escapeHTML(res.company.access_code)}</strong>` : ''}</p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} Ao entrar em <code>https://novaes-parceiros.vercel.app/</code>, aparecerá somente o Painel Empresarial.</p>`
+            : (sendInvite
+              ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
+              : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`))
           render()
         })
         .catch(err => {
@@ -3264,15 +3838,24 @@ const panelScreens = (() => {
               return
             }
             let resolvedStore = store || auth?.user?.user_metadata?.store_name || ''
+            let accountType = 'merchant'
             if (role === 'business' && auth?.user?.id) {
-              const [link, accepted] = await Promise.all([
+              const [link, accepted, corpDash] = await Promise.all([
                 supabaseAdapter.getMyBusinessLink?.(auth.user.id).catch(() => null),
-                supabaseAdapter.hasAcceptedPartnerRules?.(auth.user.id, rulesVer()).catch(() => false)
+                supabaseAdapter.hasAcceptedPartnerRules?.(auth.user.id, rulesVer()).catch(() => false),
+                supabaseAdapter.getMyCorporateDashboard?.().catch(() => null)
               ])
               if (link?.store_name) resolvedStore = link.store_name
               if (accepted) markRulesAccepted(email)
+              bizCorpData = corpDash?.owned_company || null
+              bizCorpCheckedUid = auth.user.id
+              const hasCorp = Boolean(bizCorpData)
+              const hasStore = Boolean(link?.store_name)
+              accountType = hasCorp && hasStore ? 'both' : hasCorp ? 'corporate' : 'merchant'
+              if (accountType === 'corporate') resolvedStore = ''
+              bizPortalMode = 'auto'
             }
-            setSession({ role, email, store: resolvedStore, supabaseUid: auth?.user?.id || '' })
+            setSession({ role, email, store: resolvedStore, accountType, supabaseUid: auth?.user?.id || '' })
             supabaseAdapter.logAccessEvent?.(role === 'admin' ? 'admin_login' : 'business_login', 'panel', role, {})
             if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
             authFx.play('success')

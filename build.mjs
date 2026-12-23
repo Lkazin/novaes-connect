@@ -29,6 +29,8 @@ const sharedFiles = [
   'legal.js',
   'qrcode-svg.js',
   'celebrate.js',
+  'wallet-pass.js',
+  'member.js',
   'notifications.js',
   'account.js',
   'supabase-config.js',
@@ -69,7 +71,7 @@ const titles = {
   admin: 'NovaesWeb — Gestão Connect'
 }
 let html = readFileSync('index.html', 'utf8')
-html = html.replace('<html lang="pt-BR">', `<html lang="pt-BR" data-portal="${target}">`)
+html = html.replace(/<html lang="pt-BR"(?: data-portal="[^"]*")?>/, `<html lang="pt-BR" data-portal="${target}">`)
 html = html.replace(/<title>.*?<\/title>/, `<title>${titles[target]}</title>`)
 if (target !== 'cliente') {
   html = html.replace(/\s*<link rel="manifest" href="manifest\.webmanifest">\r?\n?/, '\n')
@@ -92,7 +94,7 @@ const headers = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
   {
     key: 'Content-Security-Policy',
-    value: "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    value: "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://dlwmieuyezqnwdqvajrb.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   }
 ]
 if (target !== 'cliente') {

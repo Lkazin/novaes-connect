@@ -191,10 +191,18 @@ const supabaseAdapter = (() => {
   }
 
   async function listLeads() {
+    const auth = getAuthSession()
+    if (!auth?.access_token) throw new Error('Faça login no Admin para listar leads.')
+    const roles = await getUserRoles(auth.user?.id)
+    if (!roles.includes('admin')) throw new Error('Acesso restrito ao Admin.')
     return request('/rest/v1/business_leads?select=*&order=created_at.desc')
   }
 
   async function listFeedbacks() {
+    const auth = getAuthSession()
+    if (!auth?.access_token) throw new Error('Faça login no Admin para listar feedbacks.')
+    const roles = await getUserRoles(auth.user?.id)
+    if (!roles.includes('admin')) throw new Error('Acesso restrito ao Admin.')
     return request('/rest/v1/merchant_feedback?select=*&order=created_at.desc')
   }
 
@@ -207,6 +215,63 @@ const supabaseAdapter = (() => {
       plans: Array.isArray(plans) ? plans : [],
       settings: Array.isArray(settings) ? settings[0] : settings
     }
+  }
+
+  async function getPublicCatalog() {
+    const [businesses, offersRows, citiesRows, categoriesRows] = await Promise.all([
+      request('/rest/v1/businesses?select=id,name,neighborhood,address,description,photo_url,open_hour,close_hour,status,occasions,city_id,category_id&status=eq.active', { useUserToken: false }),
+      request('/rest/v1/offers?select=id,business_id,discount,terms,products,rule,min_amount_cents,first_purchase,photo_url,active,expires_at,usage_limit,allowed_days,allowed_start,allowed_end,allow_group&active=eq.true', { useUserToken: false }),
+      request('/rest/v1/cities?select=id,name,state,active&active=eq.true', { useUserToken: false }),
+      request('/rest/v1/categories?select=id,name,active&active=eq.true', { useUserToken: false })
+    ])
+    return {
+      businesses: Array.isArray(businesses) ? businesses : [],
+      offers: Array.isArray(offersRows) ? offersRows : [],
+      cities: Array.isArray(citiesRows) ? citiesRows : [],
+      categories: Array.isArray(categoriesRows) ? categoriesRows : []
+    }
+  }
+
+  async function listMyFavorites() {
+    const uid = getAuthSession()?.user?.id
+    if (!uid) return []
+    const rows = await request(`/rest/v1/member_favorites?select=offer_id&user_id=eq.${encodeURIComponent(uid)}`)
+    return Array.isArray(rows) ? rows.map(row => row.offer_id) : []
+  }
+
+  async function replaceMyFavorites(offerIds) {
+    const uid = getAuthSession()?.user?.id
+    if (!uid) return false
+    await request(`/rest/v1/member_favorites?user_id=eq.${encodeURIComponent(uid)}`, {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' }
+    })
+    const unique = [...new Set((offerIds || []).filter(Boolean))]
+    if (!unique.length) return true
+    await request('/rest/v1/member_favorites', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify(unique.map(offer_id => ({ user_id: uid, offer_id })))
+    })
+    return true
+  }
+
+  async function saveMyUsage(usage) {
+    const uid = getAuthSession()?.user?.id
+    if (!uid) return false
+    await request('/rest/v1/member_usage_stats', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        user_id: uid,
+        searches: Number(usage?.searches) || 0,
+        store_views: Number(usage?.storeViews) || 0,
+        favorites: Number(usage?.favorites) || 0,
+        qr_opens: Number(usage?.qrOpens) || 0,
+        updated_at: new Date().toISOString()
+      })
+    })
+    return true
   }
 
   async function updatePlanPrice(code, priceCents) {
@@ -427,9 +492,8 @@ const supabaseAdapter = (() => {
   }
 
   async function sendAdminPush({ title, body, target_url = '#avisos', kind = 'offers' }) {
-    const cfg = getConfig()
     const auth = getAuthSession()
-    if (!cfg || !auth?.access_token) throw new Error('Faça login no Admin para enviar avisos.')
+    if (!isConfigured() || !auth?.access_token) throw new Error('Faça login no Admin para enviar avisos.')
     const res = await fetch(`${baseUrl()}/functions/v1/send-push`, {
       method: 'POST',
       headers: {
@@ -552,7 +616,7 @@ const supabaseAdapter = (() => {
     })
   }
 
-  async function adminManageCorporateCompany({ company_id, action, company_name = null, max_seats = null, days = null }) {
+  async function adminManageCorporateCompany({ company_id, action, company_name = null, max_seats = null, days = null, features = null }) {
     return request('/rest/v1/rpc/admin_manage_corporate_company', {
       method: 'POST',
       body: JSON.stringify({
@@ -560,9 +624,14 @@ const supabaseAdapter = (() => {
         p_action: action,
         p_company_name: company_name,
         p_max_seats: max_seats !== null ? Number(max_seats) : null,
-        p_days: days !== null ? Number(days) : null
+        p_days: days !== null ? Number(days) : null,
+        p_features: features
       })
     })
+  }
+
+  async function corpAddEmployee(payload) {
+    return manageMerchant({ action: 'corp_add_employee', ...payload })
   }
 
   async function updatePrivacyRequest(id, patch) {
@@ -734,6 +803,31 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  async function issueWalletPass(platform, _retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) throw new Error('Faça login para continuar.')
+    const res = await fetch(`${baseUrl()}/functions/v1/issue-wallet-pass`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({ platform: platform === 'apple' ? 'apple' : 'google' })
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return issueWalletPass(platform, true)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (res.status === 404) return { ok: false, configured: false, message: 'A emissão oficial do Wallet ainda não está publicada.' }
+    if (!res.ok && data?.error) throw new Error(data.error)
+    return data
+  }
+
   async function manageSubscription(payload, _retried = false) {
     let auth = getAuthSession()
     if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
@@ -788,6 +882,7 @@ const supabaseAdapter = (() => {
     getAdminBillingOverview,
     getAdminMembers,
     cancelMySubscription,
+    issueWalletPass,
     manageSubscription,
     fetchPushBroadcasts,
     sendAdminPush,
@@ -806,12 +901,17 @@ const supabaseAdapter = (() => {
     adminUpdateCorporateSettings,
     adminSaveCorporatePlan,
     adminManageCorporateCompany,
+    corpAddEmployee,
     request,
     signIn,
     signUp,
     signOut,
     getUserRoles,
     getPublicBootstrap,
+    getPublicCatalog,
+    listMyFavorites,
+    replaceMyFavorites,
+    saveMyUsage,
     updatePlanPrice,
     updatePlatformSettings,
     insertLead,

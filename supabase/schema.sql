@@ -171,6 +171,7 @@ create table if not exists public.redemptions (
 alter table public.profiles enable row level security;
 alter table public.user_roles enable row level security;
 alter table public.categories enable row level security;
+alter table public.cities enable row level security;
 alter table public.businesses enable row level security;
 alter table public.business_members enable row level security;
 alter table public.offers enable row level security;
@@ -191,6 +192,10 @@ create policy "roles_admin_all" on public.user_roles for all using (public.has_r
 -- Categorias, planos e configurações: leitura pública; escrita só admin
 create policy "categories_public_read" on public.categories for select using (true);
 create policy "categories_admin_write" on public.categories for all using (public.has_role('admin'));
+create policy "cities_public_read" on public.cities for select using (active = true or public.has_role('admin'));
+create policy "cities_admin_write" on public.cities for all to authenticated using ((select public.has_role('admin'))) with check ((select public.has_role('admin')));
+create policy "business_members_own_select" on public.business_members for select to authenticated using (user_id = (select auth.uid()) or public.is_business_owner(business_id) or (select public.has_role('admin')));
+create policy "business_members_admin_write" on public.business_members for all to authenticated using ((select public.has_role('admin'))) with check ((select public.has_role('admin')));
 create policy "plans_public_read" on public.plans for select using (true);
 create policy "plans_admin_write" on public.plans for all using (public.has_role('admin'));
 create policy "settings_public_read" on public.platform_settings for select using (true);
@@ -208,7 +213,9 @@ create policy "offers_owner_update" on public.offers for update using (public.is
 
 -- Trigger de segurança: impede que Admin altere desconto, texto, produtos ou regras da oferta do lojista
 create or replace function public.enforce_offer_permissions()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql
+set search_path = public
+as $$
 begin
   if public.has_role('admin') and not public.is_business_owner(new.business_id) then
     if new.discount is distinct from old.discount
@@ -252,8 +259,27 @@ create table if not exists public.business_leads (
 
 alter table public.business_leads enable row level security;
 -- Qualquer visitante pode enviar solicitação de parceria; apenas Admin pode ler/gerenciar
-create policy "leads_public_insert" on public.business_leads for insert with check (true);
-create policy "leads_admin_manage" on public.business_leads for all using (public.has_role('admin'));
+revoke all on table public.business_leads from anon, authenticated;
+grant insert on table public.business_leads to anon, authenticated;
+grant select, update, delete on table public.business_leads to authenticated;
+create policy "leads_public_insert" on public.business_leads
+  for insert to anon, authenticated
+  with check (
+    char_length(trim(business_name)) between 2 and 120
+    and char_length(trim(owner_name)) between 2 and 120
+    and char_length(regexp_replace(coalesce(whatsapp, ''), '\D', '', 'g')) between 10 and 13
+    and status = 'new'
+  );
+create policy "leads_admin_select" on public.business_leads
+  for select to authenticated
+  using ((select public.has_role('admin')));
+create policy "leads_admin_update" on public.business_leads
+  for update to authenticated
+  using ((select public.has_role('admin')))
+  with check ((select public.has_role('admin')));
+create policy "leads_admin_delete" on public.business_leads
+  for delete to authenticated
+  using ((select public.has_role('admin')));
 
 -- 8. Feedbacks privados dos lojistas para a NovaesWeb (nunca públicos)
 create table if not exists public.merchant_feedback (

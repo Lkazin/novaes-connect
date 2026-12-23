@@ -203,7 +203,7 @@ const accountScreens = (() => {
           corpBenefit = null
         }
         corpOwnedLoaded = true
-        if (main.matches('.empresa-rh,.perfil,.carteira')) render()
+        if (main.matches('.perfil,.carteira')) render()
       }
     } catch {}
   }
@@ -241,7 +241,7 @@ const accountScreens = (() => {
           plan = ''
         }
         billingLoaded = true
-        if (main.matches('.carteira,.qr,.perfil,.empresa-rh')) render()
+        if (main.matches('.carteira,.qr,.perfil')) render()
       }
     } catch {}
   }
@@ -360,18 +360,10 @@ const accountScreens = (() => {
     return `<${tag} ${attr}>${icon(symbol)}<span>${label}</span>${icon('right')}</${tag}>`
   }
   function profile() {
-    if (signed && !corpOwnedLoaded) setTimeout(() => syncMyCorporate(false), 80)
     const ref = activeRefInfo()
     const isCorpOnly = !!corpBenefit?.active && plan === 'Empresarial'
     return wrap('Meu perfil',`
       ${identity()}
-      ${signed && (ownsCorporate || myCorpOwned) ? `<section class="acPanel corpOwnerBanner">
-        <div>
-          <strong>Painel Empresarial (RH)${myCorpOwned?.company_name ? ' · ' + escapeHTML(myCorpOwned.company_name) : ''}</strong>
-          <p>Gere o código exclusivo da sua empresa e gerencie os colaboradores vinculados.</p>
-        </div>
-        <a class="corpOwnerBtn" href="#empresa-rh">Abrir painel →</a>
-      </section>` : ''}
       ${signed && deletionScheduledFor?`<section class="acPanel acWarn">
         <strong>Exclusão de conta agendada</strong>
         <p>Sua conta continuará funcionando até o fim do plano em <strong>${new Date(deletionScheduledFor).toLocaleDateString('pt-BR')}</strong> e será excluída automaticamente após essa data.</p>
@@ -380,13 +372,15 @@ const accountScreens = (() => {
       ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
       <div class="acPanel acList">
         <button data-action="city">${icon('pin')}<span>Onde moro: ${escapeHTML(city)}${district?' · '+escapeHTML(district):''}</span>${icon('right')}</button>
-        ${signed && (ownsCorporate || myCorpOwned) ? row('#empresa-rh','Gestão Empresarial (código e equipe)','users') : ''}
         ${row('#carteira','Assinatura e carteirinha','gift')}
         ${hasActivePaidPlan() && !cancelAtEnd && !isCorpOnly ? row('cancelMySub','Cancelar minha assinatura','tag') : ''}
         ${row('#qr','Meu QR Code','grid')}
         ${row('#economia','Minha economia','tag')}
         ${row('#avisos','Notificações','bell')}
         ${row('#simulador','Vale a pena assinar?', 'wallet')}
+      </div>
+      ${typeof novaesMember!=='undefined'?novaesMember.usagePanel():''}
+      <div class="acPanel acList">
         ${row('#indicacoes',ref.isLive?`Indicações confirmadas (${ref.count})`:'Indique e ganhe','users')}
         ${row('lgpd','Meus dados (LGPD · 15 dias)','shield')}
         ${row('#termos','Termos de Uso','grid')}
@@ -400,6 +394,8 @@ const accountScreens = (() => {
           <p>Você não paga nada para divulgar sua loja, ganha marketing local e atrai novos clientes todos os dias.</p>
         </div>
         <a class="acMain" href="#seja-parceiro">Cadastrar minha empresa grátis</a>
+        <a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro · Acessar portal</a>
+        ${ownsCorporate ? '<a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Abrir painel RH da empresa</a>' : ''}
       </div>`)
   }
   const info = {
@@ -494,11 +490,12 @@ const accountScreens = (() => {
   }
   function join() {
     const freeNote = planConfig.freeCouponsLimit > 0
-      ? `<p class="acFreeTag">1º cupom grátis para testar · Depois ${money(planConfig.monthlyCents/100)}/mês</p>`
-      : `<p class="acFreeTag">Acesso aos cupons por ${money(planConfig.monthlyCents/100)}/mês após pagamento confirmado</p>`
+      ? `<p class="acFreeTag"><span>1º cupom grátis para testar</span><span>Depois ${money(planConfig.monthlyCents/100)}/mês</span></p>`
+      : `<p class="acFreeTag"><span>Acesso aos cupons</span><span>${money(planConfig.monthlyCents/100)}/mês após pagamento confirmado</span></p>`
     return `<section class="acPanel acHero">${logo(true)}<h2>O clube na sua mão</h2>
       <p>Escolha uma oferta e apresente seu código no caixa. Acompanhe cada desconto em Minha Economia.</p>${freeNote}</section>
-      ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}`
+      ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}
+      <section class="acPanel acGuestSteps"><h2>Como usar</h2><ol><li><b>Escolha uma oferta</b> no Explorar</li><li><b>Gere o QR Code</b> desta tela</li><li><b>Mostre no caixa</b> para receber o desconto</li></ol></section>`
   }
   function plans() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
@@ -604,21 +601,31 @@ const accountScreens = (() => {
     if (!publicCorpLoaded) setTimeout(() => syncPublicCorporate(false), 60)
     const corpPlansHtml = (publicCorp.show_plans_on_site && publicCorp.plans.length)
       ? `<div class="corpPlanHead">
-          <h3>🏢 Planos Empresariais (Benefício para Funcionários)</h3>
-          <p>Ofereça descontos no comércio local para toda a sua equipe com código exclusivo e painel de RH.</p>
+          <span class="corpSectBadge">BENEFÍCIO CORPORATIVO B2B</span>
+          <h3>Planos Empresariais para sua Equipe</h3>
+          <p>Valorize seus colaboradores com até 50% OFF no comércio local — controle total de vagas no Portal Empresarial.</p>
         </div>
-        <div class="planGrid">
-          ${publicCorp.plans.map((cp, idx) => `<section class="acPanel planCard${idx === 1 ? ' isFeatured' : ''}">
-            <div class="planTop"><span class="planBadge${idx === 1 ? '' : ' isSave'}">ATÉ ${cp.max_seats || 10} VAGAS</span><span class="planCycle">Empresarial</span></div>
-            <div class="planPrice"><b>${money((cp.price_cents || 8990) / 100)}</b><span>/mês</span></div>
-            <small class="planEquiv"><strong>${escapeHTML(cp.name)}</strong></small>
-            <ul class="planPerks">
-              <li>Até ${cp.max_seats || 10} colaboradores ativos</li>
-              <li>Painel RH com código exclusivo da empresa</li>
-              <li>Troque código ou remova ex-funcionários na hora</li>
-            </ul>
-            <button type="button" class="${idx === 1 ? 'acMain' : 'acLink'}" data-corp-plan="${escapeHTML(cp.code)}">Contratar ${escapeHTML(cp.name)}</button>
-          </section>`).join('')}
+        <div class="corpB2bGrid">
+          ${publicCorp.plans.map((cp, idx) => {
+            const seats = Math.max(1, Number(cp.max_seats) || 10)
+            const perEmp = money(((cp.price_cents || 8990) / 100) / seats)
+            const feat = idx === 1
+            return `<section class="acPanel corpB2bCard${feat ? ' isFeatured' : ''}">
+              <div class="corpB2bTop">
+                <span class="corpSeatPill">ATÉ ${seats} FUNCIONÁRIOS</span>
+                ${feat ? '<span class="corpPopTag">MELHOR CUSTO</span>' : ''}
+              </div>
+              <strong class="corpB2bName">${escapeHTML(cp.name)}</strong>
+              <div class="corpB2bPrice"><b>${money((cp.price_cents || 8990) / 100)}</b><span>/mês</span></div>
+              <span class="corpPerEmp">Sai apenas <b>${perEmp}</b> por funcionário</span>
+              <ul class="planPerks" style="margin:10px 0 14px">
+                <li>Limite travado em até <strong>${seats} colaboradores</strong></li>
+                <li>Portal Empresarial exclusivo para gerir a equipe</li>
+                <li>Código próprio + remoção imediata de ex-funcionários</li>
+              </ul>
+              <button type="button" class="${feat ? 'acMain' : 'acLink'}" style="margin-top:auto" data-corp-plan="${escapeHTML(cp.code)}">Contratar para ${seats} funcionários</button>
+            </section>`
+          }).join('')}
         </div>`
       : ''
     const corpJoinBoxHtml = publicCorp.allow_employee_signup
@@ -820,13 +827,17 @@ const accountScreens = (() => {
           </div>
         </article>
       </div>
-      ${(ownsCorporate || myCorpOwned) ? `<section class="acPanel corpOwnerBanner">
+      <section class="walletPassBox">
         <div>
-          <strong>Painel Empresarial (RH)${myCorpOwned?.company_name ? ' · ' + escapeHTML(myCorpOwned.company_name) : ''}</strong>
-          <p>Gerencie o código exclusivo da empresa e sua lista de colaboradores.</p>
+          <strong>Levar a carteirinha no celular</strong>
+          <p>O cartão acima continua igual. O passe profissional vai para o Google Wallet ou Apple Wallet, com nome, plano, validade e código.</p>
         </div>
-        <a class="corpOwnerBtn" href="#empresa-rh">Painel RH →</a>
-      </section>` : ''}
+        <div class="walletPassActions">
+          <button type="button" class="walletBtn walletBtnGoogle" data-account="addGoogleWallet">Google Wallet</button>
+          <button type="button" class="walletBtn walletBtnApple" data-account="addAppleWallet">Apple Wallet</button>
+        </div>
+        <button type="button" class="walletHow" data-account="walletHow">Como funciona</button>
+      </section>
       <div class="vipStats">
         <div class="acPanel"><small>Economia total</small><strong class="acGreen">${totalSaved}</strong></div>
         <div class="acPanel"><small>Cupons usados</small><strong>${ledger.length}</strong></div>
@@ -987,6 +998,7 @@ const accountScreens = (() => {
         <small>Loja selecionada:</small>
         <strong><span class="qrCodePill">#${escapeHTML(codeOf(item.name))}</span> ${escapeHTML(item.name)}</strong>
       </div>
+      ${typeof storeTrust === 'function' ? storeTrust(item) : ''}
       <div class="qrDealsWrap">
         <small style="font-weight:700;color:#3d3152">2. Escolha o benefício</small>
         ${storeDeals.map(o => `<button type="button" class="qrDealBtn${o.id===item.id?' isSel':''}" data-qr-deal="${escapeHTML(o.id)}" ${availableNow(o)?"":"disabled"} aria-pressed="${o.id===item.id}">
@@ -1304,6 +1316,7 @@ const accountScreens = (() => {
         economyLoaded = false
         syncRealEconomy(true)
         form.reset()
+        document.dispatchEvent(new Event('novaes-auth'))
         go(selected ? 'qr' : 'carteira')
       }).catch(() => {
         if(typeof pageLoader!=='undefined') pageLoader.hide()
@@ -1340,7 +1353,7 @@ const accountScreens = (() => {
       document.querySelector('#acDeal')?.focus()
     }
   })
-  document.addEventListener('click',event=>{
+  document.addEventListener('click',async event=>{
     const perkDot = event.target.closest('[data-perk-dot]')?.dataset.perkDot
     if (perkDot !== undefined) {
       perkIdx = Number(perkDot) || 0
@@ -1455,7 +1468,7 @@ const accountScreens = (() => {
       case 'logout':
         clearInterval(timer);clearInterval(pollTimer);clearInterval(billPollTimer)
         if(typeof supabaseAdapter!=='undefined') supabaseAdapter.signOut()
-        corpBenefit=null;ownsCorporate=false;myCorpOwned=null;corpOwnedLoaded=false;myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';go('perfil');break
+        corpBenefit=null;ownsCorporate=false;myCorpOwned=null;corpOwnedLoaded=false;myRefData=null;refLoaded=false;signed=false;plan='';paymentStatus='none';freeCouponsUsed=0;ledger=[];economyLoaded=false;billingLoaded=false;cancelAtEnd=false;myPayments=[];activeCheckout=null;selectedPlanCode='';activeToken=null;selected='';expires=0;confirmed=null;member='';memberEmail='';memberAvatar='';memberUid='';document.dispatchEvent(new Event('novaes-auth'));go('perfil');break
       case 'copyRefCode': {
         const r = activeRefInfo()
         navigator.clipboard?.writeText(r.code).then(() => {
@@ -1485,6 +1498,7 @@ const accountScreens = (() => {
         selected = selEl?.value || selected
         const item = offers.find(o => o.id === selected)
         if (!item || !availableNow(item)) return notice('Oferta indisponível','Confira os dias e horários da oferta.')
+        novaesMember.track?.('qr')
         if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()?.access_token) {
           if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando QR Code seguro…')
           supabaseAdapter.generateLiveQr({
@@ -1514,6 +1528,68 @@ const accountScreens = (() => {
         notice('Entre na sua conta', '<p>Faça login para gerar um QR Code real e validável no estabelecimento.</p>')
         break
       }
+      case 'walletHow': {
+        notice('Como a carteirinha entra no Wallet', `<ol class="walletHowList">
+          <li>O cartão desta tela continua sendo a carteirinha oficial do clube.</li>
+          <li>Toque em <strong>Google Wallet</strong> no Android ou <strong>Apple Wallet</strong> no iPhone.</li>
+          <li>O passe leva nome, plano, validade, código e o benefício de até 50% OFF.</li>
+          <li>No caixa, o desconto continua pelo <strong>QR Code do aplicativo</strong>. O Wallet só guarda a identificação do associado.</li>
+          <li>Se a inclusão automática ainda não estiver liberada, o app gera o passe profissional para salvar no celular.</li>
+        </ol>`)
+        break
+      }
+      case 'addGoogleWallet':
+      case 'addAppleWallet': {
+        if (!signed || !hasActivePaidPlan()) {
+          notice('Assinatura necessária', '<p>A carteirinha no Wallet fica disponível para associados com plano ativo.</p>')
+          break
+        }
+        const platform = key === 'addAppleWallet' ? 'apple' : 'google'
+        const endStr = mySubEnd ? new Date(mySubEnd).toLocaleDateString('pt-BR') : new Date(Date.now()+(plan==='Anual'?365:30)*86400000).toLocaleDateString('pt-BR')
+        const passData = {
+          name: member,
+          initials: typeof initialsOf === 'function' ? initialsOf(member) : 'NC',
+          avatar: memberAvatar,
+          code: memberCodeOf(),
+          plan: corpBenefit?.active && plan==='Empresarial' ? 'Empresarial' : 'Individual ' + plan,
+          validUntil: endStr,
+          validLabel: cancelAtEnd ? 'ACESSO ATÉ' : 'VÁLIDA ATÉ',
+          benefit: 'Até 50% OFF',
+          status: corpBenefit?.active && plan==='Empresarial' ? 'BENEFÍCIO CORPORATIVO' : cancelAtEnd ? 'CANCELA NO FIM' : 'ASSOCIADO ATIVO',
+          holderLabel: corpBenefit?.active && plan==='Empresarial' ? String(corpBenefit.company_name || '').toUpperCase() : 'TITULAR DO CLUBE'
+        }
+        if (typeof pageLoader !== 'undefined') pageLoader.show(platform === 'apple' ? 'Preparando Apple Wallet…' : 'Preparando Google Wallet…')
+        const finishLocal = async (message) => {
+          if (typeof novaesWalletPass === 'undefined') throw new Error('Passe indisponível neste momento.')
+          const preview = await novaesWalletPass.toDataUrl(passData)
+          await novaesWalletPass.download(passData)
+          notice(platform === 'apple' ? 'Passe para Apple Wallet' : 'Passe para Google Wallet', `
+            <img class="walletPassPreview" src="${preview}" alt="Passe profissional Novaes Connect">
+            <p>${escapeHTML(message)}</p>
+            <p>O arquivo foi salvo no celular. No iPhone, abra a imagem e use Compartilhar. No Android, guarde na galeria ou em Arquivos. O cartão desta tela permanece igual.</p>`)
+        }
+        try {
+          let remote = null
+          if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.issueWalletPass) {
+            remote = await supabaseAdapter.issueWalletPass(platform).catch(() => null)
+          }
+          if (remote?.ok && remote.saveUrl) {
+            window.location.href = remote.saveUrl
+            break
+          }
+          if (remote?.ok && remote.pkpassUrl) {
+            window.location.href = remote.pkpassUrl
+            break
+          }
+          await finishLocal(remote?.message || 'A inclusão automática no Wallet entra quando as credenciais oficiais estiverem ativas. Enquanto isso, use este passe profissional.')
+        } catch (error) {
+          try { await finishLocal(error.message || 'Não foi possível abrir o Wallet agora. O passe profissional foi gerado para salvar no celular.') }
+          catch { notice('Wallet indisponível', `<p>${escapeHTML(error.message || 'Tente novamente em instantes.')}</p>`) }
+        } finally {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        }
+        break
+      }
       case 'reset':
         if (activeToken?.token_id && typeof supabaseAdapter !== 'undefined') {
           supabaseAdapter.cancelLiveQr?.(activeToken.token_id)
@@ -1521,88 +1597,6 @@ const accountScreens = (() => {
         activeToken=null;confirmed=null;expires=0;go('qr');break
     }
   })
-  function corporateRh() {
-    if (!signed) {
-      return wrap('Painel Empresarial (RH)', `<section class="acPanel">
-        <h2>Acesso do responsável da empresa</h2>
-        <p>Entre com o e-mail e a senha cadastrados para gerenciar o código exclusivo da sua empresa e a lista de colaboradores vinculados.</p>
-        ${link('login', 'Entrar na conta da empresa', true)}
-        ${link('perfil', 'Voltar ao perfil')}
-      </section>`)
-    }
-    if (!corpOwnedLoaded) setTimeout(() => syncMyCorporate(false), 60)
-    const c = myCorpOwned
-    if (!c) {
-      return wrap('Painel Empresarial (RH)', `<section class="acPanel">
-        <h2>${corpOwnedLoaded ? 'Nenhuma empresa vinculada a este login' : 'Carregando dados da empresa…'}</h2>
-        <p>${corpOwnedLoaded ? 'Esta conta ainda não possui um Plano Empresarial ativo como responsável (RH). Fale com a NovaesWeb para habilitar o benefício corporativo da sua empresa.' : 'Consultando informações da sua empresa no servidor…'}</p>
-        <button type="button" class="acMain" data-corp-rh="refresh">Atualizar dados</button>
-        ${link('perfil', 'Voltar ao perfil')}
-      </section>`)
-    }
-    const used = Number(c.seats_used) || 0
-    const max = Math.max(1, Number(c.max_seats) || 10)
-    const pct = Math.min(100, Math.round((used / max) * 100))
-    const isActive = c.status === 'active' && (!c.current_period_end || new Date(c.current_period_end).getTime() > Date.now())
-    const isPerm = c.current_period_end && (new Date(c.current_period_end).getFullYear() - new Date().getFullYear() > 10)
-    const endLbl = isPerm ? 'Vitalício / Cortesia' : c.current_period_end ? new Date(c.current_period_end).toLocaleDateString('pt-BR') : 'Ativo'
-    const emps = Array.isArray(c.employees) ? c.employees : []
-    const waInvite = `Olá! A empresa *${c.company_name}* liberou o benefício *Novaes Connect* para você economizar até 50% OFF no comércio local.\n\nCrie sua conta em https://novaes-connect.vercel.app/#cadastro e informe:\n🏢 Empresa: *${c.company_name}*\n🔑 Código da empresa: *${c.access_code}*`
-
-    return wrap('Painel Empresarial (RH)', `
-      <section class="acPanel corpRhHero">
-        <div class="corpRhTop">
-          ${logo(true)}
-          <span class="vipStatusPill"><i></i>${isActive ? 'EMPRESA ATIVA' : 'PLANO PAUSADO'}</span>
-        </div>
-        <h2>${escapeHTML(c.company_name)}</h2>
-        <p>Validade do plano: <strong>${endLbl}</strong> · Limite contratado: <strong>${max} colaboradores</strong></p>
-        <div class="corpSeatBox">
-          <div class="corpSeatRow">
-            <span>Vagas utilizadas</span>
-            <span>${used} / ${max} colaboradores (${Math.max(0, max - used)} livres)</span>
-          </div>
-          <div class="corpSeatTrack" role="progressbar" aria-valuenow="${used}" aria-valuemin="0" aria-valuemax="${max}">
-            <div class="corpSeatFill" style="width:${pct}%"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="acPanel corpCodeCard">
-        <strong>🔑 Código exclusivo da sua empresa</strong>
-        <p style="font-size:13px;margin:4px 0 8px">Compartilhe este código apenas com os colaboradores ativos de <strong>${escapeHTML(c.company_name)}</strong>. Cada funcionário só pode ativar uma única vez.</p>
-        <div class="corpCodeDisplay">
-          <div>
-            <small style="display:block;font-size:11px;font-weight:800;color:#6a5f7a;letter-spacing:.06em">CÓDIGO ATUAL</small>
-            <b>${escapeHTML(c.access_code)}</b>
-          </div>
-          <button type="button" class="refCopyBtn" data-corp-rh="copyCode">Copiar código</button>
-        </div>
-        <div class="corpCodeActions">
-          <a class="nc-waBtn" style="margin:0" href="https://wa.me/?text=${encodeURIComponent(waInvite)}" target="_blank" rel="noopener noreferrer">Enviar código no WhatsApp</a>
-          <button type="button" class="refCopyBtn" data-corp-rh="askRotate">Gerar novo código</button>
-        </div>
-        <small style="display:block;margin-top:9px;font-size:12px;color:#6a5f7a">💡 Ao gerar um novo código, o código antigo deixa de funcionar para novos cadastros, mas os colaboradores já vinculados continuam ativos normalmente.</small>
-      </section>
-
-      <section class="acPanel">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-          <strong>👥 Colaboradores vinculados (${emps.length})</strong>
-          <button type="button" class="acPhotoLink" data-corp-rh="refresh">Atualizar lista</button>
-        </div>
-        ${emps.length ? `<div class="corpEmpList">
-          ${emps.map(e => `<div class="corpEmpRow">
-            <div>
-              <strong>${escapeHTML(e.full_name || 'Colaborador')}</strong>
-              <small>${escapeHTML(e.email || '')}${e.created_at ? ' · Entrou em ' + new Date(e.created_at).toLocaleDateString('pt-BR') : ''}</small>
-            </div>
-            <button type="button" class="corpRmBtn" data-corp-rm="${escapeHTML(e.member_id)}" data-corp-rm-name="${escapeHTML(e.full_name || e.email || 'este colaborador')}">Remover</button>
-          </div>`).join('')}
-        </div>` : `<p style="font-size:13.5px;color:#6a5f7a;margin-top:10px">Nenhum colaborador vinculado ainda. Compartilhe o código <strong>${escapeHTML(c.access_code)}</strong> com sua equipe!</p>`}
-      </section>
-      ${link('perfil', '← Voltar ao meu perfil')}`)
-  }
-
   document.addEventListener('click', e => {
     const corpPlanBtn = e.target.closest('[data-corp-plan]')
     if (corpPlanBtn) {
@@ -1613,68 +1607,12 @@ const accountScreens = (() => {
       }
       selectedPlanCode = corpPlanBtn.dataset.corpPlan
       render()
-      return
-    }
-    const rhBtn = e.target.closest('[data-corp-rh]')
-    if (rhBtn) {
-      const act = rhBtn.dataset.corpRh
-      if (act === 'refresh') {
-        if (typeof pageLoader !== 'undefined') pageLoader.show('Atualizando painel da empresa…')
-        syncMyCorporate(true).finally(() => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); render() })
-      } else if (act === 'copyCode' && myCorpOwned?.access_code) {
-        navigator.clipboard?.writeText(myCorpOwned.access_code).then(() => {
-          notice('Código copiado!', `<p>O código <strong>${escapeHTML(myCorpOwned.access_code)}</strong> foi copiado.</p>`)
-        }).catch(() => notice('Código da empresa', `<p><strong>${escapeHTML(myCorpOwned.access_code)}</strong></p>`))
-      } else if (act === 'askRotate' && myCorpOwned) {
-        notice('Gerar novo código da empresa?', `<p>O código atual (<strong>${escapeHTML(myCorpOwned.access_code)}</strong>) deixará de aceitar novos cadastros imediatamente. Os <strong>${Number(myCorpOwned.seats_used)||0} colaboradores</strong> já ativos continuam normalmente.</p>
-          <div style="margin-top:14px"><button type="button" class="acMain" data-corp-rh="confirmRotate">Sim, gerar novo código</button></div>`)
-      } else if (act === 'confirmRotate' && myCorpOwned) {
-        dialog.close()
-        if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando novo código…')
-        supabaseAdapter.rotateCompanyAccessCode(myCorpOwned.id).then(res => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          if (res?.ok) {
-            myCorpOwned.access_code = res.access_code
-            notice('Novo código gerado! 🔑', `<p>Novo código exclusivo da empresa: <strong>${escapeHTML(res.access_code)}</strong></p>`)
-            render()
-          } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível gerar novo código.')}</p>`)
-        }).catch(err => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro', `<p>${escapeHTML(err?.message || 'Falha ao comunicar com o servidor.')}</p>`)
-        })
-      }
-      return
-    }
-    const rmBtn = e.target.closest('[data-corp-rm]')
-    if (rmBtn) {
-      const mid = rmBtn.dataset.corpRm
-      const nm = rmBtn.dataset.corpRmName || 'este colaborador'
-      notice('Remover colaborador?', `<p>Deseja desvincular <strong>${escapeHTML(nm)}</strong> do plano da empresa? A vaga será liberada imediatamente e o benefício corporativo dessa conta será encerrado.</p>
-        <div style="margin-top:14px"><button type="button" class="acMain" data-corp-rm-confirm="${escapeHTML(mid)}">Confirmar remoção</button></div>`)
-      return
-    }
-    const rmConf = e.target.closest('[data-corp-rm-confirm]')
-    if (rmConf) {
-      const mid = rmConf.dataset.corpRmConfirm
-      dialog.close()
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo colaborador…')
-      supabaseAdapter.removeCompanyEmployee(mid).then(res => {
-        if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        if (res?.ok) {
-          corpOwnedLoaded = false
-          syncMyCorporate(true).then(() => render())
-          notice('Colaborador removido', '<p>A vaga já está disponível novamente no pacote da sua empresa.</p>')
-        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível remover.')}</p>`)
-      }).catch(err => {
-        if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro', `<p>${escapeHTML(err?.message || 'Falha ao remover.')}</p>`)
-      })
     }
   })
 
   accountStatus = () => ({signed, statusLabel: statusLabel(), hasActivePaidPlan: hasActivePaidPlan(), canUseFreeCoupon: canUseFreeCoupon()})
   useBenefit = item => {if(!item || !availableNow(item))return notice('Oferta indisponível','Confira os dias e horários da oferta.');qrStoreQuery='';selected=item.id;expires=0;confirmed=null;go("qr")}
-  return {'empresa-rh':corporateRh,simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
+  return {simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
 })()
 
 

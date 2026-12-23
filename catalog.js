@@ -187,10 +187,69 @@ const offers = (() => {
       address:'Praça da Inovação, 14', neighborhood:center, km:'0,4', openHour:9, closeHour:19,
       photo:'tech', description:'Assistência e manutenção preventiva de computadores.',
       deals:[{id:'tech',discount:15,terms:'na manutenção de notebooks',products:'Limpeza interna e diagnóstico',rule:'A troca de peças não está incluída.'}]
+    },
+    {
+      name:'Forno da Orla', category:'Pizzarias', type:'Pizza e massas', city:'Porto Alegre, RS',
+      address:'Avenida Beira Rio, 410', neighborhood:'Cidade Baixa', km:'2,4', openHour:18, closeHour:23,
+      photo:'pizza2', description:'Pizzas de fermentação lenta e massas frescas no centro.',
+      deals:[{id:'poa-pizza',discount:20,terms:'em pizzas grandes',products:'Pizzas grandes do cardápio',rule:'Válido no salão ou para retirada.'}]
+    },
+    {
+      name:'Café Farroupilha', category:'Cafeterias', type:'Café especial', city:'Porto Alegre, RS',
+      address:'Rua dos Andradas, 88', neighborhood:'Centro Histórico', km:'1,1', openHour:8, closeHour:20,
+      photo:'coffee2', description:'Cafés especiais, brunch e doces da casa.',
+      deals:[{id:'poa-cafe',discount:15,terms:'no café e brunch',products:'Bebidas e brunch',rule:'Não inclui bebidas alcoólicas.'}]
+    },
+    {
+      name:'Academia Rio Branco', category:'Academias', type:'Musculação', city:'Canoas, RS',
+      address:'Avenida Getúlio Vargas, 1500', neighborhood:'Centro', km:'1,8', openHour:6, closeHour:22,
+      photo:'1534438327276-14e5300c3a48', description:'Musculação, aulas coletivas e avaliação física.',
+      deals:[{id:'canoas-gym',discount:25,terms:'na mensalidade',products:'Plano mensal',rule:'Válido para novos alunos no primeiro mês.'}]
+    },
+    {
+      name:'Padaria Estação Canoas', category:'Padarias', type:'Padaria e confeitaria', city:'Canoas, RS',
+      address:'Rua Tiradentes, 220', neighborhood:'Nossa Senhora das Graças', km:'2,0', openHour:6, closeHour:21,
+      photo:'bread', description:'Pães artesanais, salgados e café da manhã.',
+      deals:[{id:'canoas-padaria',discount:10,terms:'na padaria',products:'Pães e salgados',rule:'Válido até as 11h.'}]
+    },
+    {
+      name:'Burger Batel', category:'Hamburguerias', type:'Hambúrguer', city:'Curitiba, PR',
+      address:'Avenida do Batel, 980', neighborhood:'Batel', km:'2,2', openHour:12, closeHour:23,
+      photo:'burger2', description:'Hambúrgueres smash e opções vegetarianas.',
+      deals:[{id:'cwb-burger',discount:20,terms:'no combo smash',products:'Combos smash',rule:'Um combo por associado.'}]
+    },
+    {
+      name:'Studio Luz Curitiba', category:'Salões de beleza', type:'Cabelo e estética', city:'Curitiba, PR',
+      address:'Rua XV de Novembro, 310', neighborhood:'Centro', km:'1,5', openHour:9, closeHour:19,
+      photo:'salon', description:'Cortes, coloração e tratamentos capilares.',
+      deals:[{id:'cwb-salao',discount:15,terms:'em cortes e hidratação',products:'Cortes e hidratação',rule:'Agendamento obrigatório.'}]
+    },
+    {
+      name:'Mercado Paulista Demo', category:'Mercados', type:'Mercado de bairro', city:'São Paulo, SP',
+      address:'Rua Augusta, 640', neighborhood:'Consolação', km:'1,3', openHour:7, closeHour:22,
+      photo:'market', description:'Hortifruti, mercearia e padaria no mesmo espaço.',
+      deals:[{id:'sp-mercado',discount:8,terms:'nas compras acima de R$ 80',products:'Itens da mercearia',rule:'Não cumulativo com outras promoções.',min:80}]
+    },
+    {
+      name:'Pet Vila Madalena', category:'Pet shops', type:'Banho e tosa', city:'São Paulo, SP',
+      address:'Rua Harmonia, 175', neighborhood:'Vila Madalena', km:'2,8', openHour:8, closeHour:18,
+      photo:'pets', description:'Banho, tosa e produtos para cães e gatos.',
+      deals:[{id:'sp-pet',discount:20,terms:'no banho e tosa',products:'Banho e tosa',rule:'Agendamento pelo estabelecimento.'}]
+    },
+    {
+      name:'Oficina Hamburguesa', category:'Oficinas', type:'Mecânica leve', city:'Novo Hamburgo, RS',
+      address:'Avenida Pedro Adams Filho, 505', neighborhood:'Centro', km:'1,9', openHour:8, closeHour:18,
+      photo:'car', description:'Revisão, alinhamento e troca de óleo.',
+      deals:[{id:'nh-oficina',discount:15,terms:'na revisão básica',products:'Revisão e troca de óleo',rule:'Peças cobradas à parte.'}]
     }
   ]
+  const slug = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0, 24)
   return branches.flatMap(({deals,...business}) => deals.map(deal => ({
-    ...business, city:'Nova Santa Rita, RS', unitId:'demo-'+deals[0].id, min:0, first:false, expires:'31/12/2027',
+    ...business, city: business.city || 'Nova Santa Rita, RS', unitId:'demo-'+deals[0].id, min:0, first:false, expires:'31/12/2027',
+    instagram: business.instagram || ('@' + slug(business.name)),
+    rating: business.rating || (4.2 + (slug(business.name).length % 8) / 10),
+    reviewCount: business.reviewCount || (18 + slug(business.name).length * 3),
+    demo: true,
     occasions: [...(categoryOccasions[business.category] || ['diaadia'])],
     limit:deal.first ? 'Uma vez por associado' : 'Uma vez por dia por associado',
     ...deal
@@ -199,15 +258,25 @@ const offers = (() => {
 
 // Código numérico curto e estável por estabelecimento (ex.: 101, 102, 103...)
 const storeCodeMap = new Map()
+function rebuildStoreCodes() {
+  storeCodeMap.clear()
+  const uniqueNames = []
+  offers.forEach(o => { if (!uniqueNames.includes(o.name)) uniqueNames.push(o.name) })
+  uniqueNames.forEach((n, i) => storeCodeMap.set(n, String(101 + i)))
+  offers.forEach(o => { o.storeCode = getStoreCode(o.name) })
+}
 function getStoreCode(name) {
   if (!name) return ''
   if (storeCodeMap.has(name)) return storeCodeMap.get(name)
-  const uniqueNames = []
-  offers.forEach(o => { if (!uniqueNames.includes(o.name)) uniqueNames.push(o.name) })
-  uniqueNames.forEach((n, i) => { if (!storeCodeMap.has(n)) storeCodeMap.set(n, String(101 + i)) })
-  if (!storeCodeMap.has(name)) storeCodeMap.set(name, String(101 + storeCodeMap.size))
+  storeCodeMap.set(name, String(101 + storeCodeMap.size))
   return storeCodeMap.get(name)
 }
-offers.forEach(o => { o.storeCode = getStoreCode(o.name) })
+function applyRemoteCatalog(remoteOffers) {
+  if (!Array.isArray(remoteOffers) || !remoteOffers.length) return false
+  offers.splice(0, offers.length, ...remoteOffers)
+  rebuildStoreCodes()
+  return true
+}
+rebuildStoreCodes()
 
 

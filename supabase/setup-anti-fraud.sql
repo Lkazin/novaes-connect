@@ -7,7 +7,9 @@
 
 -- 1. Normalização de telefone (somente dígitos, sem DDI 55 duplicado)
 create or replace function public.normalize_phone(raw text)
-returns text language plpgsql immutable as $$
+returns text language plpgsql immutable
+set search_path = public
+as $$
 declare
   d text := regexp_replace(coalesce(raw, ''), '\D', '', 'g');
 begin
@@ -20,7 +22,9 @@ $$;
 
 -- 2. Normalização de e-mail (mata joao+1@gmail.com e j.o.a.o@gmail.com)
 create or replace function public.normalize_email_key(raw text)
-returns text language plpgsql immutable as $$
+returns text language plpgsql immutable
+set search_path = public
+as $$
 declare
   clean text := lower(trim(coalesce(raw, '')));
   local_part text;

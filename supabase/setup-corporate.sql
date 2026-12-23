@@ -44,10 +44,14 @@ create table if not exists public.corporate_accounts (
   current_period_end timestamptz,
   asaas_customer_id text,
   asaas_subscription_id text,
+  features jsonb not null default '{"can_manage_employees":true,"can_rotate_code":true,"can_view_plan":true}'::jsonb,
   notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.corporate_accounts
+  add column if not exists features jsonb not null default '{"can_manage_employees":true,"can_rotate_code":true,"can_view_plan":true}'::jsonb;
 
 create index if not exists idx_corp_accounts_status on public.corporate_accounts(status);
 
@@ -274,6 +278,7 @@ begin
       'access_code', v_comp.access_code,
       'status', v_comp.status,
       'current_period_end', v_comp.current_period_end,
+      'features', coalesce(v_comp.features, '{"can_manage_employees":true,"can_rotate_code":true,"can_view_plan":true}'::jsonb),
       'employees', v_employees
     ),
     'employee_benefit', v_benefit
@@ -487,6 +492,7 @@ begin
     'access_code', ca.access_code,
     'status', ca.status,
     'current_period_end', ca.current_period_end,
+    'features', coalesce(ca.features, '{"can_manage_employees":true,"can_rotate_code":true,"can_view_plan":true}'::jsonb),
     'created_at', ca.created_at,
     'employees', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -597,12 +603,14 @@ end;
 $$;
 
 -- 15. Admin: gerenciar empresa contratante existente (pausar, ativar, +30 dias, permanente, editar vagas/nome, excluir)
+drop function if exists public.admin_manage_corporate_company(uuid, text, text, integer, integer);
 create or replace function public.admin_manage_corporate_company(
   p_company_id uuid,
   p_action text,
   p_company_name text default null,
   p_max_seats integer default null,
-  p_days integer default null
+  p_days integer default null,
+  p_features jsonb default null
 )
 returns jsonb
 language plpgsql
@@ -643,6 +651,7 @@ begin
     update public.corporate_accounts
     set company_name = coalesce(nullif(trim(p_company_name), ''), company_name),
         max_seats = greatest(1, least(5000, coalesce(p_max_seats, max_seats))),
+        features = coalesce(p_features, features),
         updated_at = now()
     where id = p_company_id;
   elsif p_action = 'delete' then
@@ -910,4 +919,34 @@ grant execute on function public.join_company_with_code(uuid, text) to authentic
 grant execute on function public.get_admin_corporate_overview() to authenticated;
 grant execute on function public.admin_update_corporate_settings(boolean, boolean) to authenticated;
 grant execute on function public.admin_save_corporate_plan(text, text, integer, integer, boolean, text) to authenticated;
-grant execute on function public.admin_manage_corporate_company(uuid, text, text, integer, integer) to authenticated;
+grant execute on function public.admin_manage_corporate_company(uuid, text, text, integer, integer, jsonb) to authenticated;
+
+create or replace function public.enforce_corporate_seat_limit()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_max integer;
+  v_used integer;
+begin
+  if new.status is distinct from 'active' then
+    return new;
+  end if;
+  select max_seats into v_max from public.corporate_accounts where id = new.company_id for update;
+  select count(*) into v_used
+  from public.corporate_members
+  where company_id = new.company_id
+    and status = 'active'
+    and id is distinct from new.id;
+  if v_used >= coalesce(v_max, 0) then
+    raise exception 'Limite de vagas atingido';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_enforce_corporate_seat_limit on public.corporate_members;
+create trigger trg_enforce_corporate_seat_limit
+before insert or update of status, company_id on public.corporate_members
+for each row execute function public.enforce_corporate_seat_limit();

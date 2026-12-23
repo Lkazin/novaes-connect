@@ -9,11 +9,13 @@ const allowedOrigins = [
   'http://127.0.0.1:4173',
   'http://localhost:4173',
   'http://127.0.0.1:4174',
-  'http://localhost:4174'
+  'http://localhost:4174',
+  'http://127.0.0.1:3000',
+  'http://localhost:3000'
 ]
 
 let activeCors: Record<string, string> = {
-  'Access-Control-Allow-Origin': allowedOrigins[0],
+  'Access-Control-Allow-Origin': '',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Vary': 'Origin'
@@ -22,7 +24,7 @@ let activeCors: Record<string, string> = {
 function buildCors(req: Request) {
   const origin = req.headers.get('Origin') || ''
   return {
-    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : allowedOrigins[0],
+    'Access-Control-Allow-Origin': allowedOrigins.includes(origin) ? origin : '',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Vary': 'Origin'
@@ -221,11 +223,43 @@ Deno.serve(async (req) => {
 
     const { data: existingSub } = await sb
       .from('subscriptions')
-      .select('id, asaas_customer_id')
+      .select('id, asaas_customer_id, asaas_subscription_id, status, current_period_end, plan_code')
       .eq('user_id', user.id)
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+
+    if (existingSub?.status === 'active' && (!existingSub.current_period_end || new Date(existingSub.current_period_end).getTime() > Date.now())) {
+      return json({ error: 'Você já possui uma assinatura ativa.' }, 409)
+    }
+
+    if (existingSub?.status === 'pending' && existingSub.asaas_subscription_id && existingSub.plan_code === plan.code) {
+      const { data: pendingPay } = await sb
+        .from('payments')
+        .select('id, asaas_payment_id, invoice_url, pix_qr_code, pix_payload, due_date, billing_type, amount_cents')
+        .eq('user_id', user.id)
+        .eq('asaas_subscription_id', existingSub.asaas_subscription_id)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (pendingPay?.asaas_payment_id) {
+        return json({
+          ok: true,
+          reused: true,
+          sandbox: isSandbox,
+          payment_id: pendingPay.id,
+          asaas_payment_id: pendingPay.asaas_payment_id,
+          plan_name: plan.name,
+          amount_cents: pendingPay.amount_cents || plan.price_cents,
+          billing_type: pendingPay.billing_type || billingType,
+          invoice_url: pendingPay.invoice_url || null,
+          pix_qr_code: pendingPay.pix_qr_code || null,
+          pix_payload: pendingPay.pix_payload || null,
+          due_date: pendingPay.due_date || null
+        })
+      }
+    }
 
     // 1. Cria ou reutiliza cliente no Asaas (não gravamos o CPF bruto no nosso banco!)
     let customerId = existingSub?.asaas_customer_id || ''

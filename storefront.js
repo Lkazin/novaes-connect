@@ -20,6 +20,41 @@ function storeHours(o) {
   if (o.promoStart && o.promoEnd) return escapeHTML(`${o.promoStart} – ${o.promoEnd}`)
   return [o.openHour, o.closeHour].map(hour => String(hour).padStart(2, '0') + 'h').join(' – ')
 }
+function liveHoursLabel(o) {
+  const open = typeof isOpen === 'function' ? isOpen(o) : false
+  const openAt = String(o.openHour ?? 9).padStart(2, '0') + 'h'
+  const closeAt = String(o.closeHour ?? 19).padStart(2, '0') + 'h'
+  return open ? `Aberto agora · fecha às ${closeAt}` : `Fechado · abre às ${openAt}`
+}
+function storeInstagram(o) {
+  const preview = typeof platformConfig !== 'undefined' ? platformConfig.state.shopPreviews?.[o.name] || {} : {}
+  const raw = String(preview.instagram || o.instagram || '').trim()
+  if (!raw) return null
+  const handle = raw.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/\/.*$/, '')
+  if (!/^[A-Za-z0-9._]{2,30}$/.test(handle)) return null
+  return { handle: '@' + handle, url: 'https://www.instagram.com/' + handle + '/' }
+}
+function storeRating(o) {
+  const rating = Number(o.rating)
+  const count = Number(o.reviewCount) || 0
+  if (!Number.isFinite(rating) || rating <= 0) return { label: 'Sem avaliações ainda', stars: '' }
+  const rounded = Math.round(rating * 10) / 10
+  return {
+    label: `${rounded.toFixed(1).replace('.', ',')} · ${count} ${count === 1 ? 'avaliação' : 'avaliações'}${o.demo ? ' · demonstração' : ''}`,
+    stars: '★'.repeat(Math.max(1, Math.min(5, Math.round(rounded))))
+  }
+}
+function storeTrust(o) {
+  if (!o) return ''
+  const open = typeof isOpen === 'function' ? isOpen(o) : false
+  const rating = storeRating(o)
+  const insta = storeInstagram(o)
+  return `<section class="nc-trust" aria-label="Informações da loja">
+    <div><small>Avaliações</small><strong>${rating.stars ? `<span class="nc-stars" aria-hidden="true">${rating.stars}</span> ` : ''}${escapeHTML(rating.label)}</strong></div>
+    <div><small>Horário</small><strong class="${open ? 'nc-open' : ''}">${escapeHTML(liveHoursLabel(o))}</strong></div>
+    ${insta ? `<a class="nc-insta" href="${escapeHTML(insta.url)}" target="_blank" rel="noopener noreferrer">Instagram ${escapeHTML(insta.handle)}</a>` : '<span class="nc-insta isMuted">Instagram indisponível</span>'}
+  </section>`
+}
 function storeDays(o) {
   if (Array.isArray(o.allowedDays) && o.allowedDays.length && o.allowedDays.length < 7) {
     return o.allowedDays.join(', ')
@@ -76,6 +111,7 @@ function storefront(o) {
     ${preview.sponsored?'<small>Patrocinado · Prévia local</small>':''}
     ${shopActions(preview)}
     ${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags nc-occ">${o.occasions.map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    ${storeTrust(o)}
     <div class="nc-meta"><b class="${open?'nc-open':''}">${open?'Aberto agora':'Fechado'}</b> · Todos os dias, ${o.openHour}h – ${o.closeHour}h</div>
     <div class="nc-controls">
       <button data-store="address">${icon('pin')} Localização</button>
@@ -93,7 +129,7 @@ function storefront(o) {
       <details><summary>Contatos e redes sociais</summary>
         <p>Empresa fictícia. Os canais abaixo são ilustrativos.</p>
         <dl><dt>Telefone</dt><dd>(00) 0000-0000</dd><dt>WhatsApp</dt><dd>(00) 90000-0000</dd>
-        <dt>Instagram</dt><dd>@${o.id}_exemplo</dd>
+        <dt>Instagram</dt><dd>${escapeHTML(storeInstagram(o)?.handle || 'Indisponível')}</dd>
         <dt>Site oficial</dt><dd>${o.id}.example</dd></dl>
       </details>
     </div>
@@ -106,6 +142,7 @@ function detail(o) {
     <div class="nc-shop">
       <a class="nc-company" href="#empresa/${storeOffers(o)[0]?.id||o.id}">${escapeHTML(o.name)} ${icon('right')}</a>
       <p>${escapeHTML(o.neighborhood)} · ${escapeHTML(o.city||'Nova Santa Rita, RS')} · ${o.km} km</p>
+      ${storeTrust(o)}
       <section class="nc-highlight">
         <h1>${deal(o)}</h1>
         <p>${icon('users')} 1º cupom grátis para testar · Depois R$ 12,00/mês</p>

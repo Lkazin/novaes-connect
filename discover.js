@@ -98,7 +98,7 @@ function categoryTiles(){
 }
 function topBar(){
   return `<header class="top">${logo()}<div class="tools">${cityButton()}<a href="#beneficios" aria-label="Favoritos">${icon('heart')}</a><a class="notify" href="#avisos" aria-label="Notificações">${icon('bell')}</a></div></header>
-  <div class="lookup">${search()}<small>Empresas e ofertas de demonstração</small></div>`
+  <div class="lookup">${search()}<small>${city===nationwide?'Ofertas e empresas de todo o Brasil':'Ofertas e empresas da sua cidade'}</small></div>`
 }
 function home(){
   const st = typeof platformConfig!=='undefined' ? platformConfig.state : null
@@ -122,7 +122,7 @@ function home(){
       <a href="#roteiro">${icon('travel')} Criar roteiro</a><a href="#simulador">${icon('wallet')} Simular economia</a>
     </div></div>
     <div id="sections" aria-live="polite"></div>
-    <div class="partnerLinks"><a href="#sugerir">Sugira uma empresa</a><a href="#seja-parceiro">Cadastrar minha empresa grátis →</a></div>
+    <div class="partnerLinks"><a href="#sugerir">Sugira uma empresa</a><a href="#seja-parceiro">Cadastrar minha empresa grátis →</a><a href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro</a></div>
     ${novaesNotify.optInBarHtml()}
     <section class="walletCard">
       <div class="walletCopy">
@@ -153,7 +153,9 @@ function home(){
     </footer>`
 }
 function explore(){
-  return `${topBar()}<div class="sectionTitle"><h1>Explorar empresas</h1></div>
+  return `<header class="top">${logo()}<div class="tools">${cityButton()}<a href="#beneficios" aria-label="Favoritos">${icon('heart')}</a><a class="notify" href="#avisos" aria-label="Notificações">${icon('bell')}</a></div></header>
+  <div class="lookup">${search()}</div>
+  <div class="sectionTitle"><h1>Explorar empresas</h1></div>
     <details class="filterBox" ${category!=='Todos'||options.occasion?'open':''}><summary>Filtros <span id="filterCount"></span>${icon('down')}</summary>
     <div class="refine">
       <label>Categoria<select data-filter="category">${['Todos',...Object.keys(categories)].map(c=>`<option ${c===category?'selected':''}>${c}</option>`).join('')}</select></label>
@@ -208,14 +210,16 @@ function results(){
   companies.sort(featurePriority)
   const rotated=companies.length?[...companies.slice(featuredOffset%companies.length),...companies.slice(0,featuredOffset%companies.length)]:[]
   const visitsOf = o => typeof platformConfig!=='undefined' ? platformConfig.getStoreVisits(o.name) : 0
+  const featuredIds = new Set(rotated.slice(0,5).map(o => o.id))
+  const nearbyList = [...companies].sort(near)
   const mostVisited = companies.filter(o => visitsOf(o) >= 5).sort((a,b) => visitsOf(b) - visitsOf(a))
-  const newestFirst = [...companies].sort((a,b) => {
-    const aNew = typeof platformConfig!=='undefined' && platformConfig.isCustomStore(a.name) ? 1 : 0
-    const bNew = typeof platformConfig!=='undefined' && platformConfig.isCustomStore(b.name) ? 1 : 0
-    return bNew - aNew
-  })
+  const shownIds = new Set([...featuredIds, ...nearbyList.slice(0,5).map(o => o.id), ...mostVisited.slice(0,5).map(o => o.id)])
+  const bestDiscounts = [...companies].sort(rank).filter(o => !shownIds.has(o.id))
+  bestDiscounts.slice(0,5).forEach(o => shownIds.add(o.id))
+  const newestFirst = companies.filter(o => typeof platformConfig!=='undefined' && platformConfig.isCustomStore(o.name) && !shownIds.has(o.id))
+  const availableToday = companies.filter(o => todayWindow(o) && !shownIds.has(o.id))
   const nearbyBlock=(nearbyEnabled && city!==nationwide)
-    ? shelf('Empresas próximas',[...companies].sort(near),'','','distance')
+    ? shelf('Empresas próximas',nearbyList,'','','distance')
     : `<section><div class="sectionTitle"><h2>Empresas próximas</h2><a href="#explorar">Explorar ${icon('right')}</a></div>
       <div class="nearbyGate">
         <div><h3>Quer ver empresas perto de você?</h3><p>Ative a localização do dispositivo ou escolha sua cidade para ordenar por distância.</p></div>
@@ -231,11 +235,10 @@ function results(){
   main.querySelector('#nearby').innerHTML=nearbyBlock
   output.innerHTML=
     shelf('Mais acessadas',mostVisited,'<span class="autoTag">5+ visitas</span>')+
-
-    shelf('Melhores descontos',[...companies].sort(rank))+
+    shelf('Melhores descontos',bestDiscounts)+
     shelf('Novos parceiros',newestFirst)+
-    shelf('Disponíveis hoje',companies.filter(o=>todayWindow(o)))+
-    shelf('Para você',picks.length?picks:companies.slice(3).concat(companies))
+    shelf('Disponíveis hoje',availableToday)+
+    shelf('Para você',picks)
 }
 function bindDiscovery(){
   if(main.matches('.inicio')){
@@ -245,8 +248,38 @@ function bindDiscovery(){
     }
   }
   const field=main.querySelector('.search input')
+  const suggest=main.querySelector('.searchSuggest')
   field.value=query
-  field.oninput=()=>{query=field.value;pageSize=10;results()}
+  const renderSuggest=()=>{
+    if(!suggest) return
+    const term=normalize(field.value.trim())
+    if(term.length<1){suggest.hidden=true;suggest.innerHTML='';return}
+    const seen=new Set()
+    const items=[]
+    localOffers().forEach(o=>{
+      const hay=normalize([o.name,o.category,o.neighborhood,o.city,o.type].join(' '))
+      if(!hay.includes(term)) return
+      const key=o.name+'|'+ (o.city||'')
+      if(seen.has(key)) return
+      seen.add(key)
+      items.push(o)
+    })
+    const picks=items.slice(0,6)
+    if(!picks.length){suggest.hidden=true;suggest.innerHTML='';return}
+    suggest.hidden=false
+    suggest.innerHTML=picks.map(o=>`<button type="button" role="option" data-suggest="${escapeHTML(o.name)}"><strong>${escapeHTML(o.name)}</strong><small>${escapeHTML(o.category)} · ${escapeHTML(city===nationwide?(o.city||''):o.neighborhood)}</small></button>`).join('')
+  }
+  field.oninput=()=>{query=field.value;pageSize=10;renderSuggest();results();if(query.trim().length===1) novaesMember.track?.('search')}
+  field.onfocus=renderSuggest
+  if(suggest) suggest.onclick=e=>{
+    const btn=e.target.closest('[data-suggest]')
+    if(!btn) return
+    query=btn.dataset.suggest
+    field.value=query
+    suggest.hidden=true
+    pageSize=10
+    results()
+  }
   const sort=main.querySelector('#order')
   if(sort){
     sort.value=order

@@ -1,4 +1,6 @@
-.accountPage{max-width:660px;margin:0 auto;padding:24px 0 118px;color:#191129;overflow-wrap:anywhere}
+.accountPage{max-width:660px;margin:0 auto;padding:24px 0 calc(176px + env(safe-area-inset-bottom));color:#191129;overflow-wrap:break-word}
+.accountPage .acPartnerCta{margin-bottom:28px}
+.accountPage .acPartnerCta .acLink{margin-top:8px}
 .accountPage .acHead,.accountPage .acIdentity,.accountPage .acList>*{display:flex;align-items:center;gap:14px}
 .accountPage .acHead{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
 .accountPage h1{font-size:clamp(23px,5vw,31px);color:#191129}
@@ -36,7 +38,14 @@
 .accountPage .acStats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
 .accountPage .acStats .acPanel{margin:0;padding:16px}
 .accountPage .acStats strong,.accountPage .acGreen{color:#0a8f56}
-.accountPage .acFreeTag{display:inline-block;margin-top:10px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.18);font-size:13px;font-weight:700}
+.accountPage .acFreeTag{display:flex;flex-wrap:wrap;gap:6px 10px;width:fit-content;max-width:100%;margin-top:10px;padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.18);font-size:13px;font-weight:700}
+.accountPage .acFreeTag span{white-space:nowrap}
+.accountPage .acGuestSteps{margin-top:22px}
+.accountPage .acGuestSteps h2{margin:0 0 10px;font-size:18px}
+.accountPage .acGuestSteps ol{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.accountPage .acGuestSteps li{display:flex;gap:8px;align-items:flex-start;color:#3d3152;font-size:14px;line-height:1.4}
+.accountPage .acGuestSteps li:before{content:counter(step);counter-increment:step;flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(110deg,#7900ff,#d4007a);color:#fff;font-size:12px;font-weight:800}
+.accountPage .acGuestSteps ol{counter-reset:step}
 .accountPage .acWarn{border-color:#f3d2a8;background:#fff8ee}
 .accountPage .acWarn strong{color:#9a5400}
 .accountPage .acFreeBox{border-color:#bdebd6;background:#f2fbf7}
@@ -128,6 +137,17 @@
 .vipBottom{position:relative;z-index:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding-top:14px;border-top:1px solid rgba(255,255,255,.2)}
 .vipBottom small{display:block;font-size:9px;letter-spacing:.12em;color:rgba(255,255,255,.7);font-weight:700;margin-bottom:2px}
 .vipBottom b{font-size:13px;font-weight:800;color:#fff;white-space:nowrap}
+.walletPassBox{margin:0 0 14px;padding:16px 18px;border:1px solid #e7e1f0;border-radius:20px;background:#fff;box-shadow:0 4px 18px rgba(34,12,68,.06)}
+.walletPassBox strong{display:block;font-size:16px;color:#191129}
+.walletPassBox p{margin:6px 0 12px;font-size:13.5px;color:#5f5470;line-height:1.45}
+.walletPassActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.walletBtn{min-height:46px;border-radius:13px;font-size:14px;font-weight:800;color:#fff}
+.walletBtnGoogle{background:#1a73e8}
+.walletBtnApple{background:#111}
+.walletHow{margin-top:10px;color:#7900ff;font-size:13px;font-weight:750}
+.walletHowList{margin:8px 0 0;padding-left:18px;display:grid;gap:8px;color:#3d3152;font-size:14px;line-height:1.4}
+.walletPassPreview{display:block;width:100%;height:auto;border-radius:16px;margin:8px 0 12px;box-shadow:0 10px 24px rgba(45,10,95,.18)}
+@media(max-width:420px){.walletPassActions{grid-template-columns:1fr}}
 .vipStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 6px}
 .vipStats .acPanel{margin:0;padding:14px 10px;text-align:center}
 .vipStats small{display:block;font-size:11px;color:#6a5f7a;margin-bottom:4px}
@@ -398,6 +418,22 @@
 
 .corpSignupDetails{margin-top:14px;padding:12px 14px;border-radius:14px;border:1.5px dashed #d5c2f5;background:#faf6ff}
 .corpSignupDetails summary{font-size:13.5px;font-weight:800;color:#5c0099;cursor:pointer}
-.corpPlanHead{margin:20px 0 8px}
-.corpPlanHead h3{margin:0;font-size:18px;color:#191129}
-.corpPlanHead p{margin:3px 0 0;font-size:13px;color:#625575}
+.corpPlanHead{margin:24px 0 12px}
+.corpSectBadge{display:inline-block;padding:4px 10px;border-radius:999px;background:#efe6fc;color:#5b00b8;font-size:10px;font-weight:900;letter-spacing:.08em;margin-bottom:6px}
+.corpPlanHead h3{margin:0;font-size:20px;color:#191129}
+.corpPlanHead p{margin:4px 0 0;font-size:13px;color:#625575}
+.corpB2bGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
+.corpB2bCard{margin:0!important;padding:18px!important;display:flex;flex-direction:column;border:1.5px solid #e4daf2!important;background:#fff!important}
+.corpB2bCard.isFeatured{
+  border-color:#8c3dff!important;
+  background:radial-gradient(circle at 100% 0%,rgba(255,0,128,.07),transparent 48%),linear-gradient(180deg,#ffffff,#f8f2ff)!important;
+  box-shadow:0 14px 32px rgba(102,0,204,.13)!important
+}
+.corpB2bTop{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.corpSeatPill{padding:4px 9px;border-radius:999px;background:#1e0a3c;color:#fff;font-size:10px;font-weight:900;letter-spacing:.06em}
+.corpPopTag{padding:3px 8px;border-radius:999px;background:linear-gradient(110deg,#7900ff,#ff0080);color:#fff;font-size:9.5px;font-weight:900}
+.corpB2bName{font-size:16px;color:#191129}
+.corpB2bPrice{display:flex;align-items:baseline;gap:4px;margin:6px 0 2px}
+.corpB2bPrice b{font-size:27px;font-weight:950;letter-spacing:-.035em;color:#191129}
+.corpB2bPrice span{font-size:13px;color:#6a5f7a;font-weight:650}
+.corpPerEmp{display:inline-block;width:fit-content;padding:3px 9px;border-radius:8px;background:#e7f9f0;color:#0a8f56;font-size:11.5px;font-weight:750}

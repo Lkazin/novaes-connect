@@ -320,9 +320,11 @@ begin
 
   -- Apenas primeiro nome (minimização LGPD)
   if not v_is_admin then
-    if exists (select 1 from public.business_account_links where user_id = v_uid and active = true and coalesce(store_name, '') <> '')
-       and not exists (select 1 from public.business_account_links where user_id = v_uid and active = true and store_name = v_tok.store_name) then
-      return jsonb_build_object('ok', false, 'message', 'Este código pertence a outro estabelecimento (' || v_tok.store_name || ').');
+    if not exists (
+      select 1 from public.business_account_links
+      where user_id = v_uid and active = true and coalesce(store_name, '') <> '' and store_name = v_tok.store_name
+    ) then
+      return jsonb_build_object('ok', false, 'message', 'Esta conta precisa estar vinculada à loja para validar cupons.');
     end if;
   end if;
 
@@ -392,9 +394,11 @@ begin
   if v_tok.expires_at <= now() then return jsonb_build_object('ok', false, 'message', 'Código expirado.'); end if;
 
   if not v_is_admin then
-    if exists (select 1 from public.business_account_links where user_id = v_uid and active = true and coalesce(store_name, '') <> '')
-       and not exists (select 1 from public.business_account_links where user_id = v_uid and active = true and store_name = v_tok.store_name) then
-      return jsonb_build_object('ok', false, 'message', 'Este código pertence a outro estabelecimento.');
+    if not exists (
+      select 1 from public.business_account_links
+      where user_id = v_uid and active = true and coalesce(store_name, '') <> '' and store_name = v_tok.store_name
+    ) then
+      return jsonb_build_object('ok', false, 'message', 'Esta conta precisa estar vinculada à loja para validar cupons.');
     end if;
   end if;
 
@@ -526,8 +530,11 @@ begin
 
   if not v_is_admin then
     select store_name into v_linked_store from public.business_account_links
-    where user_id = v_uid and active = true limit 1;
-    v_target_store := coalesce(nullif(v_linked_store, ''), coalesce(p_store_name, ''));
+    where user_id = v_uid and active = true and coalesce(store_name, '') <> '' limit 1;
+    if coalesce(v_linked_store, '') = '' then
+      return jsonb_build_object('ok', false, 'error', 'Esta conta precisa estar vinculada a uma loja.');
+    end if;
+    v_target_store := v_linked_store;
   else
     v_target_store := coalesce(p_store_name, '');
   end if;
