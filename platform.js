@@ -581,6 +581,17 @@ const panelScreens = (() => {
   let adminCorpLoaded = false
   let adminCorpLoading = false
   let adminCorpError = ''
+  let publicCorpSite = { show_plans_on_site: false, loaded: false }
+  function loadPublicCorpSite() {
+    if (publicCorpSite.loaded || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getPublicCorporateCatalog) return
+    supabaseAdapter.getPublicCorporateCatalog().then(res => {
+      publicCorpSite = {
+        show_plans_on_site: !!res?.show_plans_on_site,
+        loaded: true
+      }
+      if (typeof main !== 'undefined' && (location.hash === '#beneficio-empresa' || main.matches('.pnPartnerPage'))) render()
+    }).catch(() => { publicCorpSite.loaded = true })
+  }
   function loadAdminCorporate(silent = false) {
     if (adminCorpLoading || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) return
     adminCorpLoading = true
@@ -1309,6 +1320,8 @@ const panelScreens = (() => {
   }
 
   function companyBenefitSignup() {
+    if (!publicCorpSite.loaded) setTimeout(loadPublicCorpSite, 40)
+    const showCorpPlans = !!publicCorpSite.show_plans_on_site
     return `<div class="pnPartnerPage">
       <div class="pnHead">
         <div>
@@ -1331,8 +1344,10 @@ const panelScreens = (() => {
       <div class="pnSplit2">
         <section class="pnCard">
           <h2>A empresa paga as vagas</h2>
-          <p>Pacotes atuais: 10 vagas por R$ 89,90, 30 por R$ 219,90 e 100 por R$ 599,00. O RH inclui e remove funcionários no painel.</p>
-          <a class="pnBtn" href="#carteira">Ver planos empresariais</a>
+          ${showCorpPlans
+            ? `<p>Pacotes atuais: 10 vagas por R$ 89,90, 30 por R$ 219,90 e 100 por R$ 599,00. O RH inclui e remove funcionários no painel.</p>
+          <a class="pnBtn" href="#carteira">Ver planos empresariais</a>`
+            : `<p>A NovaesWeb cria a conta da empresa e define o limite de funcionários, por exemplo 30 vagas. O RH não consegue passar desse número. Se precisar de mais, o limite é aumentado depois.</p>`}
         </section>
         <section class="pnCard">
           <h2>Convênio com 20% para o funcionário</h2>
@@ -1552,10 +1567,11 @@ const panelScreens = (() => {
           ${isCorpMode ? `
             <p>A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e vê <strong>somente o Painel Empresarial</strong>, travado no limite de funcionários definido abaixo.</p>
             <label>Nome da empresa contratante *<input type="text" name="companyName" required minlength="2" placeholder="Ex.: Construtora Silva Ltda"></label>
-            <div>
-              <label>Limite máximo de funcionários (vagas) *
+            <div class="pnSeatLimitBox">
+              <label>Limite de funcionários desta conta *
                 <input type="number" name="maxSeats" id="adminCorpSeatsInput" min="1" max="5000" required value="${Number(adminBizCorpSeats)||30}">
               </label>
+              <p>Exemplo: se a empresa tem 30 pessoas, coloque 30. O RH não consegue adicionar além desse número. Se depois precisar de mais, você aumenta o limite aqui no Admin.</p>
               <div class="pnSeatPresets"><span>Atalhos:</span>${seatPresets}</div>
             </div>
             <div class="pnGrid2">
@@ -1941,9 +1957,9 @@ const panelScreens = (() => {
       const totalEmp = adminCorpCompanies.reduce((s, c) => s + (Number(c.seats_used) || 0), 0)
       const totalSeats = adminCorpCompanies.reduce((s, c) => s + (Number(c.max_seats) || 0), 0)
       const activeComps = adminCorpCompanies.filter(c => c.status === 'active').length
-      const isPublic = !!adminCorpSettings.show_plans_on_site || !!adminCorpSettings.allow_employee_signup
+      const plansOnSite = !!adminCorpSettings.show_plans_on_site
       body = `<div class="pnStats">
-        <div class="pnCard pnStatCard"><small>Visibilidade no site</small><strong class="${isPublic?'pnGreen':'pnWarn'}">${isPublic?'Ativo no site':'Oculto (só Admin)'}</strong></div>
+        <div class="pnCard pnStatCard"><small>Planos no site</small><strong class="${plansOnSite?'pnGreen':'pnWarn'}">${plansOnSite?'Ativados':'Ocultos'}</strong></div>
         <div class="pnCard pnStatCard"><small>Empresas ativas</small><strong>${activeComps} / ${adminCorpCompanies.length}</strong></div>
         <div class="pnCard pnStatCard"><small>Funcionários vinculados</small><strong class="pnGreen">${totalEmp} / ${totalSeats}</strong></div>
         <div class="pnCard pnStatCard"><small>Pacotes empresariais</small><strong>${adminCorpPlans.length}</strong></div>
@@ -1952,12 +1968,24 @@ const panelScreens = (() => {
       <div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminCorpVisibilityForm">
           <div class="pnCardHead">
-            <h2>Exibição dos Planos no Site</h2>
-            <span class="pnPill ${isPublic?'pnActive':'pnPaused'}">${isPublic?'Visível no site':'Oculto no site (Desativado)'}</span>
+            <h2>Planos no site</h2>
+            <span class="pnPill ${adminCorpSettings.show_plans_on_site?'pnActive':'pnPaused'}">${adminCorpSettings.show_plans_on_site?'Aparecendo no site':'Oculto no site'}</span>
           </div>
-          <p>Enquanto desmarcado, <strong>nenhum plano empresarial aparece no site público</strong> — apenas você cria e gerencia as empresas contratantes por aqui.</p>
-          <label class="acCheck"><input type="checkbox" name="show_plans_on_site" ${adminCorpSettings.show_plans_on_site?'checked':''}> Ativar Planos Empresariais na página de planos do site</label>
-          <label class="acCheck"><input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}> Permitir que funcionários ativem o código da empresa no Cadastro / Carteirinha</label>
+          <p>Ligue para mostrar os pacotes empresariais no site. Desligado, o público não vê preços nem contratação — você continua criando as contas por aqui.</p>
+          <label class="pnVisSwitch">
+            <input type="checkbox" name="show_plans_on_site" ${adminCorpSettings.show_plans_on_site?'checked':''}>
+            <span>
+              <strong>${adminCorpSettings.show_plans_on_site?'Planos ativados no site':'Planos desativados no site'}</strong>
+              <small>${adminCorpSettings.show_plans_on_site?'Os pacotes aparecem na carteirinha e na página Sou empresa.':'Por enquanto os planos ficam só no Admin.'}</small>
+            </span>
+          </label>
+          <label class="pnVisSwitch">
+            <input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}>
+            <span>
+              <strong>Código da empresa no cadastro</strong>
+              <small>Permite que o funcionário ative o benefício com o código do RH.</small>
+            </span>
+          </label>
           <button type="submit" class="pnBtn pnBtnWide">Salvar visibilidade no site</button>
           ${adminCorpError?`<p class="pnHint" style="color:#b4234a;margin-top:8px">${escapeHTML(adminCorpError)}</p>`:''}
         </form>

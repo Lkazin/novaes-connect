@@ -601,6 +601,9 @@ const accountScreens = (() => {
       return page
     }
 
+    if (selectedPlanCode && selectedPlanCode.startsWith('corporate_') && !publicCorp.show_plans_on_site) {
+      selectedPlanCode = ''
+    }
     if (selectedPlanCode) {
       const corpPlan = publicCorp.plans.find(p => p.code === selectedPlanCode)
       const isCorp = !!corpPlan || selectedPlanCode.startsWith('corporate_')
@@ -693,6 +696,7 @@ const accountScreens = (() => {
                 <li>Limite travado em até <strong>${seats} colaboradores</strong></li>
                 <li>Portal Empresarial exclusivo para gerir a equipe</li>
                 <li>Código próprio + remoção imediata de ex-funcionários</li>
+                <li>Aumento de vagas depois, se a equipe crescer</li>
               </ul>
               <button type="button" class="${feat ? 'acMain' : 'acLink'}" style="margin-top:auto" data-corp-plan="${escapeHTML(cp.code)}">Contratar para ${seats} funcionários</button>
             </section>`
@@ -722,8 +726,9 @@ const accountScreens = (() => {
         <p>${planConfig.freeCouponsLimit>0&&!usedAll?'Teste seu 1º cupom grátis! Depois, assine para continuar economizando em todas as lojas parceiras.':'Use descontos exclusivos no comércio local pagando apenas uma mensalidade simbólica — 100% da sua compra na loja fica com o comerciante.'}</p>
         <p class="acFreeTag">${showTrial ? `${trialDays} dias por ${trialVal} · depois ` : ''}${monthlyVal}/mês · Cancele quando quiser · Garantia de 7 dias</p>
       </section>
-      ${showTrial ? `<section class="acPanel planCard isFeatured">
+      ${showTrial ? `<section class="acPanel planCard isFeatured planCardHero">
         <div class="planTop"><span class="planBadge">COMECE AGORA</span><span class="planCycle">${trialDays} dias</span></div>
+        <h3 class="planName">Entrada do clube</h3>
         <div class="planPrice"><b>${trialVal}</b><span>/${trialDays} dias</span></div>
         <ul class="planPerks">
           <li>Acesso completo ao clube por ${trialDays} dias</li>
@@ -737,6 +742,7 @@ const accountScreens = (() => {
       <div class="planGrid">
         <section class="acPanel planCard${showTrial ? '' : ' isFeatured'}">
           <div class="planTop"><span class="planBadge">${employeeOn ? 'CONVENIADO' : familyOn ? 'FAMÍLIA' : 'MAIS POPULAR'}</span><span class="planCycle">Mensal</span></div>
+          <h3 class="planName">Plano mensal</h3>
           <div class="planPrice"><b>${monthlyVal}</b><span>/mês</span></div>
           <ul class="planPerks">
             <li>Até ${planConfig.monthlyCouponCap || 6} cupons por mês, 1 por loja</li>
@@ -745,8 +751,9 @@ const accountScreens = (() => {
           </ul>
           ${action('Mensal', employeeOn || familyOn ? `Assinar por ${monthlyVal}` : 'Assinar Mensal', !showTrial)}
         </section>
-        <section class="acPanel planCard">
+        <section class="acPanel planCard planCardAnnual">
           <div class="planTop"><span class="planBadge isSave">1 MÊS GRÁTIS</span><span class="planCycle">Anual</span></div>
+          <h3 class="planName">Plano anual</h3>
           <div class="planPrice"><b>${annualVal}</b><span>/ano</span></div>
           <small class="planEquiv">Equivale a apenas <b>${annualEquiv}/mês</b></small>
           <ul class="planPerks">
@@ -1722,6 +1729,10 @@ const accountScreens = (() => {
       if (!signed) {
         notice('Crie ou entre na conta da empresa', '<p>Entre com o e-mail que ficará responsável pelo Painel Empresarial (RH) antes de finalizar a contratação.</p>')
         go('login')
+        return
+      }
+      if (!publicCorp.show_plans_on_site) {
+        notice('Planos empresariais indisponíveis', '<p>A contratação pelo site está desligada no momento. Fale com a NovaesWeb para criar a conta da empresa.</p>')
         return
       }
       selectedPlanCode = corpPlanBtn.dataset.corpPlan

@@ -539,6 +539,19 @@ dialog #message:has(.legalBody){max-height:60dvh;overflow:auto;padding-right:6px
   background:linear-gradient(100deg,#6400f0,#a900bd 62%,#f52863);color:#fff;
   box-shadow:0 6px 16px rgba(114,0,240,.22)
 }
+.pnSeatLimitBox{
+  display:grid;gap:8px;padding:14px;border-radius:16px;
+  background:linear-gradient(180deg,#faf7ff,#f4edff);border:1.5px solid #dcc8f8
+}
+.pnSeatLimitBox p{margin:0;font-size:13px;color:#5c4d73;line-height:1.45}
+.pnSeatLimitBox input{font-size:22px;font-weight:900;letter-spacing:-.03em}
+.pnVisSwitch{
+  display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:14px;
+  border:1px solid #e7dcf8;background:#faf7ff;cursor:pointer
+}
+.pnVisSwitch input{margin-top:4px;width:18px;height:18px;accent-color:#7900ff}
+.pnVisSwitch strong{display:block;font-size:14px;color:#1b1130}
+.pnVisSwitch small{display:block;margin-top:3px;font-size:12.5px;color:#5f5470;line-height:1.4}
 .pnSeatPresets{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
 .pnSeatPresets span{font-size:12px;color:#6b5e80;font-weight:700;margin-right:2px}
 .pnSeatPresets button{
