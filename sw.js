@@ -1,5 +1,5 @@
 /* Novaes Connect Service Worker — PWA + Notificações Desktop/Android */
-const CACHE_NAME = 'novaes-connect-v95'
+const CACHE_NAME = 'novaes-connect-v96'
 
 self.addEventListener('install', event => {
   self.skipWaiting()

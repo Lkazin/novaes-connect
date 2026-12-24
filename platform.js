@@ -769,6 +769,102 @@ const panelScreens = (() => {
   let bizVipLoading = false
   let bizResubmitSubId = ''
   let bizResubmitOfferId = ''
+  // v96: Faturas mensais Asaas (Empresarial/RH + Meus Clientes VIP)
+  let adminPartnerInvoices = []
+  let adminPartnerInvoicesLoaded = false
+  let adminPartnerInvoicesLoading = false
+  let bizPartnerInvoices = []
+  let bizPartnerInvoicesLoaded = false
+  let corpPartnerInvoices = []
+  let corpPartnerInvoicesLoaded = false
+  let partnerPayTimer = null
+  function stopPartnerPayPolling() {
+    if (partnerPayTimer) { clearInterval(partnerPayTimer); partnerPayTimer = null }
+  }
+  function loadAdminPartnerInvoices(silent = false) {
+    if (adminPartnerInvoicesLoading || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listPartnerMonthlyInvoices) return
+    adminPartnerInvoicesLoading = true
+    supabaseAdapter.listPartnerMonthlyInvoices().then(rows => {
+      adminPartnerInvoicesLoading = false
+      adminPartnerInvoices = Array.isArray(rows) ? rows : []
+      adminPartnerInvoicesLoaded = true
+      if (!silent) render()
+      else if (main?.matches('.admin')) render()
+    }).catch(() => { adminPartnerInvoicesLoading = false })
+  }
+  function loadPartnerInvoicesForBiz(storeName) {
+    if (!storeName || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listPartnerMonthlyInvoices) return
+    supabaseAdapter.listPartnerMonthlyInvoices({ invoice_type: 'store_vip', store_name: storeName }).then(rows => {
+      bizPartnerInvoices = Array.isArray(rows) ? rows : []
+      bizPartnerInvoicesLoaded = true
+      render()
+    }).catch(() => {})
+  }
+  function loadPartnerInvoicesForCorp(companyId) {
+    if (!companyId || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listPartnerMonthlyInvoices) return
+    supabaseAdapter.listPartnerMonthlyInvoices({ invoice_type: 'corporate', company_id: companyId }).then(rows => {
+      corpPartnerInvoices = Array.isArray(rows) ? rows : []
+      corpPartnerInvoicesLoaded = true
+      render()
+    }).catch(() => {})
+  }
+  function renderPartnerInvoicesHtml(rows) {
+    if (!Array.isArray(rows) || !rows.length) {
+      return '<p class="pnHint" style="margin:8px 0 0">Nenhuma fatura mensal emitida ainda.</p>'
+    }
+    const statusMap = {
+      paid: { label: 'Paga', cls: 'pnActive' },
+      pending: { label: 'Aguardando pgto', cls: 'pnLeadNew' },
+      overdue: { label: 'Vencida', cls: 'pnPaused' },
+      cancelled: { label: 'Cancelada', cls: 'pnPaused' }
+    }
+    return `<div class="pnInvList">${rows.slice(0, 12).map(inv => {
+      const sm = statusMap[inv.status] || { label: inv.status, cls: '' }
+      const who = inv.invoice_type === 'store_vip' ? `🏪 ${inv.store_name}` : `🏢 Empresarial`
+      const dt = inv.paid_at ? `Paga em ${new Date(inv.paid_at).toLocaleDateString('pt-BR')}` : inv.due_date ? `Vence ${new Date(inv.due_date + 'T12:00:00').toLocaleDateString('pt-BR')}` : ''
+      return `<div class="pnInvRow">
+        <div class="pnGrow">
+          <strong>${escapeHTML(inv.billing_month)} · ${escapeHTML(who)} (${Number(inv.seats_count||0)} vagas)</strong>
+          <small>${inv.billing_type === 'CREDIT_CARD' ? 'Cartão' : 'Pix'}${dt ? ` · ${escapeHTML(dt)}` : ''}</small>
+        </div>
+        <b class="pnInvAmt">${money((inv.amount_cents||0)/100)}</b>
+        <span class="pnPill ${sm.cls}">${sm.label}</span>
+        ${inv.status === 'pending' && inv.asaas_invoice_url ? `<a class="pnBtnGhost pnBtnXs pnNoMargin" href="${escapeHTML(inv.asaas_invoice_url)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
+        ${inv.status === 'pending' ? `<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-verify-partner-inv="${escapeHTML(inv.id)}">Verificar</button>` : ''}
+      </div>`
+    }).join('')}</div>`
+  }
+  function openPartnerPayModal({ invoice_type, company_id = '', store_name = '', label = '', seats = 0, totalLabel = '' }) {
+    stopPartnerPayPolling()
+    const email = getSession()?.email || ''
+    notice('Pagar fatura do mês · Asaas', `
+      <p style="margin-bottom:10px"><strong>${escapeHTML(label)}</strong> · ${Number(seats||0)} vagas</p>
+      <div class="pnAutoCalcBox" style="margin:0 0 12px">
+        <span>Total calculado no servidor</span>
+        <strong>${escapeHTML(totalLabel)}<small>/mês</small></strong>
+      </div>
+      <form class="pnForm" id="partnerPayForm" style="margin:0;text-align:left">
+        <input type="hidden" name="invoice_type" value="${escapeHTML(invoice_type)}">
+        <input type="hidden" name="company_id" value="${escapeHTML(company_id)}">
+        <input type="hidden" name="store_name" value="${escapeHTML(store_name)}">
+        <label>CPF ou CNPJ para a fatura *
+          <input type="text" name="cpf_cnpj" required maxlength="18" placeholder="000.000.000-00 ou 00.000.000/0001-00">
+        </label>
+        <label>Nome / Razão Social
+          <input type="text" name="name" value="${escapeHTML(label)}">
+        </label>
+        <label>E-mail de cobrança
+          <input type="email" name="email" value="${escapeHTML(email)}">
+        </label>
+        <label>Forma de pagamento
+          <select name="billing_type">
+            <option value="PIX">Pix (QR Code instantâneo · libera na hora)</option>
+            <option value="CREDIT_CARD">Cartão de crédito (link seguro Asaas)</option>
+          </select>
+        </label>
+        <button type="submit" class="pnBtn pnBtnGreen pnBtnWide" style="margin-top:14px">Gerar fatura no Asaas</button>
+      </form>`)
+  }
   const approvedSubKey = 'novaes.approvedSubs.v1'
   let approvedSubsSynced = false
   const approvalTagPresets = [
@@ -2440,7 +2536,18 @@ const panelScreens = (() => {
           <p class="pnHint" style="margin-top:12px"><strong>Separação financeira:</strong> a mensalidade é 100% da NovaesWeb. O faturamento das lojas parceiras nunca entra como receita da plataforma.</p>
           <p class="pnHint" style="margin-top:8px"><strong>Webhook Asaas:</strong><br><code style="word-break:break-all;font-size:11px">https://dlwmieuyezqnwdqvajrb.supabase.co/functions/v1/asaas-webhook</code></p>
         </section>
-      </div>`
+      </div>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Faturas Mensais (Empresas &amp; Lojas VIP)</h2>
+          <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-partner-invs>Atualizar faturas</button>
+        </div>
+        <p class="pnHint">Todas as faturas mensais geradas por <strong>Empresarial/RH</strong> e <strong>Lojistas (Meus Clientes VIP)</strong> pelo limite de vagas.</p>
+        ${(() => {
+          if (!adminPartnerInvoicesLoaded && !adminPartnerInvoicesLoading) setTimeout(() => loadAdminPartnerInvoices(false), 40)
+          return renderPartnerInvoicesHtml(adminPartnerInvoices)
+        })()}
+      </section>`
     } else if (adminTab === 'referrals') {
       const statusLbl = { pending: 'Aguardando pgto', qualified: 'Confirmado', cancelled: 'Cancelado' }
       body = `<div class="pnSplit2">
@@ -3055,6 +3162,16 @@ const panelScreens = (() => {
           <span>📅 <strong>Fatura mensal automática:</strong> ${corpCalc.maxSeats} funcionário(s) × ${corpCalc.unitLabel}/mês</span>
           <strong>${corpCalc.totalLabel}<small>/mês</small></strong>
         </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+          <button type="button" class="pnBtn pnBtnGreen pnNoMargin" data-open-partner-pay="corporate" data-pay-company-id="${escapeHTML(comp.id)}" data-pay-label="${escapeHTML(comp.company_name)}" data-pay-seats="${corpCalc.maxSeats}" data-pay-total="${escapeHTML(corpCalc.totalLabel)}">💳 Pagar fatura do mês (${corpCalc.totalLabel})</button>
+        </div>
+        <div style="margin:12px 0 14px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:#1b1030">Histórico de faturas mensais</h3>
+          ${(() => {
+            if (!corpPartnerInvoicesLoaded) setTimeout(() => loadPartnerInvoicesForCorp(comp.id), 40)
+            return renderPartnerInvoicesHtml(corpPartnerInvoices)
+          })()}
+        </div>
         <ul class="pnCorpPlanPerks" style="font-size:14px;gap:9px;padding-top:14px">
           <li><strong>Proteção antifraude por CPF:</strong> cada vaga pertence nominalmente ao CPF cadastrado pelo RH</li>
           <li><strong>Credencial individual de uso único:</strong> nenhum código pode ser repassado a terceiros</li>
@@ -3386,6 +3503,17 @@ const panelScreens = (() => {
         <div class="pnAutoCalcBox" style="margin-bottom:12px">
           <span>📅 <strong>Ciclo mensal do plano:</strong> ${bizVipMax} vagas liberadas × ${vipCalc.unitLabel} por vaga</span>
           <strong>${vipCalc.totalLabel}<small>/mês</small></strong>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <button type="button" class="pnBtn pnBtnGreen pnNoMargin" data-open-partner-pay="store_vip" data-pay-store="${escapeHTML(store.name)}" data-pay-label="${escapeHTML(store.name)} · Meus Clientes VIP" data-pay-seats="${bizVipMax}" data-pay-total="${escapeHTML(vipCalc.totalLabel)}">💳 Pagar fatura do mês (${vipCalc.totalLabel})</button>
+          ${bizStoreSetting?.vip_paid_until ? `<span class="pnPill pnActive">✓ Pago até ${new Date(bizStoreSetting.vip_paid_until).toLocaleDateString('pt-BR')}</span>` : `<span class="pnPill pnLeadNew">Aguardando pagamento mensal</span>`}
+        </div>
+        <div class="pnCard" style="margin-bottom:12px">
+          <div class="pnCardHead"><h3 style="margin:0;font-size:15px">Histórico de faturas mensais</h3></div>
+          ${(() => {
+            if (!bizPartnerInvoicesLoaded) setTimeout(() => loadPartnerInvoicesForBiz(store.name), 40)
+            return renderPartnerInvoicesHtml(bizPartnerInvoices)
+          })()}
         </div>
         <div class="pnSeatBar" style="margin-bottom:14px"><i style="width:${pct}%"></i></div>
         <div class="pnSplit2">
@@ -3891,6 +4019,39 @@ const panelScreens = (() => {
           notice('Funcionário removido', '<p>O vínculo foi encerrado e 1 vaga foi liberada para sua empresa.</p>')
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível remover.')}</p>`)
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
+      return
+    }
+    if (e.target.closest('[data-refresh-partner-invs]')) { loadAdminPartnerInvoices(false); return }
+    const payBtn = e.target.closest('[data-open-partner-pay]')
+    if (payBtn) {
+      openPartnerPayModal({
+        invoice_type: payBtn.dataset.openPartnerPay,
+        company_id: payBtn.dataset.payCompanyId || '',
+        store_name: payBtn.dataset.payStore || '',
+        label: payBtn.dataset.payLabel || '',
+        seats: Number(payBtn.dataset.paySeats || 0),
+        totalLabel: payBtn.dataset.payTotal || ''
+      })
+      return
+    }
+    const verifyInvId = e.target.closest('[data-verify-partner-inv]')?.dataset.verifyPartnerInv
+    if (verifyInvId) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Verificando pagamento no Asaas…')
+      supabaseAdapter.verifyPartnerMonthlyInvoice(verifyInvId).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (res?.status === 'paid') {
+          stopPartnerPayPolling()
+          notice('Pagamento confirmado! 🎉', '<p>Sua fatura mensal foi confirmada no Asaas e o ciclo foi renovado por +31 dias.</p>')
+          if (bizStore) loadPartnerInvoicesForBiz(bizStore)
+          if (bizCorpData?.id) loadPartnerInvoicesForCorp(bizCorpData.id)
+          if (adminPartnerInvoicesLoaded) loadAdminPartnerInvoices(false)
+        } else {
+          notice('Ainda pendente', '<p>O Asaas ainda não confirmou o recebimento desta fatura. Assim que o pagamento cair, ela confirma automaticamente.</p>')
+        }
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Erro ao verificar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
       return
     }
     const govSeat = e.target.closest('[data-gov-seat]')?.dataset.govSeat
@@ -5453,6 +5614,57 @@ const panelScreens = (() => {
       } else {
         notice('Nome já cadastrado', '<p>Já existe uma loja com esse nome.</p>')
       }
+    } else if (form.id === 'partnerPayForm') {
+      e.preventDefault()
+      const payload = {
+        invoice_type: form.elements.invoice_type.value,
+        company_id: form.elements.company_id.value || undefined,
+        store_name: form.elements.store_name.value || undefined,
+        cpf_cnpj: form.elements.cpf_cnpj.value.trim(),
+        name: form.elements.name.value.trim(),
+        email: form.elements.email.value.trim(),
+        billing_type: form.elements.billing_type.value || 'PIX'
+      }
+      if (dialog.open) dialog.close()
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando fatura no Asaas…')
+      supabaseAdapter.createPartnerMonthlyInvoice(payload).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        const inv = res?.invoice
+        if (payload.invoice_type === 'store_vip' && bizStore) loadPartnerInvoicesForBiz(bizStore)
+        if (payload.invoice_type === 'corporate' && bizCorpData?.id) loadPartnerInvoicesForCorp(bizCorpData.id)
+        if (payload.billing_type === 'PIX' && res?.pix_qr_image) {
+          notice('Pague com Pix · Confirmação automática', `
+            <div style="text-align:center">
+              <p style="margin-bottom:8px">Escaneie o QR Code abaixo ou copie o código Pix:</p>
+              <img src="data:image/png;base64,${res.pix_qr_image}" alt="QR Code Pix" style="width:200px;height:200px;border-radius:12px;border:1px solid #e2e8f0;margin:0 auto 10px;display:block">
+              <textarea readonly rows="3" style="width:100%;font-size:11px;padding:8px;border:1px solid #cbd5e1;border-radius:10px">${escapeHTML(res.pix_payload||'')}</textarea>
+              <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px">
+                <button type="button" class="pnBtn pnBtnGreen pnNoMargin" data-copy-text="${escapeHTML(res.pix_payload||'')}">Copiar Pix</button>
+                <button type="button" class="pnBtnGhost pnNoMargin" data-verify-partner-inv="${escapeHTML(inv?.id||'')}">Já paguei · verificar</button>
+              </div>
+              <small style="display:block;color:#64748b;margin-top:8px">Verificando automaticamente a cada 4 segundos…</small>
+            </div>`)
+          stopPartnerPayPolling()
+          if (inv?.id) {
+            partnerPayTimer = setInterval(() => {
+              supabaseAdapter.verifyPartnerMonthlyInvoice(inv.id).then(chk => {
+                if (chk?.status === 'paid') {
+                  stopPartnerPayPolling()
+                  notice('Pagamento confirmado! 🎉', '<p>Sua fatura mensal foi confirmada automaticamente e seu ciclo foi renovado por +31 dias!</p>')
+                  if (bizStore) loadPartnerInvoicesForBiz(bizStore)
+                  if (bizCorpData?.id) loadPartnerInvoicesForCorp(bizCorpData.id)
+                }
+              }).catch(() => {})
+            }, 4000)
+          }
+        } else if (res?.invoice_url) {
+          notice('Fatura gerada no Asaas!', `<p>Clique abaixo para concluir o pagamento com segurança:</p><p style="margin-top:10px"><a class="pnBtn pnBtnGreen pnBtnWide" href="${escapeHTML(res.invoice_url)}" target="_blank" rel="noopener noreferrer">Abrir fatura segura Asaas</a></p>`)
+        }
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível gerar a fatura', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
     } else if (form.id === 'adminStoreGovForm') {
       e.preventDefault()
       const storeName = form.dataset.govStore

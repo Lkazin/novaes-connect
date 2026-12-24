@@ -1208,6 +1208,64 @@ const supabaseAdapter = (() => {
     })
   }
 
+  // v96: Faturas mensais Asaas (Empresarial/RH + Meus Clientes VIP)
+  async function createPartnerMonthlyInvoice(payload, _retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) throw new Error('Faça login para gerar a fatura.')
+    const res = await fetch(`${baseUrl()}/functions/v1/partner-billing-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({ action: 'create_invoice', ...payload })
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return createPartnerMonthlyInvoice(payload, true)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível gerar a fatura.')
+    return data
+  }
+
+  async function verifyPartnerMonthlyInvoice(invoiceId, _retried = false) {
+    let auth = getAuthSession()
+    if (auth?.refresh_token && auth.expires_at && auth.expires_at - Math.floor(Date.now() / 1000) < 30) {
+      auth = await refreshSession() || auth
+    }
+    if (!auth?.access_token) throw new Error('Faça login para verificar a fatura.')
+    const res = await fetch(`${baseUrl()}/functions/v1/partner-billing-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({ action: 'verify_invoice', invoice_id: invoiceId })
+    })
+    if (res.status === 401 && !_retried && getAuthSession()?.refresh_token) {
+      const refreshed = await refreshSession()
+      if (refreshed?.access_token) return verifyPartnerMonthlyInvoice(invoiceId, true)
+    }
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data?.error) throw new Error(data?.error || 'Não foi possível verificar a fatura.')
+    return data
+  }
+
+  async function listPartnerMonthlyInvoices({ invoice_type = '', company_id = '', store_name = '' } = {}) {
+    const parts = ['select=*', 'order=created_at.desc', 'limit=100']
+    if (invoice_type) parts.push(`invoice_type=eq.${encodeURIComponent(invoice_type)}`)
+    if (company_id) parts.push(`company_id=eq.${encodeURIComponent(company_id)}`)
+    if (store_name) parts.push(`store_name=ilike.${encodeURIComponent(store_name)}`)
+    const rows = await request(`/rest/v1/partner_monthly_invoices?${parts.join('&')}`)
+    return Array.isArray(rows) ? rows : []
+  }
+
   return {
     updateMyProfile,
     isConfigured,
@@ -1318,6 +1376,9 @@ const supabaseAdapter = (() => {
     savePartnerClientPlan,
     listPartnerVipClients,
     addPartnerVipClient,
-    removePartnerVipClient
+    removePartnerVipClient,
+    createPartnerMonthlyInvoice,
+    verifyPartnerMonthlyInvoice,
+    listPartnerMonthlyInvoices
   }
 })()

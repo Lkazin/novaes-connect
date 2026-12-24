@@ -54,6 +54,38 @@ Deno.serve(async (req) => {
       const { data } = await sb.from('payments').select('*').eq('asaas_payment_id', asaasPayId).maybeSingle()
       payRow = data
     }
+    // v96: Hook aditivo para faturas mensais de Empresas (RH) e Lojistas (Meus Clientes VIP)
+    if (asaasPayId && !payRow) {
+      const { data: partnerInv } = await sb.from('partner_monthly_invoices').select('*').eq('asaas_payment_id', asaasPayId).maybeSingle()
+      if (partnerInv) {
+        if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
+          const remote = await fetchAsaasPayment(asaasPayId)
+          const rStatus = String(remote?.status || '')
+          if (remote && !['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(rStatus)) {
+            return new Response(JSON.stringify({ received: true, event, ignored: 'asaas_status_' + rStatus }), {
+              status: 200, headers: { 'Content-Type': 'application/json' }
+            })
+          }
+          const paidAt = new Date().toISOString()
+          const nextEnd = new Date(Date.now() + 31 * 86400000).toISOString()
+          await sb.from('partner_monthly_invoices').update({ status: 'paid', paid_at: paidAt, updated_at: paidAt }).eq('id', partnerInv.id)
+          if (partnerInv.invoice_type === 'store_vip' && partnerInv.store_name) {
+            await sb.from('store_approval_settings').update({ vip_paid_until: nextEnd, vip_billing_status: 'paid', updated_at: paidAt }).ilike('business_name', partnerInv.store_name)
+          } else if (partnerInv.invoice_type === 'corporate' && partnerInv.company_id) {
+            await sb.from('corporate_accounts').update({ current_period_end: nextEnd, billing_status: 'paid', status: 'active', updated_at: paidAt }).eq('id', partnerInv.company_id)
+          }
+          return new Response(JSON.stringify({ received: true, event, partner_invoice_paid: partnerInv.id }), {
+            status: 200, headers: { 'Content-Type': 'application/json' }
+          })
+        }
+        if (event === 'PAYMENT_OVERDUE') {
+          await sb.from('partner_monthly_invoices').update({ status: 'overdue', updated_at: new Date().toISOString() }).eq('id', partnerInv.id)
+        }
+        return new Response(JSON.stringify({ received: true, event, partner_invoice: partnerInv.id }), {
+          status: 200, headers: { 'Content-Type': 'application/json' }
+        })
+      }
+    }
     let subRow: any = null
     if (asaasSubId) {
       const { data } = await sb.from('subscriptions').select('*').eq('asaas_subscription_id', asaasSubId).maybeSingle()

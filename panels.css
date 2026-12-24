@@ -1156,6 +1156,10 @@ main.admin .pnSide .pnSideLogout{margin-top:4px;padding:9px 10px;border-radius:1
 }
 .pnAutoCalcBox strong{font-size:20px;font-weight:900;color:#047857;line-height:1}
 .pnAutoCalcBox strong small{font-size:12px;font-weight:700;margin-left:2px;color:#065f46}
+.pnInvList{display:grid;gap:8px;margin-top:6px}
+.pnInvRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;font-size:13px}
+.pnInvRow small{display:block;color:#64748b;font-size:12px;margin-top:2px}
+.pnInvAmt{color:#0f172a;font-size:14px;font-weight:800}
 
 
 
