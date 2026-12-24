@@ -297,6 +297,44 @@ const novaesNotify = (() => {
     }
   }
 
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+    const rawData = window.atob(base64)
+    const outputArray = new Uint8Array(rawData.length)
+    for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i)
+    return outputArray
+  }
+
+  async function ensurePushSubscribed() {
+    if (!isClientPortal() || !supported() || Notification.permission !== 'granted') return false
+    const vapidKey = window.NOVAES_SUPABASE_CONFIG?.vapidPublicKey || ''
+    if (!vapidKey || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.registerPushSubscription) return false
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false
+    try {
+      const reg = swReg || await navigator.serviceWorker.ready
+      if (!reg?.pushManager) return false
+      let sub = await reg.pushManager.getSubscription()
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey)
+        })
+      }
+      const json = sub.toJSON ? sub.toJSON() : null
+      if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) return false
+      await supabaseAdapter.registerPushSubscription({
+        endpoint: json.endpoint,
+        p256dh: json.keys.p256dh,
+        auth: json.keys.auth,
+        userAgent: navigator.userAgent || ''
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async function requestPermission() {
     if (!supported()) {
       showToast('Navegador sem suporte', 'Use Chrome, Edge ou instale o app no Android para receber alertas.')
@@ -306,6 +344,7 @@ const novaesNotify = (() => {
       const res = await Notification.requestPermission()
       if (res === 'granted') {
         try { localStorage.setItem(OPT_DISMISSED_KEY, '1') } catch {}
+        await ensurePushSubscribed()
         playChime()
         await showNativeNotification(
           'Notificações ativadas!',
@@ -618,6 +657,7 @@ const novaesNotify = (() => {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('sw.js').then(reg => {
         swReg = reg
+        if (supported() && Notification.permission === 'granted') ensurePushSubscribed()
       }).catch(() => {})
       navigator.serviceWorker.addEventListener('message', event => {
         if (event.data?.type === 'NOVAES_NAVIGATE' && event.data.url) {

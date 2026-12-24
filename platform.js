@@ -619,6 +619,116 @@ const panelScreens = (() => {
   let pushList = []
   let pushLoaded = false
   let pushError = ''
+  let pushStatus = { checked: false, loading: false, vapid_configured: false, subscriptions_count: 0 }
+  let justCreatedId = ''
+  let pendingAdminPwdAction = null
+
+  function playEmeraldChime() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (!AC) return
+      const ac = new AC()
+      if (ac.state === 'suspended') ac.resume().catch(() => {})
+      const now = ac.currentTime
+      const notes = [523.25, 659.25, 783.99, 1046.5]
+      notes.forEach((f, i) => {
+        const osc = ac.createOscillator()
+        const g = ac.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(f, now + i * 0.065)
+        g.gain.setValueAtTime(0.0001, now + i * 0.065)
+        g.gain.linearRampToValueAtTime(0.055, now + i * 0.065 + 0.02)
+        g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.065 + 0.28)
+        osc.connect(g); g.connect(ac.destination)
+        osc.start(now + i * 0.065)
+        osc.stop(now + i * 0.065 + 0.3)
+      })
+    } catch {}
+  }
+
+  function adminSuccessFx({ title = 'Ação concluída!', subtitle = '', highlightId = '' } = {}) {
+    if (highlightId) {
+      justCreatedId = String(highlightId)
+      setTimeout(() => { if (justCreatedId === String(highlightId)) justCreatedId = '' }, 3200)
+    }
+    playEmeraldChime()
+    document.querySelector('.admFxBanner')?.remove()
+    const el = document.createElement('div')
+    el.className = 'admFxBanner'
+    el.setAttribute('role', 'status')
+    el.innerHTML = `
+      <span class="admFxCheck" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>
+      </span>
+      <div class="admFxBody">
+        <strong>${escapeHTML(title)}</strong>
+        ${subtitle ? `<span>${escapeHTML(subtitle)}</span>` : ''}
+      </div>
+      <span class="admFxBar"></span>`
+    document.body.appendChild(el)
+
+    // Faíscas verdes sutis saindo do canto superior direito
+    const colors = ['#10b981', '#34d399', '#6ee7b7', '#bbf7d0', '#fef08a']
+    for (let i = 0; i < 14; i++) {
+      const sp = document.createElement('i')
+      sp.className = 'admFxSpark'
+      const angle = (Math.PI * 0.6) + Math.random() * (Math.PI * 0.9)
+      const dist = 60 + Math.random() * 110
+      sp.style.right = '70px'
+      sp.style.top = '48px'
+      sp.style.background = colors[i % colors.length]
+      sp.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`)
+      sp.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist)}px`)
+      document.body.appendChild(sp)
+      setTimeout(() => sp.remove(), 820)
+    }
+    setTimeout(() => {
+      el.classList.add('isOut')
+      setTimeout(() => el.remove(), 280)
+    }, 4400)
+  }
+
+  function requireAdminPassword({ title, desc, confirmLabel = 'Confirmar com senha', onVerified }) {
+    const sess = getSession()
+    pendingAdminPwdAction = { onVerified, email: sess?.email || '' }
+    notice(title || 'Confirmação de segurança', `
+      <div class="admPwdHead">
+        <span class="admPwdShield" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2 4 5v6c0 5.25 3.4 9.74 8 11 4.6-1.26 8-5.75 8-11V5l-8-3Z"/><path d="M12 8v4M12 16h.01"/></svg>
+        </span>
+        <div>
+          <strong>Ação protegida por senha</strong>
+          <small>Digite sua senha de administrador (${escapeHTML(sess?.email || 'Admin')}) para liberar.</small>
+        </div>
+      </div>
+      <p style="margin:6px 0 10px">${desc}</p>
+      <form class="pnForm" id="adminPwdConfirmForm" autocomplete="off">
+        <label>Sua senha de administrador *
+          <input type="password" name="adminPassword" required minlength="6" placeholder="Digite sua senha para confirmar" autofocus autocomplete="current-password">
+        </label>
+        <p class="admPwdErr" id="adminPwdErr" hidden role="alert"></p>
+        <button type="submit" class="pnBtnDanger pnBtnWide" style="margin-top:12px">${escapeHTML(confirmLabel)}</button>
+      </form>
+    `)
+    setTimeout(() => document.querySelector('#adminPwdConfirmForm input[name="adminPassword"]')?.focus(), 80)
+  }
+
+  function loadPushStatus() {
+    if (pushStatus.loading || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.checkPushStatus) return
+    pushStatus.loading = true
+    supabaseAdapter.checkPushStatus().then(res => {
+      pushStatus = {
+        checked: true,
+        loading: false,
+        vapid_configured: Boolean(res?.vapid_configured),
+        subscriptions_count: Number(res?.subscriptions_count) || 0
+      }
+      if (main.matches('.admin') && adminTab === 'push') render()
+    }).catch(() => {
+      pushStatus.loading = false
+      pushStatus.checked = true
+    })
+  }
   let adminRefSettings = { enabled: true, goal_count: 8, reward_days: 30, reward_label: '1 mês grátis' }
   let adminRefItems = []
   let adminRefLoaded = false
@@ -1496,20 +1606,54 @@ const panelScreens = (() => {
     const newLeadsCount = st.leads.filter(l => l.status === 'new').length
     const newFbCount = st.feedbacks.filter(f => f.status === 'new').length
     const activeOffers = offers.filter(o => !o.hiddenByAdmin && o.active !== false).length
-    const navItems = [
-      ['stores',`Lojas (${companies.length})`,'grid'],
-      ['members',adminMembersLoaded?`Associados (${adminMembers.length})`:'Associados','users'],
-      ['corporate',adminCorpLoaded?`Empresarial (${adminCorpCompanies.length})`:'Empresarial','users'],
-      ['bizAccounts','Acessos Business','users'],
-      ['leads',newLeadsCount?`Leads (${newLeadsCount} novo${newLeadsCount===1?'':'s'})`:`Leads (${st.leads.length})`,'bell'],
-      ['feedback',newFbCount?`Feedbacks (${newFbCount})`:`Feedbacks (${st.feedbacks.length})`,'heart'],
-      ['newStore','Nova loja','tag'],
-      ['finance','Financeiro','wallet'],
-      ['referrals',`Indicações (${totalRefs})`,'users'],
-      ['lgpd','LGPD & Auditoria','shield'],
-      ['push','Push / Avisos','bell'],
-      ['settings','Planos e banner','gift']
+    const navGroups = [
+      {
+        label: 'Operação',
+        items: [
+          ['stores', `Lojas (${companies.length})`, 'grid'],
+          ['newStore', 'Nova loja', 'tag'],
+          ['leads', newLeadsCount ? `Leads (${newLeadsCount})` : `Leads (${st.leads.length})`, 'bell']
+        ]
+      },
+      {
+        label: 'Pessoas & Empresas',
+        items: [
+          ['members', adminMembersLoaded ? `Associados (${adminMembers.length})` : 'Associados', 'users'],
+          ['corporate', adminCorpLoaded ? `Empresarial (${adminCorpCompanies.length})` : 'Empresarial', 'users'],
+          ['bizAccounts', 'Acessos Business', 'users']
+        ]
+      },
+      {
+        label: 'Financeiro',
+        isFinance: true,
+        items: [
+          ['finance', 'Financeiro', 'wallet'],
+          ['referrals', `Indicações (${totalRefs})`, 'gift']
+        ]
+      },
+      {
+        label: 'Comunicação & Segurança',
+        items: [
+          ['push', 'Push / Avisos', 'bell'],
+          ['feedback', newFbCount ? `Feedbacks (${newFbCount})` : `Feedbacks (${st.feedbacks.length})`, 'heart'],
+          ['lgpd', 'LGPD & Auditoria', 'shield']
+        ]
+      },
+      {
+        label: 'Configurações',
+        items: [
+          ['settings', 'Planos e banner', 'gift']
+        ]
+      }
     ]
+    const navItems = navGroups.flatMap(g => g.items)
+    const groupedNavHtml = navGroups.map(g => `
+      <div class="pnNavGroup${g.isFinance ? ' isFinance' : ''}">
+        <span class="pnNavGroupLabel">${g.label}${g.label === 'Comunicação & Segurança' && pushStatus.vapid_configured ? '<i class="pnNavDotOk" title="Web Push / VAPID ativo"></i>' : ''}</span>
+        ${g.items.map(([id, label, sym]) =>
+          `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}</span></button>`
+        ).join('')}
+      </div>`).join('')
     const tabsHtml = navItems.map(([id,label,sym]) =>
       `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
 
@@ -1728,7 +1872,7 @@ const panelScreens = (() => {
               const isCorp = acc.account_type === 'corporate' || (acc.company_id && !acc.store_name)
               const isBoth = acc.account_type === 'both' || (acc.company_id && acc.store_name)
               const accepted = ruleAcceptMap[acc.user_id]
-              return `<article class="pnFbMine">
+              return `<article class="pnFbMine${justCreatedId && justCreatedId===acc.user_id ? ' admJustCreated' : ''}">
               <div class="pnLeadTitleRow">
                 <strong>${escapeHTML(acc.full_name||acc.email)}</strong>
                 ${isCorp || isBoth ? `<span class="pnPill pnActive" style="background:#efe4ff;color:#4f00a8">🏢 ${escapeHTML(acc.company_name||'Empresarial')} · ${Number(acc.seats_used)||0}/${Number(acc.max_seats)||0} vagas</span>` : ''}
@@ -2025,10 +2169,19 @@ const panelScreens = (() => {
         </div>`).join('')}</div>` : `<p class="pnHint">${lgpdLoaded?'Nenhum evento registrado ainda.':'Clique em "Carregar dados" acima para visualizar os eventos.'}</p>`}
       </section>`
     } else if (adminTab === 'push') {
+      if (!pushStatus.checked && !pushStatus.loading && supabaseAdapter?.getAuthSession?.()) {
+        setTimeout(loadPushStatus, 60)
+      }
+      const vapidOk = pushStatus.vapid_configured
+      const subsCnt = pushStatus.subscriptions_count
       body = `<div class="pnSplit2">
         <form class="pnCard pnForm pnNoMargin" id="adminPushForm">
-          <div class="pnCardHead"><h2>Enviar aviso / Push</h2><span class="pnPill pnActive">Clientes</span></div>
-          <p>Envie novidades ou promoções relâmpago para todos os clientes com o app aberto ou instalado.</p>
+          <div class="pnCardHead"><h2>Enviar aviso / Push</h2><span class="pnPill ${vapidOk?'pnActive':'pnPillWarn'}">${vapidOk?'VAPID Ativo':'Verificando…'}</span></div>
+          <div class="pushStatusBar${vapidOk?'':' isOff'}">
+            <span class="pushStatusDot">${vapidOk ? 'Web Push (VAPID) conectado e pronto!' : pushStatus.checked ? 'Chaves VAPID pendentes no servidor' : 'Verificando status das chaves VAPID…'}</span>
+            <span>${pushStatus.checked ? `${subsCnt} aparelho${subsCnt===1?'':'s'} inscrito${subsCnt===1?'':'s'}` : ''}</span>
+          </div>
+          <p>Envie promoções relâmpago ou avisos para clientes no celular ou computador — mesmo com o app minimizado ou fechado (quando inscrito).</p>
           <label>Título<input type="text" name="title" required maxlength="120" placeholder="Ex.: Hoje tem 40% OFF no Açaí Tropical!"></label>
           <label>Mensagem<textarea name="body" rows="3" required maxlength="320" placeholder="Ex.: Gere seu QR Code antes das 21h e aproveite o desconto."></textarea></label>
           <div class="pnGrid2">
@@ -2048,18 +2201,17 @@ const panelScreens = (() => {
             <div><strong id="pushPrevTitle">Título da notificação</strong><span id="pushPrevBody">A prévia do aviso aparece aqui antes de enviar.</span></div>
           </div>
           <button class="pnBtn pnBtnWide" type="submit">Disparar notificação agora</button>
-          ${pushError?`<p class="pnHint" style="color:#b4234a">${escapeHTML(pushError)}</p>`:''}
+          ${pushError?`<p class="pnHint" style="color:#b91c1c;background:#fef2f2;border-color:#fecaca">${escapeHTML(pushError)}</p>`:''}
         </form>
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
             <h2>Últimos avisos (${pushList.length})</h2>
             <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-push>${pushLoaded?'Atualizar':'Carregar'}</button>
           </div>
-          <p class="pnHint">Para ativar no banco: execute <code>supabase/setup-push.sql</code> e faça deploy da função <code>send-push</code> (Verify JWT = OFF).</p>
           ${pushList.length ? `<div class="pnRefList">${pushList.map(p => `<div class="pnRefRow">
             <div class="pnGrow">
               <strong>${escapeHTML(p.title)}</strong>
-              <small>${escapeHTML(p.body)} · ${escapeHTML(p.target_url||'#avisos')}</small>
+              <small>${escapeHTML(p.body)} · ${escapeHTML(p.target_url||'#avisos')}${Number(p.sent_count)>0?` · ✓ ${p.sent_count} entregue(s)`:''}</small>
             </div>
             <small>${new Date(p.created_at).toLocaleDateString('pt-BR')}</small>
           </div>`).join('')}</div>` : `<p class="pnHint">${pushLoaded?'Nenhum aviso enviado ainda.':'Clique em "Carregar" para consultar o histórico.'}</p>`}
@@ -2270,8 +2422,8 @@ const panelScreens = (() => {
 
     return `<div class="pnShell">
       <aside class="pnSide">
-        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>NovaesWeb</strong><small>Admin</small></div></div>
-        <div class="pnSideNav" role="navigation" aria-label="Menu Admin">${tabsHtml}</div>
+        <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>NovaesWeb</strong><small>Painel Admin</small></div></div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Admin">${groupedNavHtml}</div>
         <button type="button" class="pnSideLogout" data-panel-logout="login-admin">${icon('back')}<span>Sair</span></button>
       </aside>
       <div class="pnMain">
@@ -3185,12 +3337,69 @@ const panelScreens = (() => {
       const uid = memActBtn.dataset.memberId
       const m = adminMembers.find(x => x.user_id === uid)
       const name = escapeHTML(m?.full_name || m?.email || 'este cliente')
+      const execMemberAct = () => {
+        const payloadMap = {
+          grant_days: { action: 'grant_days', user_id: uid, days: 30, plan_code: 'individual_monthly' },
+          make_permanent: { action: 'make_permanent', user_id: uid, plan_code: 'individual_monthly' },
+          cancel_end: { action: 'cancel', user_id: uid, mode: 'end_of_period' },
+          cancel_now: { action: 'cancel', user_id: uid, mode: 'immediate' },
+          delete_user: { action: 'delete_user', user_id: uid }
+        }
+        const payload = payloadMap[act]
+        if (!payload) return
+        if (typeof pageLoader !== 'undefined') pageLoader.show('Aplicando alteração no servidor…')
+        supabaseAdapter.manageSubscription(payload)
+          .then(res => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            const item = adminMembers.find(x => x.user_id === uid)
+            if (act === 'delete_user') {
+              adminMembers = adminMembers.filter(x => x.user_id !== uid)
+              notice('Conta excluída', '<p>O associado foi removido com segurança.</p>')
+            } else if (act === 'grant_days' || act === 'make_permanent') {
+              if (item) {
+                item.sub_status = 'active'; item.is_active_subscriber = true; item.cancel_at_period_end = false
+                item.is_permanent = act === 'make_permanent'; item.current_period_end = res.current_period_end
+              }
+              adminSuccessFx({
+                title: act === 'make_permanent' ? 'VIP Permanente ativado!' : '+30 dias concedidos!',
+                subtitle: `${m?.full_name || m?.email || 'Associado'} atualizado com sucesso.`
+              })
+            } else {
+              if (item) {
+                item.cancel_at_period_end = true
+                if (act === 'cancel_now') { item.sub_status = 'cancelled'; item.is_active_subscriber = false; item.is_permanent = false; item.current_period_end = new Date().toISOString() }
+              }
+              notice('Assinatura atualizada', `<p>${act==='cancel_now'?'Cancelada imediatamente.':'Renovação encerrada — acesso mantido até o fim do período.'}${res?.asaas_cancelled?' Recorrência encerrada no Asaas.':''}</p>`)
+            }
+            render()
+          })
+          .catch(err => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            notice('Não foi possível concluir', `<p>${escapeHTML(safeUiError(err))}</p>`)
+          })
+      }
+      if (act === 'delete_user') {
+        requireAdminPassword({
+          title: 'Excluir conta permanentemente',
+          desc: `Esta ação apaga definitivamente a conta de <strong>${name}</strong> (e cancela eventual recorrência no Asaas). Não pode ser desfeita.`,
+          confirmLabel: 'Confirmar exclusão com senha',
+          onVerified: execMemberAct
+        })
+        return
+      }
+      if (act === 'cancel_now') {
+        requireAdminPassword({
+          title: 'Cancelar assinatura agora',
+          desc: `Cancelar <strong>imediatamente</strong> a assinatura de <strong>${name}</strong> e interromper a recorrência no Asaas?`,
+          confirmLabel: 'Cancelar agora com senha',
+          onVerified: execMemberAct
+        })
+        return
+      }
       const cfgMap = {
         grant_days: ['Conceder +30 dias grátis', `Adicionar 30 dias de acesso ativo para <strong>${name}</strong>?`, 'Confirmar +30 dias', 'pnBtn'],
         make_permanent: ['Tornar VIP Permanente', `Conceder acesso <strong>vitalício/permanente</strong> (50 anos) para <strong>${name}</strong>?`, 'Confirmar Permanente', 'pnBtn'],
-        cancel_end: ['Cancelar no fim do ciclo', `Encerrar a renovação automática de <strong>${name}</strong> no Asaas? O cliente mantém acesso até o fim do período já pago.`, 'Cancelar renovação', 'pnBtn'],
-        cancel_now: ['Cancelar assinatura agora', `Cancelar <strong>imediatamente</strong> a assinatura de <strong>${name}</strong> (e interromper a recorrência no Asaas)?`, 'Sim, cancelar agora', 'pnBtnDanger'],
-        delete_user: ['Excluir conta permanentemente', `Apagar definitivamente a conta de <strong>${name}</strong> (e cancelar eventual recorrência no Asaas)? <strong>Esta ação não pode ser desfeita.</strong>`, 'Sim, excluir conta', 'pnBtnDanger']
+        cancel_end: ['Cancelar no fim do ciclo', `Encerrar a renovação automática de <strong>${name}</strong> no Asaas? O cliente mantém acesso até o fim do período já pago.`, 'Cancelar renovação', 'pnBtn']
       }
       const [title, desc, btnLabel, btnCls] = cfgMap[act] || []
       if (!title) return
@@ -3320,8 +3529,22 @@ const panelScreens = (() => {
       const c = adminCorpCompanies.find(x => x.id === cid)
       if (!c) return
       if (act === 'delete') {
-        notice('Excluir conta empresarial?', `<p>Deseja excluir <strong>${escapeHTML(c.company_name)}</strong> e desvincular seus <strong>${c.seats_used||0} funcionários</strong>? A conta pessoal do responsável não será apagada.</p>
-          <div style="margin-top:14px"><button type="button" class="pnBtnDanger pnBtnWide" data-admin-corp-confirm-del="${escapeHTML(c.id)}">Confirmar exclusão da empresa</button></div>`)
+        requireAdminPassword({
+          title: 'Excluir conta empresarial',
+          desc: `Deseja excluir <strong>${escapeHTML(c.company_name)}</strong> e desvincular seus <strong>${c.seats_used||0} funcionário(s)</strong>? Esta ação é crítica.`,
+          confirmLabel: 'Excluir empresa com senha',
+          onVerified: () => {
+            if (typeof pageLoader !== 'undefined') pageLoader.show('Excluindo empresa…')
+            supabaseAdapter.adminManageCorporateCompany({ company_id: cid, action: 'delete' }).then(res => {
+              if (typeof pageLoader !== 'undefined') pageLoader.hide()
+              if (res?.ok) {
+                adminCorpCompanies = adminCorpCompanies.filter(x => x.id !== cid)
+                notice('Empresa excluída', '<p>Conta empresarial removida com segurança.</p>')
+                render()
+              } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao excluir.')}</p>`)
+            }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
+          }
+        })
         return
       }
       if (act === 'rotate_code') {
@@ -3362,12 +3585,19 @@ const panelScreens = (() => {
     const corpRmEmp = e.target.closest('[data-admin-corp-rm-emp]')
     if (corpRmEmp) {
       const mid = corpRmEmp.dataset.adminCorpRmEmp
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo funcionário…')
-      supabaseAdapter.removeCompanyEmployee(mid).then(res => {
-        if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        if (res?.ok) loadAdminCorporate(true)
-        else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao remover funcionário.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
+      requireAdminPassword({
+        title: 'Desligar funcionário da empresa',
+        desc: 'O vínculo empresarial será encerrado imediatamente e a vaga voltará para a empresa.',
+        confirmLabel: 'Desligar com senha',
+        onVerified: () => {
+          if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo funcionário…')
+          supabaseAdapter.removeCompanyEmployee(mid).then(res => {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            if (res?.ok) loadAdminCorporate(true)
+            else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao remover funcionário.')}</p>`)
+          }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
+        }
+      })
       return
     }
     if (e.target.closest('[data-refresh-billing]')) {
@@ -3424,6 +3654,7 @@ const panelScreens = (() => {
     }
     if (e.target.closest('[data-refresh-push]')) {
       if (typeof supabaseAdapter === 'undefined') return
+      loadPushStatus()
       if (typeof pageLoader !== 'undefined') pageLoader.show('Carregando avisos…')
       supabaseAdapter.fetchPushBroadcasts(30).then(rows => {
         pushList = rows; pushLoaded = true; pushError = ''
@@ -3506,19 +3737,28 @@ const panelScreens = (() => {
     }
     const bizDel = e.target.closest('[data-biz-del]')?.dataset.bizDel
     if (bizDel) {
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo acesso…')
-      supabaseAdapter.manageMerchant({ action: 'delete', user_id: bizDel })
-        .then(() => {
-          bizAccounts = bizAccounts.filter(a => a.user_id !== bizDel)
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          supabaseAdapter.logAccessEvent?.('biz_account_deleted', 'business_account', bizDel, {})
-          notice('Acesso removido', '<p>O login Business foi excluído com segurança.</p>')
-          render()
-        })
-        .catch(err => {
-          if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao excluir', `<p>${escapeHTML(safeUiError(err))}</p>`)
-        })
+      const acc = bizAccounts.find(a => a.user_id === bizDel)
+      const label = acc ? `${acc.full_name || acc.email} (${acc.company_name || acc.store_name || 'Portal'})` : 'esta conta'
+      requireAdminPassword({
+        title: 'Excluir acesso Business / Empresarial',
+        desc: `Você está prestes a remover definitivamente o login de <strong>${escapeHTML(label)}</strong>.`,
+        confirmLabel: 'Excluir acesso com senha',
+        onVerified: () => {
+          if (typeof pageLoader !== 'undefined') pageLoader.show('Removendo acesso…')
+          supabaseAdapter.manageMerchant({ action: 'delete', user_id: bizDel })
+            .then(() => {
+              bizAccounts = bizAccounts.filter(a => a.user_id !== bizDel)
+              if (typeof pageLoader !== 'undefined') pageLoader.hide()
+              supabaseAdapter.logAccessEvent?.('biz_account_deleted', 'business_account', bizDel, {})
+              notice('Acesso removido', '<p>O login foi excluído com segurança.</p>')
+              render()
+            })
+            .catch(err => {
+              if (typeof pageLoader !== 'undefined') pageLoader.hide()
+              notice('Erro ao excluir', `<p>${escapeHTML(safeUiError(err))}</p>`)
+            })
+        }
+      })
       return
     }
     const fbRate = Number(e.target.closest('[data-fb-rate]')?.dataset.fbRate)
@@ -3527,11 +3767,19 @@ const panelScreens = (() => {
     if (fbFilt) { fbFilter = fbFilt; render(); return }
     const fbDel = e.target.closest('[data-fb-delete]')?.dataset.fbDelete
     if (fbDel) {
-      platformConfig.deleteFeedback(fbDel)
-      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
-        supabaseAdapter.deleteFeedback(fbDel).catch(() => {})
-      }
-      render(); return
+      requireAdminPassword({
+        title: 'Excluir feedback privado',
+        desc: 'Este comentário do lojista será removido permanentemente do painel.',
+        confirmLabel: 'Excluir com senha',
+        onVerified: () => {
+          platformConfig.deleteFeedback(fbDel)
+          if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+            supabaseAdapter.deleteFeedback(fbDel).catch(() => {})
+          }
+          render()
+        }
+      })
+      return
     }
     if (e.target.closest('[data-lead-again]')) { leadSent = false; leadStep = 1; leadDraft = emptyLeadDraft(); render(); return }
     const newDayBtn = e.target.closest('[data-new-day]')?.dataset.newDay
@@ -3622,14 +3870,28 @@ const panelScreens = (() => {
     }
     const lDelete = e.target.closest('[data-lead-delete]')?.dataset.leadDelete
     if (lDelete) {
-      platformConfig.deleteLead(lDelete)
-      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
-        supabaseAdapter.deleteLead(lDelete).catch(() => {})
-      }
-      render(); return
+      requireAdminPassword({
+        title: 'Excluir lead comercial',
+        desc: 'O cadastro desta empresa interessada será removido definitivamente.',
+        confirmLabel: 'Excluir lead com senha',
+        onVerified: () => {
+          platformConfig.deleteLead(lDelete)
+          if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+            supabaseAdapter.deleteLead(lDelete).catch(() => {})
+          }
+          render()
+        }
+      })
+      return
     }
     if (e.target.closest('[data-admin-action="reset"]')) {
-      platformConfig.resetAll()
+      requireAdminPassword({
+        title: 'Restaurar configurações padrão',
+        desc: 'Isso restaura todas as alterações locais deste navegador para o padrão original.',
+        confirmLabel: 'Restaurar com senha',
+        onVerified: () => platformConfig.resetAll()
+      })
+      return
     }
   })
 
@@ -3686,6 +3948,35 @@ const panelScreens = (() => {
 
   document.addEventListener('submit', e => {
     const form = e.target
+    if (form.id === 'adminPwdConfirmForm') {
+      e.preventDefault()
+      const errEl = document.getElementById('adminPwdErr')
+      const pwd = form.elements.adminPassword?.value || ''
+      const pending = pendingAdminPwdAction
+      if (!pending?.onVerified || !pending?.email) {
+        if (errEl) { errEl.hidden = false; errEl.textContent = 'Sessão expirada. Entre novamente.' }
+        return
+      }
+      const btn = form.querySelector('button[type="submit"]')
+      if (btn) { btn.disabled = true; btn.textContent = 'Validando senha…' }
+      supabaseAdapter.verifyOwnPassword(pending.email, pwd).then(ok => {
+        if (!ok) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Confirmar com senha' }
+          if (errEl) { errEl.hidden = false; errEl.textContent = 'Senha incorreta. Tente novamente.' }
+          form.classList.remove('admPwdShake'); void form.offsetWidth; form.classList.add('admPwdShake')
+          form.elements.adminPassword.value = ''
+          form.elements.adminPassword.focus()
+          return
+        }
+        pendingAdminPwdAction = null
+        dialog.close()
+        pending.onVerified()
+      }).catch(() => {
+        if (btn) { btn.disabled = false; btn.textContent = 'Confirmar com senha' }
+        if (errEl) { errEl.hidden = false; errEl.textContent = 'Não foi possível validar a senha agora.' }
+      })
+      return
+    }
     if (form.id === 'adminCorpVisibilityForm') {
       e.preventDefault()
       const show_plans_on_site = !!form.elements.show_plans_on_site.checked
@@ -3925,9 +4216,14 @@ const panelScreens = (() => {
       supabaseAdapter.sendAdminPush(payload).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.broadcast) pushList.unshift(res.broadcast)
+        if (typeof res?.vapid_configured === 'boolean') pushStatus.vapid_configured = res.vapid_configured
+        if (typeof res?.subscriptions_count === 'number') pushStatus.subscriptions_count = res.subscriptions_count
         pushLoaded = true; pushError = ''
         form.reset()
-        notice('Aviso enviado! 🔔', `<p>${escapeHTML(res?.note || 'Notificação publicada para os clientes.')}</p>`)
+        adminSuccessFx({
+          title: 'Notificação disparada!',
+          subtitle: res?.note || 'Aviso publicado com sucesso para os clientes.'
+        })
         render()
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
@@ -4100,7 +4396,12 @@ const panelScreens = (() => {
             target: isCorp ? payload.company_name : payload.store_name,
             max_seats: payload.max_seats || null
           })
-          notice(isCorp ? 'Conta Empresarial criada! 🏢' : 'Login do Lojista criado! 🏪', isCorp
+          adminSuccessFx({
+            title: isCorp ? 'Conta Empresarial criada!' : 'Login do Lojista criado!',
+            subtitle: isCorp ? `${payload.company_name} · ${payload.max_seats} vagas liberadas` : `${payload.store_name} · ${payload.email}`,
+            highlightId: res.user_id
+          })
+          notice(isCorp ? 'Conta Empresarial criada!' : 'Login do Lojista criado!', isCorp
             ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong><br>Modo de acesso: <strong>Nominal por CPF (código individual único por funcionário)</strong></p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada funcionário com Nome, CPF e E-mail.</p>`
             : (sendInvite
               ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
@@ -4331,6 +4632,7 @@ const panelScreens = (() => {
         ]).catch(err => console.warn('Supabase plans update:', err.message))
       }
       notice('Regras salvas', '<p>Os valores, o 1º cupom grátis e o limite mensal de cupons foram atualizados.</p>')
+      adminSuccessFx({ title: 'Regras e preços salvos!', subtitle: 'Atualizados no painel e no site.' })
       render()
     } else if (form.id === 'adminHeroForm') {
       e.preventDefault()
@@ -4366,6 +4668,7 @@ const panelScreens = (() => {
         adminTab = 'stores'
         adminSelectedStore = created.name
         notice('Loja adicionada', `<p><strong>${escapeHTML(created.name)}</strong> foi cadastrada e já aparece na lista de lojas.</p>`)
+        adminSuccessFx({ title: 'Loja cadastrada!', subtitle: `${created.name} já aparece na sua lista.` })
         render()
       } else {
         notice('Nome já cadastrado', '<p>Já existe uma loja com esse nome.</p>')

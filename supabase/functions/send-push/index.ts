@@ -1,10 +1,11 @@
-// Supabase Edge Function: send-push
+// Supabase Edge Function: send-push (v2 — Web Push Real com VAPID RFC 8292 + AES-128-GCM RFC 8291)
 // Configure Verify JWT = OFF (valida JWT ES256 internamente via sb.auth.getUser(jwt)).
-// Secrets opcionais para Web Push em segundo plano fechado: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
+// Secrets necessários no Supabase: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const ALLOWED_ORIGINS = new Set([
   'https://novaes-admweb.vercel.app',
+  'https://novaes-connect.vercel.app',
   'http://127.0.0.1:4173',
   'http://localhost:4173',
   'http://127.0.0.1:4174',
@@ -21,6 +22,147 @@ function corsHeaders(req: Request) {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Content-Type': 'application/json'
   }
+}
+
+const enc = new TextEncoder()
+
+function b64uToBytes(b64u: string): Uint8Array {
+  const pad = '='.repeat((4 - (b64u.length % 4)) % 4)
+  const bin = atob((b64u + pad).replace(/-/g, '+').replace(/_/g, '/'))
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+function bytesToB64u(bytes: Uint8Array): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function concat(...arrays: Uint8Array[]): Uint8Array {
+  const len = arrays.reduce((s, a) => s + a.length, 0)
+  const out = new Uint8Array(len)
+  let off = 0
+  for (const a of arrays) { out.set(a, off); off += a.length }
+  return out
+}
+
+async function hmacSha256(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, data))
+}
+
+async function hkdfExtract(salt: Uint8Array, ikm: Uint8Array): Promise<Uint8Array> {
+  return hmacSha256(salt.length ? salt : new Uint8Array(32), ikm)
+}
+
+async function hkdfExpand(prk: Uint8Array, info: Uint8Array, len: number): Promise<Uint8Array> {
+  const t = await hmacSha256(prk, concat(info, new Uint8Array([1])))
+  return t.slice(0, len)
+}
+
+function derToRawSig(sig: Uint8Array): Uint8Array {
+  if (sig.length === 64) return sig
+  let off = 2
+  if (sig[off] !== 2) throw new Error('Invalid DER signature')
+  off++
+  const rLen = sig[off++]
+  let r = sig.slice(off, off + rLen)
+  off += rLen
+  if (sig[off] !== 2) throw new Error('Invalid DER signature')
+  off++
+  const sLen = sig[off++]
+  let s = sig.slice(off, off + sLen)
+  while (r.length > 32 && r[0] === 0) r = r.slice(1)
+  while (s.length > 32 && s[0] === 0) s = s.slice(1)
+  const out = new Uint8Array(64)
+  out.set(r, 32 - r.length)
+  out.set(s, 64 - s.length)
+  return out
+}
+
+async function createVapidAuthHeader(endpoint: string, pubB64u: string, privB64u: string, subject: string): Promise<string> {
+  const aud = new URL(endpoint).origin
+  const exp = Math.floor(Date.now() / 1000) + 12 * 3600
+  const pubRaw = b64uToBytes(pubB64u)
+  const x = bytesToB64u(pubRaw.slice(1, 33))
+  const y = bytesToB64u(pubRaw.slice(33, 65))
+
+  const signingKey = await crypto.subtle.importKey(
+    'jwk',
+    { kty: 'EC', crv: 'P-256', x, y, d: privB64u, ext: true },
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign']
+  )
+
+  const headerB64 = bytesToB64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })))
+  const payloadB64 = bytesToB64u(enc.encode(JSON.stringify({ aud, exp, sub: subject })))
+  const input = enc.encode(`${headerB64}.${payloadB64}`)
+  const sigBytes = derToRawSig(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signingKey, input)))
+  const jwt = `${headerB64}.${payloadB64}.${bytesToB64u(sigBytes)}`
+  return `vapid t=${jwt}, k=${pubB64u}`
+}
+
+async function encryptWebPushPayload(payloadText: string, uaPubB64u: string, authB64u: string): Promise<Uint8Array> {
+  const uaPubRaw = b64uToBytes(uaPubB64u)
+  const authSecret = b64uToBytes(authB64u)
+
+  const uaPubKey = await crypto.subtle.importKey(
+    'raw', uaPubRaw, { name: 'ECDH', namedCurve: 'P-256' }, false, []
+  )
+  const localKeyPair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']
+  )
+  const asPubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', localKeyPair.publicKey))
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: 'ECDH', public: uaPubKey }, localKeyPair.privateKey, 256
+  ))
+
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const prkKey = await hkdfExtract(authSecret, ecdhSecret)
+  const keyInfo = concat(enc.encode('WebPush: info\0'), uaPubRaw, asPubRaw)
+  const ikm = await hkdfExpand(prkKey, keyInfo, 32)
+  const prk = await hkdfExtract(salt, ikm)
+  const cek = await hkdfExpand(prk, enc.encode('Content-Encoding: aes128gcm\0'), 16)
+  const nonce = await hkdfExpand(prk, enc.encode('Content-Encoding: nonce\0'), 12)
+
+  const aesKey = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt'])
+  const plaintext = concat(enc.encode(payloadText), new Uint8Array([2]))
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, plaintext))
+
+  // Header RFC 8188: salt(16) + rs(4 big-endian = 4096) + idlen(1 = 65) + keyid(65)
+  const header = new Uint8Array(16 + 4 + 1 + asPubRaw.length)
+  header.set(salt, 0)
+  new DataView(header.buffer).setUint32(16, 4096, false)
+  header[20] = asPubRaw.length
+  header.set(asPubRaw, 21)
+
+  return concat(header, ciphertext)
+}
+
+async function sendSinglePush(
+  sub: { id: string; endpoint: string; p256dh: string; auth: string },
+  payloadJson: string,
+  vapidPub: string,
+  vapidPriv: string,
+  vapidSub: string
+): Promise<{ ok: boolean; status: number; gone?: boolean }> {
+  const authHeader = await createVapidAuthHeader(sub.endpoint, vapidPub, vapidPriv, vapidSub)
+  const body = await encryptWebPushPayload(payloadJson, sub.p256dh, sub.auth)
+  const res = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      'Authorization': authHeader,
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
+      'TTL': '86400',
+      'Urgency': 'high'
+    },
+    body
+  })
+  return { ok: res.ok, status: res.status, gone: res.status === 404 || res.status === 410 }
 }
 
 Deno.serve(async (req: Request) => {
@@ -52,8 +194,25 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers })
   }
 
-  let body: { title?: string; body?: string; target_url?: string; kind?: string } = {}
+  let body: { action?: string; title?: string; body?: string; target_url?: string; kind?: string } = {}
   try { body = await req.json() } catch { return new Response(JSON.stringify({ error: 'JSON inválido' }), { status: 400, headers }) }
+
+  const vapidPub = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim()
+  const vapidPriv = (Deno.env.get('VAPID_PRIVATE_KEY') || '').trim()
+  const vapidSub = (Deno.env.get('VAPID_SUBJECT') || 'mailto:novaesweb@gmail.com').trim()
+  const vapidReady = Boolean(vapidPub && vapidPriv)
+
+  // Consulta rápida de status VAPID + total de aparelhos inscritos
+  if (body.action === 'status') {
+    const { count: subsCount } = await sb
+      .from('push_subscriptions')
+      .select('id', { count: 'exact', head: true })
+    return new Response(JSON.stringify({
+      ok: true,
+      vapid_configured: vapidReady,
+      subscriptions_count: subsCount || 0
+    }), { status: 200, headers })
+  }
 
   const title = String(body.title || '').trim().slice(0, 120)
   const message = String(body.body || '').trim().slice(0, 320)
@@ -75,16 +234,54 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ error: insErr.message }), { status: 500, headers })
   }
 
-  const { count: subsCount } = await sb
+  const { data: subs } = await sb
     .from('push_subscriptions')
-    .select('id', { count: 'exact', head: true })
+    .select('id, endpoint, p256dh, auth')
+
+  const subList = Array.isArray(subs) ? subs : []
+  let sentCount = 0
+  let failedCount = 0
+  const goneIds: string[] = []
+
+  if (vapidReady && subList.length > 0) {
+    const payloadJson = JSON.stringify({
+      title,
+      body: message,
+      url: '/' + targetUrl,
+      icon: 'assets/icon-192.png',
+      badge: 'assets/icon-192.png',
+      tag: 'novaes-bc-' + saved.id
+    })
+
+    const results = await Promise.allSettled(
+      subList.map(s => sendSinglePush(s, payloadJson, vapidPub, vapidPriv, vapidSub))
+    )
+    results.forEach((r, idx) => {
+      if (r.status === 'fulfilled' && r.value.ok) {
+        sentCount++
+      } else {
+        failedCount++
+        if (r.status === 'fulfilled' && r.value.gone) goneIds.push(subList[idx].id)
+      }
+    })
+    if (goneIds.length) {
+      await sb.from('push_subscriptions').delete().in('id', goneIds)
+    }
+    await sb.from('push_broadcasts').update({ sent_count: sentCount, failed_count: failedCount }).eq('id', saved.id)
+  }
 
   return new Response(JSON.stringify({
     ok: true,
-    broadcast: saved,
-    subscriptions_count: subsCount || 0,
-    note: Deno.env.get('VAPID_PUBLIC_KEY')
-      ? 'Broadcast salvo e pronto para envio Web Push.'
-      : 'Broadcast salvo! Clientes com o app aberto/minimizado recebem na hora. Configure VAPID keys para acordar celulares com navegador fechado.'
+    vapid_configured: vapidReady,
+    broadcast: { ...saved, sent_count: sentCount, failed_count: failedCount },
+    subscriptions_count: subList.length,
+    sent_count: sentCount,
+    failed_count: failedCount,
+    removed_count: goneIds.length,
+    note: vapidReady
+      ? (subList.length > 0
+          ? `Push VAPID enviado para ${sentCount} de ${subList.length} aparelho(s) inscrito(s)!`
+          : 'Aviso publicado com VAPID ativo! Assim que clientes aceitarem as notificações, receberão mesmo com o app fechado.')
+      : 'Aviso salvo! Configure as chaves VAPID nos Secrets do Supabase para acordar celulares fechados.'
   }), { status: 200, headers })
 })

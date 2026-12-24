@@ -3,7 +3,8 @@
 // NUNCA coloque a service_role key ou senha do Postgres aqui.
 window.NOVAES_SUPABASE_CONFIG = {
   url: 'https://dlwmieuyezqnwdqvajrb.supabase.co',
-  anonKey: 'sb_publishable_Xn0Qw_MCQ6vt0CV7Q1UIfw_242EcdWu'
+  anonKey: 'sb_publishable_Xn0Qw_MCQ6vt0CV7Q1UIfw_242EcdWu',
+  vapidPublicKey: 'BBgHb7SMYsbUZk-VgxmrCdX5Rl7zTqgPoZyMl0oO0miL_Ch084V__5CaxRjzRRR_hBsrgAL2AwljPrBeHIeVieE'
 }
 
 const supabaseAdapter = (() => {
@@ -514,6 +515,46 @@ const supabaseAdapter = (() => {
     } catch {
       return []
     }
+  }
+
+  async function verifyOwnPassword(email, password) {
+    const cleanEmail = String(email || '').trim().toLowerCase()
+    const pwd = String(password || '')
+    if (!cleanEmail || !pwd) return false
+    const res = await fetch(`${baseUrl()}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { apikey: cfg.anonKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, password: pwd })
+    })
+    return res.ok
+  }
+
+  async function registerPushSubscription({ endpoint, p256dh, auth, userAgent }) {
+    return request('/rest/v1/rpc/register_push_subscription', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_endpoint: endpoint,
+        p_p256dh: p256dh,
+        p_auth: auth,
+        p_user_agent: String(userAgent || '').slice(0, 240)
+      })
+    })
+  }
+
+  async function checkPushStatus() {
+    const auth = getAuthSession()
+    if (!isConfigured() || !auth?.access_token) return null
+    const res = await fetch(`${baseUrl()}/functions/v1/send-push`, {
+      method: 'POST',
+      headers: {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ action: 'status' })
+    })
+    const data = await res.json().catch(() => null)
+    return res.ok ? data : null
   }
 
   async function sendAdminPush({ title, body, target_url = '#avisos', kind = 'offers' }) {
@@ -1037,7 +1078,10 @@ const supabaseAdapter = (() => {
     issueWalletPass,
     manageSubscription,
     fetchPushBroadcasts,
+    registerPushSubscription,
+    checkPushStatus,
     sendAdminPush,
+    verifyOwnPassword,
     getReferralSettings,
     getMyReferralDashboard,
     applyReferralCode,
