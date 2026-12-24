@@ -609,6 +609,7 @@ const panelScreens = (() => {
   let leadSent = false
   let bizAccounts = []
   let bizAccountsLoaded = false
+  let bizAccountsLoading = false
   let bizAccountsError = ''
   let ruleAcceptMap = {}
   let lgpdRequests = []
@@ -2377,7 +2378,8 @@ const panelScreens = (() => {
           </div>
           ${emps.length > 3 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar funcionário por nome ou e-mail…" style="margin-bottom:10px">` : ''}
           ${filteredEmps.length ? `<div class="pnRefList">${filteredEmps.map(emp => {
-            const since = emp.joined_at ? new Date(emp.joined_at).toLocaleDateString('pt-BR') : ''
+            const rawSince = emp.joined_at || emp.created_at
+            const since = rawSince ? new Date(rawSince).toLocaleDateString('pt-BR') : ''
             return `<div class="pnRefRow" style="gap:10px">
               <div class="pnGrow">
                 <strong>${escapeHTML(emp.full_name || emp.email)}</strong>
@@ -3930,6 +3932,7 @@ const panelScreens = (() => {
         .then(res => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
+          if (isCorp) adminBizSendInvite = false
           bizAccounts = bizAccounts.filter(a => a.user_id !== res.user_id)
           bizAccounts.unshift({
             user_id: res.user_id,

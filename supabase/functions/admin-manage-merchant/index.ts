@@ -135,6 +135,7 @@ Deno.serve(async (req) => {
 
       // Localiza ou cria a conta do funcionário no site de clientes
       let empUid = ''
+      let createdNewUser = false
       const { data: exProf } = await sb.from('profiles').select('id').ilike('email', empEmail).limit(1).maybeSingle()
       if (exProf?.id) {
         empUid = exProf.id
@@ -154,6 +155,7 @@ Deno.serve(async (req) => {
           })
           if (crErr) return json({ error: crErr.message }, 400)
           empUid = created.user.id
+          createdNewUser = true
         }
         await sb.from('profiles').upsert({ id: empUid, full_name: empName, email: empEmail })
       }
@@ -198,6 +200,7 @@ Deno.serve(async (req) => {
 
       return json({
         ok: true,
+        created_new_user: createdNewUser,
         seats_used: (recheckUsed || 0) + 1,
         max_seats: comp.max_seats,
         employee: { user_id: empUid, full_name: empName, email: empEmail }
@@ -210,11 +213,21 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'list') {
+      // Garante que qualquer empresa existente em corporate_accounts também tenha role = 'business'
+      const { data: preCorps } = await sb.from('corporate_accounts').select('owner_user_id')
+      if (Array.isArray(preCorps) && preCorps.length) {
+        for (const row of preCorps) {
+          if (row?.owner_user_id) {
+            await sb.from('user_roles').upsert({ user_id: row.owner_user_id, role: 'business' }, { onConflict: 'user_id,role' })
+          }
+        }
+      }
+
       const { data: bizRoles, error } = await sb
         .from('user_roles')
         .select('user_id, profiles(id, full_name, email, created_at)')
         .eq('role', 'business')
-      if (error) return json({ error: error.message }, 400)
+      if (error) return json({ error: 'Falha ao listar acessos: ' + error.message }, 400)
 
       const [{ data: meta }, { data: corps }, { data: corpMembers }] = await Promise.all([
         sb.from('business_account_links').select('user_id, store_name, active'),
@@ -274,13 +287,17 @@ Deno.serve(async (req) => {
         return json({ error: 'Informe o nome da empresa contratante.' }, 400)
       }
 
-      // Verifica se já existe conta com este e-mail
+      // Verifica se já existe conta com este e-mail (em profiles OU auth.users)
       let uid = ''
       const { data: exProf } = await sb.from('profiles').select('id').ilike('email', email).limit(1).maybeSingle()
-      if (exProf?.id) {
-        uid = exProf.id
+      const authHit = exProf?.id ? null : await findAuthUserByEmail(sb, email)
+      if (exProf?.id || authHit?.id) {
+        uid = exProf?.id || authHit.id
         if (!sendInvite && password.length >= 6) {
-          await sb.auth.admin.updateUserById(uid, { password })
+          const { error: upErr } = await sb.auth.admin.updateUserById(uid, { password, email_confirm: true })
+          if (upErr) return json({ error: upErr.message }, 400)
+        } else if (sendInvite) {
+          await sb.auth.resetPasswordForEmail(email, { redirectTo }).catch(() => {})
         }
       } else {
         if (!sendInvite && password.length < 6) {
@@ -305,8 +322,11 @@ Deno.serve(async (req) => {
         }
       }
 
-      await sb.from('profiles').upsert({ id: uid, full_name: fullName, email })
-      await sb.from('user_roles').upsert({ user_id: uid, role: 'business' })
+      const { error: profErr } = await sb.from('profiles').upsert({ id: uid, full_name: fullName, email }, { onConflict: 'id' })
+      if (profErr) return json({ error: 'Não foi possível salvar o perfil: ' + profErr.message }, 400)
+
+      const { error: roleErr } = await sb.from('user_roles').upsert({ user_id: uid, role: 'business' }, { onConflict: 'user_id,role' })
+      if (roleErr) return json({ error: 'Não foi possível atribuir acesso ao portal: ' + roleErr.message }, 400)
 
       if (accountType === 'corporate') {
         // Garante que NÃO tenha vínculo de loja se for criado apenas como Empresarial
@@ -322,11 +342,14 @@ Deno.serve(async (req) => {
           ? new Date(Date.now() + 365 * 50 * 86400000).toISOString()
           : new Date(Date.now() + days * 86400000).toISOString()
 
+        const desiredPlan = maxSeats <= 10 ? 'corporate_10' : maxSeats <= 30 ? 'corporate_30' : 'corporate_100'
+        const { data: planRow } = await sb.from('plans').select('code').eq('code', desiredPlan).maybeSingle()
+
         const { data: savedCorp, error: corpErr } = await sb.from('corporate_accounts').upsert({
           ...(exCorp?.id ? { id: exCorp.id } : {}),
           company_name: companyName,
           owner_user_id: uid,
-          plan_code: maxSeats <= 10 ? 'corporate_10' : maxSeats <= 30 ? 'corporate_30' : 'corporate_100',
+          plan_code: planRow?.code || null,
           max_seats: maxSeats,
           access_code: accessCode,
           status: 'active',

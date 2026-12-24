@@ -10,7 +10,7 @@ if (!valid.includes(target)) {
 }
 
 const outDir = join('dist', target)
-rmSync(outDir, { recursive: true, force: true })
+try { rmSync(outDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 80 }) } catch {}
 mkdirSync(outDir, { recursive: true })
 
 // Arquivos de código compartilhados
