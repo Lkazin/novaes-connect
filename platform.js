@@ -1933,10 +1933,10 @@ const panelScreens = (() => {
           <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-approvals>${adminApprovalsLoaded?'Atualizar fila':'Carregar fila'}</button>
         </div>
         <p class="pnHint">Tudo que uma loja publicar ou alterar aparece aqui antes de ir ao ar. Você pode <strong>Aprovar</strong>, <strong>Pedir ajustes</strong> (escolhendo o que o lojista deve trocar) ou <strong>Recusar</strong>.</p>
-        <div class="pnToolbar" style="margin:10px 0 12px;flex-direction:column;align-items:stretch">
-          <input type="search" id="adminApprovalSearch" placeholder="Pesquisar loja (ex.: Pizza Fogo), título ou e-mail…" value="${escapeHTML(adminApprovalSearch)}" style="width:100%">
-          <div class="pnChips" style="margin:6px 0 0">${apvChips}</div>
+        <div class="pnSearchRow" style="margin:12px 0 10px">
+          <label class="pnSearchBox">${icon('search')}<input type="search" id="adminApprovalSearch" placeholder="Pesquisar loja (ex.: Pizza Fogo), título ou e-mail…" value="${escapeHTML(adminApprovalSearch)}"></label>
         </div>
+        <div class="pnFilterBar" style="margin-bottom:14px">${apvChips}</div>
         ${filteredSubs.length ? `<div class="pnApvList">${filteredSubs.map(sub => {
           const p = sub.payload || {}
           const prev = sub.previous_payload || null
