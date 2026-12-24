@@ -477,6 +477,7 @@ Deno.serve(async (req) => {
       }, { onConflict: 'owner_user_id' })
     }
 
+    const expiresAtIso = new Date(Date.now() + 5 * 60 * 1000).toISOString()
     const { data: savedPayment } = await sb.from('payments').insert({
       user_id: user.id,
       plan_code: plan.code,
@@ -489,7 +490,8 @@ Deno.serve(async (req) => {
       invoice_url: firstPay?.invoiceUrl || null,
       pix_qr_code: pixQrCode || null,
       pix_payload: pixPayload || null,
-      due_date: firstPay?.dueDate || today
+      due_date: firstPay?.dueDate || today,
+      expires_at: expiresAtIso
     }).select().single()
 
     await sb.from('audit_logs').insert({
@@ -513,7 +515,8 @@ Deno.serve(async (req) => {
       invoice_url: firstPay?.invoiceUrl || null,
       pix_qr_code: pixQrCode || null,
       pix_payload: pixPayload || null,
-      due_date: firstPay?.dueDate || today
+      due_date: firstPay?.dueDate || today,
+      expires_at: expiresAtIso
     })
   } catch (err: any) {
     return json({ error: err?.message || 'Erro ao criar cobrança no Asaas.' }, 400)

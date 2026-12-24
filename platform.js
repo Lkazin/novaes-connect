@@ -778,8 +778,63 @@ const panelScreens = (() => {
   let corpPartnerInvoices = []
   let corpPartnerInvoicesLoaded = false
   let partnerPayTimer = null
+  let partnerCountdownTimer = null
+  let finFilter = 'all' // all | corporate | store_vip | consumer
+  let finSearch = ''
   function stopPartnerPayPolling() {
     if (partnerPayTimer) { clearInterval(partnerPayTimer); partnerPayTimer = null }
+    if (partnerCountdownTimer) { clearInterval(partnerCountdownTimer); partnerCountdownTimer = null }
+  }
+  function fmtMonthBr(isoOrYm) {
+    if (!isoOrYm) return '—'
+    const months = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']
+    const s = String(isoOrYm)
+    if (/^\d{4}-\d{2}/.test(s)) {
+      const [y, m] = s.slice(0, 7).split('-')
+      return `${months[Math.max(0, Number(m) - 1)] || m}/${y}`
+    }
+    const d = new Date(s)
+    return Number.isNaN(d.getTime()) ? s : `${months[d.getMonth()]}/${d.getFullYear()}`
+  }
+  function openReceiptModal(rec) {
+    if (!rec) return
+    const isPaid = rec.status === 'confirmed' || rec.status === 'paid'
+    const statusTxt = isPaid ? '✓ PAGA / CONFIRMADA' : rec.status === 'overdue' ? 'VENCIDA' : rec.status === 'refunded' ? 'ESTORNADA' : 'AGUARDANDO PGTO'
+    const statusCls = isPaid ? 'pnActive' : rec.status === 'overdue' ? 'pnPaused' : 'pnLeadNew'
+    const asaasId = rec.asaas_payment_id || rec.id || '—'
+    const paidDt = rec.paid_at ? new Date(rec.paid_at).toLocaleString('pt-BR') : '—'
+    const createdDt = rec.created_at ? new Date(rec.created_at).toLocaleString('pt-BR') : '—'
+    notice('Fatura / Comprovante', `
+      <div class="pnReceipt" id="pnReceiptPrintArea">
+        <div class="pnReceiptHead">
+          <div>
+            <small>NOVAESWEB · NOVAES CONNECT</small>
+            <h3>Comprovante de Pagamento</h3>
+          </div>
+          <span class="pnPill ${statusCls}">${statusTxt}</span>
+        </div>
+        <div class="pnReceiptAmount">
+          <small>Valor ${isPaid ? 'pago' : 'da fatura'}</small>
+          <strong>${money((rec.amount_cents||0)/100)}</strong>
+        </div>
+        <dl class="pnReceiptGrid">
+          <div><dt>Pagador</dt><dd>${escapeHTML(rec.payer_name || rec.user_email || '—')}</dd></div>
+          <div><dt>E-mail</dt><dd>${escapeHTML(rec.payer_email || rec.user_email || '—')}</dd></div>
+          <div><dt>Categoria</dt><dd>${escapeHTML(rec.kind_label || 'Plano Individual')}</dd></div>
+          <div><dt>Competência</dt><dd>${escapeHTML(fmtMonthBr(rec.billing_month || rec.paid_at || rec.created_at))}</dd></div>
+          <div><dt>Forma</dt><dd>${rec.billing_type === 'CREDIT_CARD' ? 'Cartão de crédito' : 'Pix'}</dd></div>
+          <div><dt>Detalhes</dt><dd>${escapeHTML(rec.detail || rec.plan_code || '—')}</dd></div>
+          <div><dt>Emitida em</dt><dd>${escapeHTML(createdDt)}</dd></div>
+          <div><dt>Confirmada em</dt><dd>${escapeHTML(paidDt)}</dd></div>
+          <div style="grid-column:1/-1"><dt>Código / ID Asaas</dt><dd><code>${escapeHTML(asaasId)}</code></dd></div>
+        </dl>
+        <p class="pnReceiptFoot">Dados puxados diretamente do banco oficial Novaes Connect / Asaas. Este comprovante pode ser salvo em PDF.</p>
+      </div>
+      <div class="pnReceiptActions">
+        <button type="button" class="pnBtn pnBtnGreen pnNoMargin" data-print-receipt>Imprimir / Salvar PDF</button>
+        <button type="button" class="pnBtnGhost pnNoMargin" data-copy-text="${escapeHTML(asaasId)}">Copiar ID</button>
+        ${rec.invoice_url ? `<a class="pnBtnGhost pnNoMargin" href="${escapeHTML(rec.invoice_url)}" target="_blank" rel="noopener noreferrer">Abrir no Asaas</a>` : ''}
+      </div>`)
   }
   function loadAdminPartnerInvoices(silent = false) {
     if (adminPartnerInvoicesLoading || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listPartnerMonthlyInvoices) return
@@ -829,6 +884,7 @@ const panelScreens = (() => {
         </div>
         <b class="pnInvAmt">${money((inv.amount_cents||0)/100)}</b>
         <span class="pnPill ${sm.cls}">${sm.label}</span>
+        <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-view-receipt-inv="${escapeHTML(inv.id)}">Comprovante</button>
         ${inv.status === 'pending' && inv.asaas_invoice_url ? `<a class="pnBtnGhost pnBtnXs pnNoMargin" href="${escapeHTML(inv.asaas_invoice_url)}" target="_blank" rel="noopener noreferrer">Abrir</a>` : ''}
         ${inv.status === 'pending' ? `<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-verify-partner-inv="${escapeHTML(inv.id)}">Verificar</button>` : ''}
       </div>`
@@ -2493,60 +2549,161 @@ const panelScreens = (() => {
         </aside>
       </div>`
     } else if (adminTab === 'finance') {
+      if (!adminBillingLoaded && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+        setTimeout(() => {
+          if (!adminBillingLoaded) {
+            supabaseAdapter.getAdminBillingOverview().then(r => { if (r?.ok) { adminBilling = r; adminBillingLoaded = true; render() } }).catch(() => {})
+          }
+          if (!adminPartnerInvoicesLoaded && !adminPartnerInvoicesLoading) loadAdminPartnerInvoices(false)
+        }, 40)
+      } else if (!adminPartnerInvoicesLoaded && !adminPartnerInvoicesLoading) {
+        setTimeout(() => loadAdminPartnerInvoices(false), 40)
+      }
       const b = adminBilling || { confirmed_cents: 0, pending_cents: 0, overdue_cents: 0, refunded_cents: 0, active_subscriptions: 0, partner_sales_cents: 0, partner_discounts_cents: 0, payments: [] }
-      const payStatusLbl = { pending:'Pendente', confirmed:'Pago', overdue:'Atrasado', refunded:'Estornado', canceled:'Cancelado' }
-      const payList = Array.isArray(b.payments) ? b.payments : []
+      const isFreshPending = row => {
+        if (row.status !== 'pending') return false
+        const exp = row.expires_at ? new Date(row.expires_at).getTime() : (row.created_at ? new Date(row.created_at).getTime() + 5 * 60000 : Date.now() + 5 * 60000)
+        return exp > Date.now()
+      }
+      const normStatus = s => (s === 'confirmed' || s === 'paid') ? 'paid' : s
+      const allRecords = []
+      ;(Array.isArray(b.payments) ? b.payments : []).forEach(p => {
+        if (p.status === 'expired') return
+        if (p.status === 'pending' && !isFreshPending(p)) return
+        allRecords.push({
+          id: p.id,
+          source: 'consumer',
+          payer_key: 'user:' + (p.user_id || p.user_email || p.id),
+          payer_name: p.user_name || p.user_email || 'Cliente',
+          payer_email: p.user_email || '',
+          kind_label: 'Plano Individual',
+          detail: p.plan_code || 'Mensal',
+          billing_month: (p.paid_at || p.created_at || '').slice(0, 7),
+          billing_type: p.billing_type || 'PIX',
+          amount_cents: Number(p.amount_cents || 0),
+          status: normStatus(p.status),
+          asaas_payment_id: p.asaas_payment_id || '',
+          invoice_url: p.invoice_url || '',
+          created_at: p.created_at,
+          paid_at: p.paid_at
+        })
+      })
+      ;(Array.isArray(adminPartnerInvoices) ? adminPartnerInvoices : []).forEach(inv => {
+        if (inv.status === 'expired') return
+        if (inv.status === 'pending' && !isFreshPending(inv)) return
+        const isVip = inv.invoice_type === 'store_vip'
+        allRecords.push({
+          id: inv.id,
+          source: isVip ? 'store_vip' : 'corporate',
+          payer_key: isVip ? ('vip:' + (inv.store_name||'').toLowerCase()) : ('corp:' + (inv.company_id||inv.id)),
+          payer_name: isVip ? (inv.store_name || 'Loja VIP') : 'Empresa (RH)',
+          payer_email: '',
+          kind_label: isVip ? 'Loja · Meus Clientes VIP' : 'Empresa · Plano RH',
+          detail: `${Number(inv.seats_count||0)} vagas × ${money((inv.unit_price_cents||0)/100)}`,
+          billing_month: inv.billing_month || (inv.paid_at || inv.created_at || '').slice(0, 7),
+          billing_type: inv.billing_type || 'PIX',
+          amount_cents: Number(inv.amount_cents || 0),
+          status: normStatus(inv.status),
+          asaas_payment_id: inv.asaas_payment_id || '',
+          invoice_url: inv.asaas_invoice_url || '',
+          created_at: inv.created_at,
+          paid_at: inv.paid_at
+        })
+      })
+      // Agrupa por pagador (quantos pagamentos pagos + total pago + histórico mês a mês)
+      const q = normalize(finSearch.trim())
+      const filteredRecs = allRecords.filter(r => {
+        if (finFilter !== 'all' && r.source !== finFilter) return false
+        if (!q) return true
+        return normalize(`${r.payer_name} ${r.payer_email} ${r.kind_label} ${r.billing_month} ${r.asaas_payment_id}`).includes(q)
+      })
+      const groupsMap = new Map()
+      filteredRecs.forEach(r => {
+        if (!groupsMap.has(r.payer_key)) {
+          groupsMap.set(r.payer_key, {
+            key: r.payer_key,
+            source: r.source,
+            name: r.payer_name,
+            email: r.payer_email,
+            kind: r.kind_label,
+            paid_count: 0,
+            paid_total_cents: 0,
+            pending_count: 0,
+            items: []
+          })
+        }
+        const g = groupsMap.get(r.payer_key)
+        g.items.push(r)
+        if (r.status === 'paid') { g.paid_count += 1; g.paid_total_cents += r.amount_cents }
+        if (r.status === 'pending') g.pending_count += 1
+      })
+      const groups = [...groupsMap.values()].sort((a, b2) => b2.paid_total_cents - a.paid_total_cents || b2.items.length - a.items.length)
+      const partnerPaidCents = adminPartnerInvoices.filter(i => i.status === 'paid').reduce((s, i) => s + Number(i.amount_cents || 0), 0)
+      const partnerPendingCents = adminPartnerInvoices.filter(isFreshPending).reduce((s, i) => s + Number(i.amount_cents || 0), 0)
+      const finChips = [
+        ['all', `Todos (${allRecords.length})`],
+        ['corporate', `Empresas (${allRecords.filter(r=>r.source==='corporate').length})`],
+        ['store_vip', `Lojas VIP (${allRecords.filter(r=>r.source==='store_vip').length})`],
+        ['consumer', `Clientes (${allRecords.filter(r=>r.source==='consumer').length})`]
+      ].map(([id, lbl]) => `<button type="button" data-fin-filter="${id}" aria-pressed="${finFilter===id}">${lbl}</button>`).join('')
       body = `<div class="pnStats">
-        <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (Asaas)</small><strong class="pnGreen">${money((b.confirmed_cents||0)/100)}</strong><span>${b.active_subscriptions||0} assinantes ativos</span></div>
-        <div class="pnCard pnStatCard"><small>Pendente / a receber</small><strong>${money((b.pending_cents||0)/100)}</strong><span>atrasados: ${money((b.overdue_cents||0)/100)}</span></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (Asaas)</small><strong class="pnGreen">${money(((b.confirmed_cents||0)+partnerPaidCents)/100)}</strong><span>${b.active_subscriptions||0} assinantes ativos</span></div>
+        <div class="pnCard pnStatCard"><small>Pendente ativo (&lt; 5 min)</small><strong>${money(((b.pending_cents||0)+partnerPendingCents)/100)}</strong><span>expirados somem automaticamente</span></div>
         <div class="pnCard pnStatCard"><small>Vendas nas lojas parceiras</small><strong>${money((b.partner_sales_cents||0)/100)}</strong><span>100% pertence aos lojistas</span></div>
         <div class="pnCard pnStatCard"><small>Economia dos clientes</small><strong class="pnGreen">${money((b.partner_discounts_cents||0)/100)}</strong><span>estornos: ${money((b.refunded_cents||0)/100)}</span></div>
       </div>
-      <div class="pnSplit2">
-        <section class="pnCard pnNoMargin">
-          <div class="pnCardHead">
-            <h2>Pagamentos Asaas (${payList.length})</h2>
-            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-billing>${adminBillingLoaded?'Atualizar':'Carregar dados'}</button>
-          </div>
-          ${payList.length ? `<div class="pnRefList">${payList.map(p => `<div class="pnRefRow">
-            <div class="pnGrow">
-              <strong>${escapeHTML(p.user_email||'Associado')} · ${escapeHTML(p.billing_type)}</strong>
-              <small>${escapeHTML(p.plan_code)} · ${new Date(p.created_at).toLocaleString('pt-BR')}</small>
-            </div>
-            <div style="text-align:right">
-              <b>${money((p.amount_cents||0)/100)}</b><br>
-              <span class="pnPill ${p.status==='confirmed'?'pnActive':'pnPaused'}">${payStatusLbl[p.status]||p.status}</span>
-            </div>
-          </div>`).join('')}</div>` : `<p class="pnHint">${adminBillingLoaded?'Nenhum pagamento registrado no Asaas ainda.':'Clique em "Carregar dados" para ver receita real de assinaturas e vendas validadas.'}</p>`}
-        </section>
-        <section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Planos e Asaas</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
-          <div class="pnPlanRow">
-            <div><strong>1º Cupom Grátis</strong><small>${st.freeCouponsLimit>0?'Liberado com trava antifraude':'Desativado (só pago)'}</small></div>
-            <span class="pnPill ${st.freeCouponsLimit>0?'pnActive':'pnPaused'}">${st.freeCouponsLimit>0?'Ativo':'Off'}</span>
-          </div>
-          <div class="pnPlanRow">
-            <div><strong>Individual Mensal</strong><small>Recorrência mensal via Asaas</small></div>
-            <b class="pnGreen">${money(st.monthlyCents/100)}/mês</b>
-          </div>
-          <div class="pnPlanRow">
-            <div><strong>Individual Anual</strong><small>1 mês de economia</small></div>
-            <b>${money(st.annualCents/100)}/ano</b>
-          </div>
-          <p class="pnHint" style="margin-top:12px"><strong>Separação financeira:</strong> a mensalidade é 100% da NovaesWeb. O faturamento das lojas parceiras nunca entra como receita da plataforma.</p>
-          <p class="pnHint" style="margin-top:8px"><strong>Webhook Asaas:</strong><br><code style="word-break:break-all;font-size:11px">https://dlwmieuyezqnwdqvajrb.supabase.co/functions/v1/asaas-webhook</code></p>
-        </section>
-      </div>
       <section class="pnCard">
         <div class="pnCardHead">
-          <h2>Faturas Mensais (Empresas &amp; Lojas VIP)</h2>
-          <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-partner-invs>Atualizar faturas</button>
+          <h2>Pagamentos organizados por Pagador</h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-billing>${adminBillingLoaded?'Atualizar':'Carregar'}</button>
+            <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-partner-invs>Atualizar faturas</button>
+          </div>
         </div>
-        <p class="pnHint">Todas as faturas mensais geradas por <strong>Empresarial/RH</strong> e <strong>Lojistas (Meus Clientes VIP)</strong> pelo limite de vagas.</p>
-        ${(() => {
-          if (!adminPartnerInvoicesLoaded && !adminPartnerInvoicesLoading) setTimeout(() => loadAdminPartnerInvoices(false), 40)
-          return renderPartnerInvoicesHtml(adminPartnerInvoices)
-        })()}
+        <p class="pnHint">Clique em qualquer empresa, loja ou cliente para ver todos os meses pagos e abrir a <strong>Fatura / Comprovante oficial</strong> puxada do banco. Cobranças não pagas expiram em <strong>5 minutos</strong> e somem daqui.</p>
+        <div class="pnSearchRow" style="margin:12px 0 10px">
+          <label class="pnSearchBox">${icon('search')}<input type="search" id="adminFinSearch" placeholder="Pesquisar empresa, loja, cliente, e-mail ou mês (2026-12)…" value="${escapeHTML(finSearch)}"></label>
+        </div>
+        <div class="pnFilterBar" style="margin-bottom:14px">${finChips}</div>
+        ${groups.length ? `<div class="pnFinGroups">${groups.map(g => {
+          const ico = g.source === 'corporate' ? '🏢' : g.source === 'store_vip' ? '🏪' : '👤'
+          const last = g.items[0]
+          const lastMonth = last ? fmtMonthBr(last.billing_month || last.created_at) : '—'
+          return `<details class="pnFinGroup">
+            <summary class="pnFinGroupHead">
+              <div class="pnGrow">
+                <strong>${ico} ${escapeHTML(g.name)}</strong>
+                <small>${escapeHTML(g.kind)}${g.email?` · ${escapeHTML(g.email)}`:''} · Último: ${escapeHTML(lastMonth)}</small>
+              </div>
+              <span class="pnPill pnActive">${g.paid_count} ${g.paid_count===1?'pagamento':'pagamentos'}</span>
+              ${g.pending_count ? `<span class="pnPill pnLeadNew">${g.pending_count} pendente</span>` : ''}
+              <b class="pnGreen" style="font-size:15px">${money(g.paid_total_cents/100)}</b>
+            </summary>
+            <div class="pnFinGroupBody">
+              ${g.items.sort((x,y) => String(y.created_at||'').localeCompare(String(x.created_at||''))).map(r => {
+                const isPaid = r.status === 'paid'
+                const recJson = escapeHTML(JSON.stringify(r))
+                return `<button type="button" class="pnFinItemRow" data-open-receipt='${recJson}'>
+                  <div class="pnGrow" style="text-align:left">
+                    <strong>${escapeHTML(fmtMonthBr(r.billing_month || r.created_at))} · ${r.billing_type==='CREDIT_CARD'?'Cartão':'Pix'}</strong>
+                    <small>${escapeHTML(r.detail)} · ${new Date(r.paid_at||r.created_at).toLocaleString('pt-BR')}</small>
+                  </div>
+                  <b>${money(r.amount_cents/100)}</b>
+                  <span class="pnPill ${isPaid?'pnActive':r.status==='overdue'?'pnPaused':'pnLeadNew'}">${isPaid?'✓ Pago':r.status==='overdue'?'Vencida':'Aguardando'}</span>
+                  <span class="pnFinViewCta">Ver fatura →</span>
+                </button>`
+              }).join('')}
+            </div>
+          </details>`
+        }).join('')}</div>` : `<p class="pnHint">${adminBillingLoaded || adminPartnerInvoicesLoaded ? 'Nenhum pagamento ativo encontrado neste filtro.' : 'Carregando pagamentos do banco…'}</p>`}
+      </section>
+      <section class="pnCard">
+        <div class="pnCardHead"><h2>Planos e Asaas</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
+        <div class="pnGrid2">
+          <div class="pnPlanRow"><div><strong>Individual Mensal</strong><small>Recorrência via Asaas</small></div><b class="pnGreen">${money(st.monthlyCents/100)}/mês</b></div>
+          <div class="pnPlanRow"><div><strong>Individual Anual</strong><small>1 mês de economia</small></div><b>${money(st.annualCents/100)}/ano</b></div>
+        </div>
+        <p class="pnHint" style="margin-top:10px;margin-bottom:0"><strong>Webhook Asaas:</strong> <code style="word-break:break-all;font-size:11px">https://dlwmieuyezqnwdqvajrb.supabase.co/functions/v1/asaas-webhook</code></p>
       </section>`
     } else if (adminTab === 'referrals') {
       const statusLbl = { pending: 'Aguardando pgto', qualified: 'Confirmado', cancelled: 'Cancelado' }
@@ -4021,6 +4178,40 @@ const panelScreens = (() => {
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
+    const finFilterBtn = e.target.closest('[data-fin-filter]')?.dataset.finFilter
+    if (finFilterBtn) { finFilter = finFilterBtn; render(); return }
+    const openRecBtn = e.target.closest('[data-open-receipt]')
+    if (openRecBtn) {
+      try { openReceiptModal(JSON.parse(openRecBtn.dataset.openReceipt)) } catch {}
+      return
+    }
+    const viewRecInvId = e.target.closest('[data-view-receipt-inv]')?.dataset.viewReceiptInv
+    if (viewRecInvId) {
+      const inv = [...adminPartnerInvoices, ...bizPartnerInvoices, ...corpPartnerInvoices].find(i => i.id === viewRecInvId)
+      if (inv) {
+        const isVip = inv.invoice_type === 'store_vip'
+        openReceiptModal({
+          id: inv.id,
+          payer_name: isVip ? (inv.store_name || 'Loja VIP') : 'Empresa (RH)',
+          payer_email: getSession()?.email || '',
+          kind_label: isVip ? 'Loja · Meus Clientes VIP' : 'Empresa · Plano RH',
+          detail: `${Number(inv.seats_count||0)} vagas × ${money((inv.unit_price_cents||0)/100)}`,
+          billing_month: inv.billing_month,
+          billing_type: inv.billing_type,
+          amount_cents: inv.amount_cents,
+          status: inv.status,
+          asaas_payment_id: inv.asaas_payment_id,
+          invoice_url: inv.asaas_invoice_url,
+          created_at: inv.created_at,
+          paid_at: inv.paid_at
+        })
+      }
+      return
+    }
+    if (e.target.closest('[data-print-receipt]')) {
+      window.print()
+      return
+    }
     if (e.target.closest('[data-refresh-partner-invs]')) { loadAdminPartnerInvoices(false); return }
     const payBtn = e.target.closest('[data-open-partner-pay]')
     if (payBtn) {
@@ -4189,6 +4380,14 @@ const panelScreens = (() => {
     if (openStore) { adminSelectedStore = openStore; render(); return }
     const openStoreEl = e.target.closest('[data-admin-open-store]')
     if (openStoreEl && !adminStoreSettingsLoaded) setTimeout(() => loadAdminApprovals(true), 40)
+    if (e.target.matches('#adminFinSearch')) {
+      finSearch = e.target.value
+      const pos = e.target.selectionStart
+      render()
+      const el = document.getElementById('adminFinSearch')
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos) } catch {} }
+      return
+    }
     if (e.target.matches('#adminStoreGovForm input[name="client_club_seats"]')) {
       const form = e.target.closest('form')
       const box = form?.querySelector('[data-vip-calc-preview]')
@@ -5633,8 +5832,18 @@ const panelScreens = (() => {
         if (payload.invoice_type === 'store_vip' && bizStore) loadPartnerInvoicesForBiz(bizStore)
         if (payload.invoice_type === 'corporate' && bizCorpData?.id) loadPartnerInvoicesForCorp(bizCorpData.id)
         if (payload.billing_type === 'PIX' && res?.pix_qr_image) {
-          notice('Pague com Pix · Confirmação automática', `
-            <div style="text-align:center">
+          const expMs = res?.expires_at ? new Date(res.expires_at).getTime() : (Date.now() + 5 * 60000)
+          const fmtLeft = ms => {
+            const s = Math.max(0, Math.floor(ms / 1000))
+            return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`
+          }
+          notice('Pague com Pix · Limite de 5 minutos', `
+            <div style="text-align:center" id="partnerPixBox">
+              <div class="ckExpiryBox" style="text-align:left;margin-bottom:10px">
+                <div class="ckExpiryTop"><span>⏳ Expira em:</span><strong id="partnerPixCountdown">${fmtLeft(expMs - Date.now())}</strong></div>
+                <div class="ckExpiryBar" id="partnerPixBar"><i style="width:100%"></i></div>
+                <small>Após 5 minutos sem pagamento, esta fatura expira e some dos pendentes.</small>
+              </div>
               <p style="margin-bottom:8px">Escaneie o QR Code abaixo ou copie o código Pix:</p>
               <img src="data:image/png;base64,${res.pix_qr_image}" alt="QR Code Pix" style="width:200px;height:200px;border-radius:12px;border:1px solid #e2e8f0;margin:0 auto 10px;display:block">
               <textarea readonly rows="3" style="width:100%;font-size:11px;padding:8px;border:1px solid #cbd5e1;border-radius:10px">${escapeHTML(res.pix_payload||'')}</textarea>
@@ -5646,7 +5855,24 @@ const panelScreens = (() => {
             </div>`)
           stopPartnerPayPolling()
           if (inv?.id) {
+            partnerCountdownTimer = setInterval(() => {
+              const box = document.getElementById('partnerPixBox')
+              if (!box) { stopPartnerPayPolling(); return }
+              const rem = expMs - Date.now()
+              const t = box.querySelector('#partnerPixCountdown')
+              const br = box.querySelector('#partnerPixBar i')
+              if (t) t.textContent = fmtLeft(rem)
+              if (br) br.style.width = `${Math.max(0, Math.min(100, (rem / 300000) * 100))}%`
+              if (rem <= 0) {
+                stopPartnerPayPolling()
+                supabaseAdapter.expirePartnerMonthlyInvoice?.(inv.id)
+                notice('Tempo esgotado (5 minutos)', '<p>Esta fatura expirou e foi removida dos pendentes. Clique em <strong>Pagar fatura do mês</strong> para gerar uma nova quando quiser!</p>')
+                if (bizStore) loadPartnerInvoicesForBiz(bizStore)
+                if (bizCorpData?.id) loadPartnerInvoicesForCorp(bizCorpData.id)
+              }
+            }, 1000)
             partnerPayTimer = setInterval(() => {
+              if (!document.getElementById('partnerPixBox')) { stopPartnerPayPolling(); return }
               supabaseAdapter.verifyPartnerMonthlyInvoice(inv.id).then(chk => {
                 if (chk?.status === 'paid') {
                   stopPartnerPayPolling()

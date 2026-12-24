@@ -284,10 +284,23 @@ const accountScreens = (() => {
           activeCheckout = null
           clearInterval(billPollTimer)
         } else if (sub?.status === 'pending') {
-          paymentStatus = 'pending'
-          plan = sub.plan_code === 'individual_annual' ? 'Anual' : sub.plan_code?.startsWith('corporate_') ? 'Empresarial' : 'Mensal'
-          const pendingPay = myPayments.find(p => p.status === 'pending')
-          if (pendingPay && !activeCheckout) activeCheckout = pendingPay
+          const isStillFresh = p => {
+            if (!p || p.status !== 'pending') return false
+            const exp = p.expires_at ? new Date(p.expires_at).getTime() : (p.created_at ? new Date(p.created_at).getTime() + 5 * 60000 : Date.now() + 5 * 60000)
+            return exp > Date.now()
+          }
+          const pendingPay = myPayments.find(isStillFresh)
+          if (pendingPay) {
+            paymentStatus = 'pending'
+            plan = sub.plan_code === 'individual_annual' ? 'Anual' : sub.plan_code?.startsWith('corporate_') ? 'Empresarial' : 'Mensal'
+            if (!activeCheckout) activeCheckout = pendingPay
+          } else {
+            paymentStatus = 'none'
+            activeCheckout = null
+            if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.expireStalePendingPayments) {
+              supabaseAdapter.expireStalePendingPayments()
+            }
+          }
         } else if (sub?.status === 'past_due' || sub?.status === 'canceled' || sub?.status === 'cancelled' || sub?.status === 'expired') {
           paymentStatus = 'none'
           plan = ''
@@ -330,11 +343,49 @@ const accountScreens = (() => {
       if (manual && typeof pageLoader !== 'undefined') pageLoader.hide()
     }
   }
+  let billTimerInterval = null
+  function getCheckoutExpiresMs(ck) {
+    if (!ck) return 0
+    if (ck.expires_at) return new Date(ck.expires_at).getTime()
+    if (ck.created_at) return new Date(ck.created_at).getTime() + 5 * 60000
+    return Date.now() + 5 * 60000
+  }
+  function fmtCountdown(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000))
+    const m = Math.floor(s / 60)
+    const r = s % 60
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+  }
   function startBillingPoll() {
     clearInterval(billPollTimer)
-    if (!signed || paymentStatus === 'active') return
+    clearInterval(billTimerInterval)
+    if (!signed || paymentStatus === 'active' || !activeCheckout) return
+    const expMs = getCheckoutExpiresMs(activeCheckout)
+    const updateTimerUi = () => {
+      const box = document.querySelector('#acPayPendingBox')
+      if (!box) { clearInterval(billTimerInterval); return }
+      const rem = expMs - Date.now()
+      const el = box.querySelector('#ckCountdownTxt')
+      const bar = box.querySelector('#ckCountdownBar i')
+      if (el) el.textContent = fmtCountdown(rem)
+      if (bar) bar.style.width = `${Math.max(0, Math.min(100, (rem / 300000) * 100))}%`
+      if (rem <= 0) {
+        clearInterval(billTimerInterval)
+        clearInterval(billPollTimer)
+        activeCheckout = null
+        paymentStatus = 'none'
+        if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.expireStalePendingPayments) {
+          supabaseAdapter.expireStalePendingPayments()
+        }
+        notice('Tempo esgotado (5 minutos)', '<p>Este pagamento expirou e foi removido dos pendentes para manter tudo organizado. Basta gerar um novo pagamento quando quiser!</p>')
+        render()
+      }
+    }
+    updateTimerUi()
+    billTimerInterval = setInterval(updateTimerUi, 1000)
     billPollTimer = setInterval(() => {
       if (!document.querySelector('#acPayPendingBox')) { clearInterval(billPollTimer); return }
+      if (expMs - Date.now() <= 0) { clearInterval(billPollTimer); return }
       checkPaymentNow(false)
     }, 4000)
   }
@@ -763,12 +814,24 @@ const accountScreens = (() => {
     const showTrial = !employeeOn && !familyOn && (!signed || !commercialOffer || commercialOffer.trial_available)
 
     if (activeCheckout) {
+      const expMs = getCheckoutExpiresMs(activeCheckout)
+      const remMs = expMs - Date.now()
+      if (remMs <= 0) {
+        activeCheckout = null
+        paymentStatus = 'none'
+      } else {
       const hasPix = !!activeCheckout.pix_qr_code
       const amountTxt = money((activeCheckout.amount_cents || planConfig.monthlyCents) / 100)
+      const pct = Math.max(0, Math.min(100, (remMs / 300000) * 100))
       const page = `<section class="acPanel ckPending" id="acPayPendingBox">
         <div class="ckPendHead">
           <span class="ckPendPill"><i></i>${activeCheckout.sandbox ? 'MODO TESTE · SANDBOX' : 'AGUARDANDO PAGAMENTO'}</span>
           <strong class="ckPendAmount">${amountTxt}</strong>
+        </div>
+        <div class="ckExpiryBox">
+          <div class="ckExpiryTop"><span>⏳ Tempo limite para pagar:</span><strong id="ckCountdownTxt">${fmtCountdown(remMs)}</strong></div>
+          <div class="ckExpiryBar" id="ckCountdownBar"><i style="width:${pct}%"></i></div>
+          <small>Após 5 minutos sem pagamento, esta cobrança expira e some automaticamente dos pendentes.</small>
         </div>
         <h2 class="ckPendTitle">${escapeHTML(activeCheckout.plan_name || ('Individual ' + plan))}</h2>
         ${hasPix ? `<div class="ckQrWrap">
@@ -789,6 +852,7 @@ const accountScreens = (() => {
       </section>`
       startBillingPoll()
       return page
+      }
     }
 
     if (selectedPlanCode && selectedPlanCode.startsWith('corporate_') && !publicCorp.show_plans_on_site) {

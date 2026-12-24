@@ -1161,5 +1161,54 @@ main.admin .pnSide .pnSideLogout{margin-top:4px;padding:9px 10px;border-radius:1
 .pnInvRow small{display:block;color:#64748b;font-size:12px;margin-top:2px}
 .pnInvAmt{color:#0f172a;font-size:14px;font-weight:800}
 
+/* v97: Financeiro agrupado por pagador + Comprovante/Fatura + Timer 5 min */
+.ckExpiryBox{
+  padding:10px 12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;
+  color:#92400e;margin:10px 0 12px
+}
+.ckExpiryTop{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700}
+.ckExpiryTop strong{font-size:18px;font-weight:900;color:#b45309;font-variant-numeric:tabular-nums}
+.ckExpiryBar{height:5px;border-radius:999px;background:#fde68a;overflow:hidden;margin:6px 0 5px}
+.ckExpiryBar i{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#dc2626);border-radius:999px;transition:width .9s linear}
+.ckExpiryBox small{display:block;font-size:11.5px;color:#78350f;line-height:1.35}
+.pnFinGroups{display:grid;gap:10px}
+.pnFinGroup{border:1px solid #e2e8f0;border-radius:14px;background:#fff;overflow:hidden}
+.pnFinGroup[open]{border-color:#cbd5e1;box-shadow:0 6px 18px rgba(15,23,42,.05)}
+.pnFinGroupHead{
+  list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:13px 15px;background:#f8fafc
+}
+.pnFinGroupHead::-webkit-details-marker{display:none}
+.pnFinGroupHead strong{display:block;font-size:14.5px;color:#0f172a}
+.pnFinGroupHead small{display:block;font-size:12px;color:#64748b;margin-top:2px}
+.pnFinGroupBody{display:grid;gap:6px;padding:10px 12px;border-top:1px solid #e2e8f0}
+.pnFinItemRow{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;
+  padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;
+  cursor:pointer;transition:border-color .15s,background .15s
+}
+.pnFinItemRow:hover{border-color:#059669;background:#f0fdf4}
+.pnFinItemRow strong{display:block;font-size:13.5px;color:#0f172a}
+.pnFinItemRow small{display:block;font-size:12px;color:#64748b;margin-top:2px}
+.pnFinViewCta{font-size:12px;font-weight:750;color:#047857}
+.pnReceipt{border:1px solid #e2e8f0;border-radius:16px;padding:16px;background:#fff;text-align:left}
+.pnReceiptHead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding-bottom:12px;border-bottom:1px dashed #cbd5e1}
+.pnReceiptHead small{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#64748b}
+.pnReceiptHead h3{margin:2px 0 0;font-size:17px;color:#0f172a}
+.pnReceiptAmount{margin:12px 0;padding:12px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;text-align:center}
+.pnReceiptAmount small{display:block;font-size:12px;color:#065f46;font-weight:700}
+.pnReceiptAmount strong{font-size:26px;font-weight:900;color:#047857}
+.pnReceiptGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
+.pnReceiptGrid dt{font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.04em}
+.pnReceiptGrid dd{margin:2px 0 0;font-size:13px;color:#0f172a;font-weight:600;word-break:break-word}
+.pnReceiptGrid code{font-size:11.5px;background:#f1f5f9;padding:2px 6px;border-radius:6px}
+.pnReceiptFoot{margin:12px 0 0;padding-top:10px;border-top:1px dashed #cbd5e1;font-size:11.5px;color:#64748b;text-align:center}
+.pnReceiptActions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+@media print{
+  body *{visibility:hidden!important}
+  #pnReceiptPrintArea,#pnReceiptPrintArea *{visibility:visible!important}
+  #pnReceiptPrintArea{position:fixed;inset:20px;border:none!important;box-shadow:none!important}
+}
+
 
 

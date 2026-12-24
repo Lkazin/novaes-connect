@@ -1257,8 +1257,30 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  async function expirePartnerMonthlyInvoice(invoiceId) {
+    const auth = getAuthSession()
+    if (!auth?.access_token || !invoiceId) return { ok: false }
+    const res = await fetch(`${baseUrl()}/functions/v1/partner-billing-checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${auth.access_token}`
+      },
+      body: JSON.stringify({ action: 'expire_invoice', invoice_id: invoiceId })
+    })
+    return await res.json().catch(() => ({ ok: false }))
+  }
+
+  async function expireStalePendingPayments() {
+    try {
+      await request('/rest/v1/rpc/expire_stale_pending_payments', { method: 'POST', body: '{}' })
+    } catch {}
+  }
+
   async function listPartnerMonthlyInvoices({ invoice_type = '', company_id = '', store_name = '' } = {}) {
-    const parts = ['select=*', 'order=created_at.desc', 'limit=100']
+    await expireStalePendingPayments()
+    const parts = ['select=*', 'status=neq.expired', 'order=created_at.desc', 'limit=150']
     if (invoice_type) parts.push(`invoice_type=eq.${encodeURIComponent(invoice_type)}`)
     if (company_id) parts.push(`company_id=eq.${encodeURIComponent(company_id)}`)
     if (store_name) parts.push(`store_name=ilike.${encodeURIComponent(store_name)}`)
@@ -1379,6 +1401,8 @@ const supabaseAdapter = (() => {
     removePartnerVipClient,
     createPartnerMonthlyInvoice,
     verifyPartnerMonthlyInvoice,
+    expirePartnerMonthlyInvoice,
+    expireStalePendingPayments,
     listPartnerMonthlyInvoices
   }
 })()

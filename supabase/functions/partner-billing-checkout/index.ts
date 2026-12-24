@@ -155,6 +155,38 @@ Deno.serve(async (req) => {
     }
 
     // ------------------------------------------------------------------
+    // AÇÃO 1B: Expirar fatura pendente após 5 min (somente se ainda PENDING no Asaas!)
+    // ------------------------------------------------------------------
+    if (action === 'expire_invoice') {
+      const invoiceId = String(body?.invoice_id || '')
+      if (!invoiceId) return json({ error: 'invoice_id obrigatório.' }, 400)
+      const { data: inv } = await sb.from('partner_monthly_invoices').select('*').eq('id', invoiceId).maybeSingle()
+      if (!inv) return json({ ok: true, status: 'missing' })
+      if (inv.status === 'paid') return json({ ok: true, status: 'paid' })
+      if (inv.asaas_payment_id) {
+        const remote = await asaasFetch(`/payments/${encodeURIComponent(inv.asaas_payment_id)}`).catch(() => null)
+        const rStatus = String(remote?.status || '')
+        if (['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(rStatus)) {
+          const paidAt = new Date().toISOString()
+          const nextEnd = new Date(Date.now() + 31 * 86400000).toISOString()
+          await sb.from('partner_monthly_invoices').update({ status: 'paid', paid_at: paidAt, updated_at: paidAt }).eq('id', inv.id)
+          if (inv.invoice_type === 'store_vip' && inv.store_name) {
+            await sb.from('store_approval_settings').update({ vip_paid_until: nextEnd, vip_billing_status: 'paid', updated_at: paidAt }).ilike('business_name', inv.store_name)
+          } else if (inv.invoice_type === 'corporate' && inv.company_id) {
+            await sb.from('corporate_accounts').update({ current_period_end: nextEnd, billing_status: 'paid', status: 'active', updated_at: paidAt }).eq('id', inv.company_id)
+          }
+          return json({ ok: true, status: 'paid', paid_until: nextEnd })
+        }
+        // Cancela no Asaas apenas se ainda estiver pendente
+        if (rStatus === 'PENDING') {
+          await asaasFetch(`/payments/${encodeURIComponent(inv.asaas_payment_id)}`, { method: 'DELETE' }).catch(() => null)
+        }
+      }
+      await sb.from('partner_monthly_invoices').update({ status: 'expired', updated_at: new Date().toISOString() }).eq('id', inv.id)
+      return json({ ok: true, status: 'expired' })
+    }
+
+    // ------------------------------------------------------------------
     // AÇÃO 2: Gerar fatura mensal (PIX ou Cartão) — preço calculado no servidor!
     // ------------------------------------------------------------------
     const invoiceType = String(body?.invoice_type || '')
@@ -256,6 +288,7 @@ Deno.serve(async (req) => {
       pixQrImage = pix?.encodedImage || ''
     }
 
+    const expiresAtIso = new Date(Date.now() + 5 * 60 * 1000).toISOString()
     const { data: invRow, error: insErr } = await sb.from('partner_monthly_invoices').insert({
       invoice_type: invoiceType,
       company_id: companyId,
@@ -272,7 +305,8 @@ Deno.serve(async (req) => {
       asaas_invoice_url: payment.invoiceUrl || payment.bankSlipUrl || '',
       pix_payload: pixPayload,
       pix_qr_image: pixQrImage,
-      due_date: dueDate
+      due_date: dueDate,
+      expires_at: expiresAtIso
     }).select('*').single()
 
     if (insErr) throw new Error(insErr.message)
@@ -282,7 +316,8 @@ Deno.serve(async (req) => {
       invoice: invRow,
       invoice_url: payment.invoiceUrl || '',
       pix_payload: pixPayload,
-      pix_qr_image: pixQrImage
+      pix_qr_image: pixQrImage,
+      expires_at: expiresAtIso
     })
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : 'Erro interno.' }, 500)
