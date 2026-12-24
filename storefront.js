@@ -71,16 +71,17 @@ function storePhotos(o) {
 }
 
 function storeCover(o) {
+  const open = typeof isOpen === 'function' ? isOpen(o) : false
   return `<div class="photo cover nc-cover">
     ${photo(o)}
     <button data-action="back" aria-label="Voltar">${icon('back')}</button>
-    <span class="nc-label">Demonstração</span>
+    <span class="nc-openBadge ${open?'isOpen':'isClosed'}">${open?'Aberto agora':'Fechado'}</span>
     ${favorite(o)}
   </div>`
 }
 
 function storeUse(o) {
-  return `<button class="primary" data-action="join" data-id="${o.id}">Utilizar benefício ${icon('right')}</button>`
+  return `<button class="primary" data-action="join" data-id="${o.id}">Usar este cupom ${icon('right')}</button>`
 }
 
 function storeBenefit(o) {
@@ -101,12 +102,22 @@ function storefront(o) {
   const initials = o.name.split(/\s+/).slice(0,2).map(word => word[0]).join('')
   const open = isOpen(o)
   const menu = /pizza|restaur|sorvet|açaí|cafeter|padaria|hambúrg|hamburg/i.test(o.category)
+  const deals = storeOffers(o)
+  const mainDeal = deals.find(item => item.id===o.id) || deals[0] || o
   return `${storeCover(o)}
   <div class="nc-shop">
     <header class="nc-heading">
       <span aria-hidden="true" class="nc-logo" style="border:4px solid ${accent}">${escapeHTML(initials)}</span>
-      <div><small>${escapeHTML(o.category)} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${escapeHTML(o.name)}</h1>${o.founding?'<span class="badgeTag isFounder">Parceiro Fundador</span>':''}${o.clubExclusive?'<span class="badgeTag isClub">Exclusivo do clube</span>':''}</div>
+      <div><small>${escapeHTML(o.category)} · ${escapeHTML(o.neighborhood)} · ${o.km} km · <strong class="nc-code">Código #${typeof getStoreCode==='function'?getStoreCode(o.name):''}</strong></small><h1>${escapeHTML(o.name)}</h1>${o.founding?'<span class="badgeTag isFounder">Parceiro Fundador</span>':''}${o.clubExclusive?'<span class="badgeTag isClub">Exclusivo do clube</span>':''}</div>
     </header>
+    <p class="nc-hoursLine">${escapeHTML(storeRating(o).label)} · ${escapeHTML(liveHoursLabel(o))}</p>
+    <section class="nc-box nc-deal nc-dealHero">
+      <div class="nc-dealTop"><b>${mainDeal.discount}% OFF</b><span>${escapeHTML(mainDeal.terms)}</span></div>
+      <p>${escapeHTML(mainDeal.rule)}</p>
+      <small>1 cupom por loja neste mês · mostre o QR no caixa</small>
+      ${storeUse(mainDeal)}
+    </section>
+    ${deals.filter(item => item.id!==mainDeal.id).map(storeBenefit).join('')}
     <p>${escapeHTML(preview.about||o.description)}</p>
     ${preview.sponsored?'<small>Patrocinado · Prévia local</small>':''}
     ${shopActions(preview)}
@@ -118,8 +129,6 @@ function storefront(o) {
       <button class="nc-waInline" data-store="whatsapp">WhatsApp</button>
       <button data-store="share"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8 11l7-5M8 13l7 5"/></svg>Compartilhar</button>
     </div>
-    <h2>Benefícios disponíveis</h2>
-    ${storeOffers(o).map(storeBenefit).join('')}
     <h2>Galeria</h2>
     <div class="nc-gallery">${storePhotos(o).map((asset,i)=>`<button class="photo" data-store="zoom" data-index="${i}" aria-label="Ampliar foto ${i+1} de ${escapeHTML(o.name)}">${photo({...o,photo:asset})}</button>`).join('')}</div>
     <h2>Visite a empresa</h2>
@@ -144,7 +153,8 @@ function detail(o) {
       <p>${escapeHTML(o.neighborhood)} · ${escapeHTML(o.city||'Nova Santa Rita, RS')} · ${o.km} km</p>
       ${storeTrust(o)}
       <section class="nc-highlight">
-        <h1>${deal(o)}</h1>
+        <h1>${o.discount}% OFF</h1>
+        <p>${escapeHTML(o.terms)}</p>
         ${o.clubExclusive?'<p><strong>Oferta exclusiva do clube</strong> · só para associados Novaes Connect.</p>':''}
         <p>${icon('users')} 1º cupom grátis para testar · 15 dias por R$ 4,90 · depois ${typeof platformConfig!=='undefined'?money(platformConfig.state.monthlyCents/100):'R$ 13,90'}/mês</p>
       </section>

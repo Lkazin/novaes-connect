@@ -537,6 +537,64 @@ const platformConfig = (() => {
 })()
 
 const panelScreens = (() => {
+  function safeUiError(err, fallback = 'Não foi possível concluir agora. Tente de novo.') {
+    const raw = String(err?.message || err || '').trim()
+    if (!raw) return fallback
+    if (/supabase|user_roles|authentication|postgres|pgrst|jwt|rls|relation |permission denied|invalid api key|apikey|erro supabase|setup-.*\.sql/i.test(raw)) return fallback
+    return raw
+  }
+  function friendlyPanelLoginError(err) {
+    const raw = String(err?.message || err || '').toLowerCase()
+    if (/failed to fetch|networkerror|load failed|offline|timeout/.test(raw) || err?.name === 'TypeError') {
+      return 'Sem conexão agora. Confira a internet e tente de novo.'
+    }
+    if (/too many|rate limit|over_request|429/.test(raw)) {
+      return 'Muitas tentativas. Espere um pouco e tente de novo, ou use Esqueci minha senha.'
+    }
+    if (/email not confirmed|not confirmed/.test(raw)) {
+      return 'Confirme seu e-mail pelo link que enviamos. Depois entre de novo.'
+    }
+    return 'E-mail ou senha incorretos. Confira os dados ou use Esqueci minha senha.'
+  }
+  function panelFailCount() {
+    try { return Number(sessionStorage.getItem('novaes.panelLoginFails')) || 0 } catch { return 0 }
+  }
+  function panelLockLeft() {
+    try {
+      const until = Number(sessionStorage.getItem('novaes.panelLoginLockUntil')) || 0
+      return Math.max(0, Math.ceil((until - Date.now()) / 1000))
+    } catch { return 0 }
+  }
+  function bumpPanelFails() {
+    try {
+      const next = panelFailCount() + 1
+      sessionStorage.setItem('novaes.panelLoginFails', String(next))
+      if (next >= 5) sessionStorage.setItem('novaes.panelLoginLockUntil', String(Date.now() + 120000))
+    } catch {}
+  }
+  function clearPanelFails() {
+    try {
+      sessionStorage.removeItem('novaes.panelLoginFails')
+      sessionStorage.removeItem('novaes.panelLoginLockUntil')
+    } catch {}
+  }
+  function showPanelLoginError(form, msg) {
+    let box = form.querySelector('.bzAuthError')
+    if (!box) {
+      box = document.createElement('p')
+      box.className = 'bzAuthError'
+      box.setAttribute('role', 'alert')
+      const head = form.querySelector('.bzFormHead')
+      if (head) head.after(box)
+      else form.prepend(box)
+    }
+    box.hidden = false
+    box.textContent = msg
+    if (form.elements.password) {
+      form.elements.password.value = ''
+      form.elements.password.focus()
+    }
+  }
   let adminTab = 'stores'       // Abre direto nas lojas conforme pedido!
   let adminSelectedStore = ''   // Loja aberta em detalhe no Admin
   let adminSearch = ''
@@ -614,7 +672,7 @@ const panelScreens = (() => {
       .catch(err => {
         adminCorpLoading = false
         if (!silent && typeof pageLoader !== 'undefined') pageLoader.hide()
-        adminCorpError = err?.message || 'Execute supabase/setup-corporate.sql no Supabase.'
+        adminCorpError = safeUiError(err, 'Não foi possível carregar os dados empresariais agora.')
         render()
       })
   }
@@ -802,6 +860,7 @@ const panelScreens = (() => {
                 <h2>Acesse sua conta</h2>
                 <p>Entre com a conta autorizada da sua loja ou empresa.</p>
               </header>
+              <p class="bzAuthError" hidden role="alert"></p>
               <div class="bzField">
                 <label for="bzEmailInput">E-mail corporativo</label>
                 <div class="bzInputBox">
@@ -858,6 +917,7 @@ const panelScreens = (() => {
               <h2>Acesso administrativo</h2>
               <p>Entre com sua conta autorizada da NovaesWeb.</p>
             </header>
+            <p class="bzAuthError" hidden role="alert"></p>
             <div class="bzField">
               <label for="admEmailInput">E-mail administrativo</label>
               <div class="bzInputBox admInputBox">
@@ -947,7 +1007,7 @@ const panelScreens = (() => {
           <div class="pnAuthLogoBox"><img src="assets/logo-novaes.png" alt="Novaes Connect"></div>
           <span class="pnAuthBadge">RECUPERAÇÃO DE SENHA</span>
           <h1>Definir nova senha</h1>
-          <p>Digite seu e-mail cadastrado. O próprio Supabase enviará um link seguro para você criar uma nova senha.</p>
+          <p>Digite seu e-mail cadastrado. Se ele estiver na nossa base, enviaremos um link seguro para você criar uma nova senha.</p>
         </div>
         <form class="pnAuthForm" data-role-recover="${role}" autocomplete="on">
           <label>E-mail cadastrado
@@ -971,15 +1031,15 @@ const panelScreens = (() => {
           <h1>${isInvite?'Ative sua conta da loja':'Crie sua senha'}</h1>
           <p>${isInvite
             ? 'Sua loja foi convidada para o Novaes Connect Business. Crie uma senha pessoal abaixo para acessar seu painel exclusivo de promoções.'
-            : 'Escolha uma senha forte com pelo menos 6 caracteres para acessar o Novaes Connect com segurança.'}</p>
+            : 'Escolha uma senha com pelo menos 8 caracteres, com letra e número.'}</p>
         </div>
         <form class="pnAuthForm" id="newPasswordForm" autocomplete="new-password">
-          ${!hasToken?'<p class="pnAuthNote">Abra esta página diretamente pelo link recebido no seu e-mail do Supabase ou solicite um novo link.</p>':''}
+          ${!hasToken?'<p class="pnAuthNote">Abra esta página diretamente pelo link recebido no seu e-mail ou solicite um novo link.</p>':''}
           <label>Crie sua senha *
-            <input type="password" name="password" required minlength="6" placeholder="Mínimo de 6 caracteres">
+            <input type="password" name="password" required minlength="8" placeholder="Mínimo 8 caracteres, com letra e número">
           </label>
           <label>Confirmar senha *
-            <input type="password" name="confirmPassword" required minlength="6" placeholder="Repita a senha">
+            <input type="password" name="confirmPassword" required minlength="8" placeholder="Repita a senha">
           </label>
           <button type="submit" class="pnBtn pnAuthSubmit" ${!hasToken?'disabled':''}>${isInvite?'Salvar senha e ir para o Business':'Salvar nova senha'}</button>
           <a class="pnAuthBack" href="#login-business">Ir para login Business</a>
@@ -1069,7 +1129,7 @@ const panelScreens = (() => {
       </div>
     </section>
     <section class="pnCard">
-      <div class="pnCardHead"><h2>Acesso do Lojista (Business)</h2><span class="pnPill pnActive">Supabase Auth</span></div>
+      <div class="pnCardHead"><h2>Acesso do Lojista (Business)</h2><span class="pnPill pnActive">Acesso seguro</span></div>
       <p>Peça para o dono da loja criar uma conta no site (<code>#cadastro</code>) e digite o e-mail dele abaixo para liberar o acesso ao painel <strong>Business</strong>.</p>
       <form class="pnInlineAdd" data-grant-biz="${escapeHTML(company.name)}">
         <input type="email" name="bizEmail" required placeholder="email-do-lojista@loja.com.br">
@@ -1143,6 +1203,13 @@ const panelScreens = (() => {
           <span class="pnEyebrow">${leadRemote?"SOLICITAÇÃO RECEBIDA":"RASCUNHO LOCAL"}</span>
           <h1>${leadRemote?'Cadastro enviado para análise':'Cadastro sem confirmação de envio'}</h1>
           <p>${leadRemote?'Aguarde a análise da NovaesWeb.':'O servidor não confirmou o recebimento. Verifique sua conexão.'}</p>
+          <ol class="pnOnboardList">
+            <li>A NovaesWeb analisa o cadastro da loja.</li>
+            <li>Se aprovado, você recebe o convite no e-mail informado.</li>
+            <li>Crie a senha e entre no portal do lojista.</li>
+            <li>Aceite as regras e publique a primeira oferta.</li>
+            <li>No caixa, valide o código de 6 dígitos do cliente.</li>
+          </ol>
           <div class="pnActionsCenter">
             <a class="pnBtn pnNoMargin" href="#inicio">Voltar para o início</a>
             <button type="button" class="pnBtnGhost pnNoMargin" data-lead-again>Cadastrar outra empresa</button>
@@ -1260,6 +1327,15 @@ const panelScreens = (() => {
         <a class="pnDoor isOn" href="#seja-parceiro"><strong>Sou loja</strong><span>Entrar grátis e oferecer desconto</span></a>
         <a class="pnDoor" href="#beneficio-empresa"><strong>Sou empresa</strong><span>Dar o clube como benefício</span></a>
       </div>
+      <section class="pnCard pnOnboardCard">
+        <h2>Como a loja entra no clube</h2>
+        <ol class="pnOnboardList">
+          <li><strong>Envie o cadastro</strong> com nome, endereço e WhatsApp.</li>
+          <li><strong>Aguarde a análise</strong> da NovaesWeb.</li>
+          <li><strong>Ative o acesso</strong> pelo convite e aceite as regras.</li>
+          <li><strong>Publique a oferta</strong> e valide o QR no caixa.</li>
+        </ol>
+      </section>
       <section class="pnPartnerHero">
         <div>
           <span class="pnHeroFreePill">100% GRATUITO PARA PARCEIROS</span>
@@ -1471,7 +1547,7 @@ const panelScreens = (() => {
       <section class="pnCard">
         <div class="pnCardHead">
           <h2>Controle completo de associados</h2>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-members>${adminMembersLoaded?'Atualizar lista':'Carregar do Supabase'}</button>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-members>${adminMembersLoaded?'Atualizar lista':'Carregar dados'}</button>
         </div>
         <div class="pnToolbar" style="margin:10px 0 12px;flex-direction:column;align-items:stretch">
           <input type="search" id="adminMemberSearch" placeholder="Buscar por nome, e-mail, cidade ou telefone…" value="${escapeHTML(adminMemberSearch)}" style="width:100%">
@@ -1522,7 +1598,7 @@ const panelScreens = (() => {
               <button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-member-action="delete_user" data-member-id="${escapeHTML(m.user_id)}">Excluir</button>
             </div>
           </article>`
-        }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar do Supabase" para listar todos os clientes, assinantes, gratuitos e permanentes.'}</p>`}
+        }).join('')}</div>` : `<p class="pnHint">${adminMembersLoaded?'Nenhum cliente encontrado para este filtro.':'Clique em "Carregar dados" para listar todos os clientes, assinantes, gratuitos e permanentes.'}</p>`}
       </section>`
     } else if (adminTab === 'bizAccounts') {
       if (!bizAccountsLoaded && !bizAccountsLoading && supabaseAdapter?.getAuthSession?.()) {
@@ -1541,7 +1617,7 @@ const panelScreens = (() => {
           }).catch(err => {
             bizAccountsLoading = false
             bizAccountsLoaded = true
-            bizAccountsError = err.message
+            bizAccountsError = safeUiError(err)
             render()
           })
         }, 40)
@@ -1600,7 +1676,7 @@ const panelScreens = (() => {
           <label class="acCheck"><input type="checkbox" name="sendInvite" ${adminBizSendInvite?'checked':''}> Enviar link por e-mail para o cliente criar a própria senha</label>
           <label id="adminBizPassWrap" style="display:${adminBizSendInvite?'none':'block'}">Senha inicial ${adminBizSendInvite?'(opcional)':'*'}<input type="text" name="password" minlength="6" ${adminBizSendInvite?'':'required'} placeholder="Mínimo de 6 caracteres"></label>
           <button type="submit" class="pnBtn pnBtnWide">${isCorpMode ? 'Criar login Empresarial' : 'Criar login do Lojista'}</button>
-          <p class="pnHint" style="margin-top:12px">Segurança: processado pela Edge Function <code>admin-manage-merchant</code> no Supabase sem expor chaves sensíveis.</p>
+          <p class="pnHint" style="margin-top:12px">Segurança: o convite é processado no servidor, sem expor chaves sensíveis.</p>
         </form>
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
@@ -1629,7 +1705,7 @@ const panelScreens = (() => {
                 <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-biz-del="${escapeHTML(acc.user_id)}">Excluir</button>
               </form>
             </article>`
-            }).join('') : '<p>Nenhum login carregado ainda. Clique em <strong>Atualizar</strong> para consultar o Supabase.</p>'}
+            }).join('') : '<p>Nenhum login carregado ainda. Clique em <strong>Atualizar</strong> para consultar os logins.</p>'}
           </div>
         </section>
       </div>`
@@ -1795,7 +1871,7 @@ const panelScreens = (() => {
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
             <h2>Pagamentos Asaas (${payList.length})</h2>
-            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-billing>${adminBillingLoaded?'Atualizar':'Carregar do Supabase'}</button>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-billing>${adminBillingLoaded?'Atualizar':'Carregar dados'}</button>
           </div>
           ${payList.length ? `<div class="pnRefList">${payList.map(p => `<div class="pnRefRow">
             <div class="pnGrow">
@@ -1806,7 +1882,7 @@ const panelScreens = (() => {
               <b>${money((p.amount_cents||0)/100)}</b><br>
               <span class="pnPill ${p.status==='confirmed'?'pnActive':'pnPaused'}">${payStatusLbl[p.status]||p.status}</span>
             </div>
-          </div>`).join('')}</div>` : `<p class="pnHint">${adminBillingLoaded?'Nenhum pagamento registrado no Asaas ainda.':'Clique em "Carregar do Supabase" para ver receita real de assinaturas e vendas validadas.'}</p>`}
+          </div>`).join('')}</div>` : `<p class="pnHint">${adminBillingLoaded?'Nenhum pagamento registrado no Asaas ainda.':'Clique em "Carregar dados" para ver receita real de assinaturas e vendas validadas.'}</p>`}
         </section>
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead"><h2>Planos e Asaas</h2><button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-admin-tab="settings">Editar</button></div>
@@ -1847,7 +1923,7 @@ const panelScreens = (() => {
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
             <h2>Indicações reais (${adminRefItems.length})</h2>
-            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-refs>${adminRefLoaded?'Atualizar':'Carregar do Supabase'}</button>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-refs>${adminRefLoaded?'Atualizar':'Carregar dados'}</button>
           </div>
           <p class="pnHint">Cada código é único por usuário, autoindicação é bloqueada e cada indicado só pode ativar 1 código na vida.</p>
           ${adminRefItems.length ? `<div class="pnRefList">${adminRefItems.map(r => `<div class="pnRefRow" style="flex-wrap:wrap;gap:8px">
@@ -1861,7 +1937,7 @@ const panelScreens = (() => {
               ${r.status!=='pending'?`<button type="button" class="pnBtnGhost pnNoMargin" data-ref-status="pending" data-ref-id="${escapeHTML(r.id)}">Pendente</button>`:''}
               ${r.status!=='cancelled'?`<button type="button" class="pnBtnDanger pnNoMargin" data-ref-status="cancelled" data-ref-id="${escapeHTML(r.id)}">Cancelar</button>`:''}
             </div>
-          </div>`).join('')}</div>` : `<p class="pnHint">${adminRefLoaded?'Nenhuma indicação registrada ainda.':'Clique em "Carregar do Supabase" para consultar as indicações reais.'}</p>`}
+          </div>`).join('')}</div>` : `<p class="pnHint">${adminRefLoaded?'Nenhuma indicação registrada ainda.':'Clique em "Carregar dados" para consultar as indicações reais.'}</p>`}
         </section>
       </div>`
     } else if (adminTab === 'lgpd') {
@@ -1876,7 +1952,7 @@ const panelScreens = (() => {
       <section class="pnCard">
         <div class="pnCardHead">
           <h2>Solicitações LGPD (${lgpdRequests.length})</h2>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-lgpd>${lgpdLoaded?'Atualizar':'Carregar do Supabase'}</button>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-lgpd>${lgpdLoaded?'Atualizar':'Carregar dados'}</button>
         </div>
         ${lgpdError?`<p class="pnHint">${escapeHTML(lgpdError)}</p>`:''}
         ${lgpdRequests.length ? lgpdRequests.map(r => `<article class="pnRowCard" style="margin-top:10px;padding:12px;border:1px solid #ece5f6;border-radius:14px">
@@ -1894,7 +1970,7 @@ const panelScreens = (() => {
             </select>
             <button type="submit" class="pnBtn pnNoMargin">Salvar</button>
           </form>
-        </article>`).join('') : `<p class="pnHint">${lgpdLoaded?'Nenhuma solicitação LGPD registrada até o momento.':'Clique em "Carregar do Supabase" para listar protocolos LGPD e logs de auditoria.'}</p>`}
+        </article>`).join('') : `<p class="pnHint">${lgpdLoaded?'Nenhuma solicitação LGPD registrada até o momento.':'Clique em "Carregar dados" para listar protocolos LGPD e logs de auditoria.'}</p>`}
       </section>
       <section class="pnCard">
         <div class="pnCardHead">
@@ -1907,7 +1983,7 @@ const panelScreens = (() => {
             <small>${escapeHTML(l.actor_email||'sistema')} (${escapeHTML(l.actor_role)}) ${l.target_id?'· '+escapeHTML(l.target_id):''}</small>
           </div>
           <small>${new Date(l.created_at).toLocaleString('pt-BR')}</small>
-        </div>`).join('')}</div>` : `<p class="pnHint">${lgpdLoaded?'Nenhum evento registrado ainda.':'Clique em "Carregar do Supabase" acima para visualizar os eventos.'}</p>`}
+        </div>`).join('')}</div>` : `<p class="pnHint">${lgpdLoaded?'Nenhum evento registrado ainda.':'Clique em "Carregar dados" acima para visualizar os eventos.'}</p>`}
       </section>`
     } else if (adminTab === 'push') {
       body = `<div class="pnSplit2">
@@ -2043,7 +2119,7 @@ const panelScreens = (() => {
               <button type="button" class="${p.active!==false?'pnBtnGhost':'pnBtn'} pnNoMargin pnBtnXs" data-corp-plan-toggle="${escapeHTML(p.code)}">${p.active!==false?'Desativar':'Ativar pacote'}</button>
             </div>
           </article>`
-        }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhum plano empresarial cadastrado.':'Carregando planos empresariais do Supabase…'}</p>`}
+        }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhum plano empresarial cadastrado.':'Carregando planos empresariais…'}</p>`}
       </section>
 
       <section class="pnCard">
@@ -2165,7 +2241,7 @@ const panelScreens = (() => {
         ${body}
         <footer class="pnFooter">
           <span>© 2026 NovaesWeb · Novaes Connect</span>
-          <span>Conectado ao Supabase</span>
+          <span>Conectado</span>
         </footer>
       </div>
     </div>`
@@ -2236,17 +2312,24 @@ const panelScreens = (() => {
 
     let body = ''
     if (corpTab === 'overview') {
+      const activated = Number(comp.activated_this_month) || 0
+      const usagePct = seatsUsed ? Math.min(100, Math.round((activated / seatsUsed) * 100)) : 0
       body = `${heroHtml}
       <div class="pnStats">
-        <div class="pnCard pnStatCard pnStatAccent"><small>Funcionários ativos</small><strong>${seatsUsed} / ${maxSeats}</strong><span>limite contratado</span></div>
-        <div class="pnCard pnStatCard"><small>Ativados neste mês</small><strong class="pnGreen">${Number(comp.activated_this_month)||0}</strong><span>meta de uso da equipe</span></div>
-        <div class="pnCard pnStatCard"><small>Status do benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>${comp.billing_mode==='employee_discount'?'convênio 20%':'empresa paga as vagas'}</span></div>
-        <div class="pnCard pnStatCard"><small>Validade atual</small><strong>${escapeHTML(endStr)}</strong><span>renovação empresarial</span></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Vagas usadas</small><strong>${seatsUsed} / ${maxSeats}</strong><span>${seatsLeft} livre${seatsLeft===1?'':'s'}</span></div>
+        <div class="pnCard pnStatCard"><small>Usaram neste mês</small><strong class="pnGreen">${activated}</strong><span>${usagePct}% da equipe vinculada</span></div>
+        <div class="pnCard pnStatCard"><small>Benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>${comp.billing_mode==='employee_discount'?'convênio 20%':'empresa paga as vagas'}</span></div>
+        <div class="pnCard pnStatCard"><small>Validade</small><strong>${escapeHTML(endStr)}</strong><span>ciclo atual</span></div>
       </div>
       <section class="pnCard">
-        <h2>Relatório do mês</h2>
-        <p>${seatsUsed} funcionários vinculados · ${Number(comp.activated_this_month)||0} ativaram neste mês · ${seatsLeft} vagas livres.</p>
-        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(`Relatório ${comp.company_name}: ${seatsUsed} vinculados, ${Number(comp.activated_this_month)||0} ativados neste mês.`)}">Copiar relatório do RH</button>
+        <h2>Como o RH libera o benefício</h2>
+        <ol class="pnOnboardList">
+          <li>Cadastre o funcionário ou envie o código da empresa.</li>
+          <li>O colaborador entra no app e ativa o benefício.</li>
+          <li>No caixa, ele mostra o QR e usa até 6 cupons no mês, 1 por loja.</li>
+        </ol>
+        <p>${seatsUsed} vinculados · ${activated} usaram neste mês · ${seatsLeft} vagas livres.</p>
+        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(`Relatório ${comp.company_name}: ${seatsUsed} vinculados, ${activated} usaram neste mês, ${seatsLeft} vagas livres.`)}">Copiar relatório do RH</button>
       </section>
       ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, remova um colaborador desligado ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
       <div class="pnSplit2" style="margin-top:16px">
@@ -2347,7 +2430,7 @@ const panelScreens = (() => {
     }
 
     const titleMap = {
-      overview: 'Painel Empresarial',
+      overview: 'Painel do RH',
       employees: 'Funcionários da Empresa',
       code: 'Código da Empresa',
       plan: 'Meu Plano Empresarial'
@@ -2363,7 +2446,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">PORTAL EMPRESARIAL · RH &amp; GESTÃO</span>
-            <h1>${titleMap[corpTab] || 'Painel Empresarial'}</h1>
+            <h1>${titleMap[corpTab] || 'Painel do RH'}</h1>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             ${canSwitchToStore ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="merchant">🏪 Minha Loja</button>` : ''}
@@ -2416,6 +2499,17 @@ const panelScreens = (() => {
     }
     const store = companies.find(c => c.name === bizStore)
     const storeDeals = offers.filter(o => o.name === bizStore)
+    const activeDeals = storeDeals.filter(d => d.active !== false)
+    const onboardHtml = `<section class="pnCard pnOnboardCard">
+      <h2>Primeiros passos da loja</h2>
+      <ol class="pnOnboardList">
+        <li class="isDone">Acesso da loja liberado</li>
+        <li class="isDone">Regras da parceria aceitas</li>
+        <li class="${activeDeals.length?'isDone':''}">${activeDeals.length?'Oferta publicada':'Publique a primeira oferta'}</li>
+        <li>No caixa, abra <strong>Validar cupom</strong> e digite os 6 dígitos do cliente</li>
+      </ol>
+      ${activeDeals.length?'':`<button type="button" class="pnBtn pnNoMargin" data-biz-tab="new">Criar primeira promoção</button>`}
+    </section>`
     const navItems = [
       ['offers',`Promoções (${storeDeals.length})`,'tag'],
       ['new','Nova promoção','gift'],
@@ -2557,7 +2651,7 @@ const panelScreens = (() => {
       <section class="pnCard">
         <div class="pnCardHead">
           <h2>Compras validadas (${totalUses})</h2>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-biz-metrics>${bizMetricsLoaded?'Atualizar':'Carregar do Supabase'}</button>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-biz-metrics>${bizMetricsLoaded?'Atualizar':'Carregar dados'}</button>
         </div>
         <p class="pnHint">Todo o faturamento das vendas na loja pertence <strong>100% à sua empresa</strong>.</p>
         <p><strong>Relatório do período:</strong> ${totalUses} cupons · ${counts.size || 0} clientes · ${money(netCents/100)} recebidos na loja.</p>
@@ -2571,7 +2665,7 @@ const panelScreens = (() => {
             <b>${money((r.final_cents||0)/100)}</b><br>
             <small>Original ${money((r.original_cents||0)/100)} (−${money((r.discount_cents||0)/100)})</small>
           </div>
-        </div>`).join('')}</div>` : `<p class="pnHint">${bizMetricsLoaded?'Nenhum cupom validado ainda nesta loja.':'Clique em "Carregar do Supabase" para consultar suas vendas validadas.'}</p>`}
+        </div>`).join('')}</div>` : `<p class="pnHint">${bizMetricsLoaded?'Nenhum cupom validado ainda nesta loja.':'Clique em "Carregar dados" para consultar suas vendas validadas.'}</p>`}
       </section>`
     } else if (bizTab === 'feedback' && store) {
       const fbLabels = { new:'Enviado', reviewing:'Em análise', done:'Implementado' }
@@ -2641,7 +2735,7 @@ const panelScreens = (() => {
         <small>O QR Code foi invalidado no servidor e a economia do cliente já foi atualizada.</small>
       </div>` : ''
       body = `<section class="pnCard">
-        <div class="pnCardHead"><h2>Validar cliente</h2><span class="pnPill pnActive">Tempo real · Supabase</span></div>
+        <div class="pnCardHead"><h2>Validar cliente</h2><span class="pnPill pnActive">Tempo real</span></div>
         <p>Digite os <strong>6 dígitos</strong> exibidos na tela do cliente (ou escaneie com leitor compatível).</p>
         <form class="pnInlineAdd" id="bizValidateForm">
           <input type="text" name="code" placeholder="Ex.: 482 915" maxlength="12" inputmode="numeric" required style="font-size:18px;font-weight:800;letter-spacing:.12em">
@@ -2670,10 +2764,11 @@ const panelScreens = (() => {
           </div>
         </div>
         <div class="pnTabs pnMobileOnly">${tabsHtml}</div>
+        ${onboardHtml}
         ${body}
         <footer class="pnFooter">
           <span>© 2026 NovaesWeb · Novaes Connect</span>
-          <span>Conectado ao Supabase</span>
+          <span>Conectado</span>
         </footer>
       </div>
     </div>`
@@ -2802,7 +2897,7 @@ const panelScreens = (() => {
       setTimeout(() => wave.remove(), 620)
     }
     if (e.target.closest('[data-admin-support]')) {
-      notice('Suporte NovaesWeb', '<p>Se você perdeu o acesso administrativo, use a opção <strong>Esqueci minha senha</strong> ou verifique suas permissões diretamente no painel do <strong>Supabase (Authentication → Users)</strong>.</p>')
+      notice('Suporte NovaesWeb', '<p>Se você perdeu o acesso, use <strong>Esqueci minha senha</strong>. Se ainda não conseguir entrar, fale com a NovaesWeb pelos canais oficiais. Nunca envie sua senha por mensagem.</p>')
       return
     }
     const eyeBtn = e.target.closest('[data-toggle-pass]')
@@ -2909,7 +3004,7 @@ const panelScreens = (() => {
           notice('Novo código gerado! 🔑', `<p>Novo código da sua empresa: <strong>${escapeHTML(res.access_code)}</strong></p>`)
           render()
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível gerar um novo código.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     const corpPortalRmBtn = e.target.closest('[data-corp-rm-emp]')
@@ -2930,7 +3025,7 @@ const panelScreens = (() => {
           if (sess) loadBizCorporateDashboard(sess, true)
           notice('Funcionário removido', '<p>O vínculo foi encerrado e 1 vaga foi liberada para sua empresa.</p>')
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível remover.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     const openStore = e.target.closest('[data-admin-open-store]')?.dataset.adminOpenStore
@@ -2978,7 +3073,7 @@ const panelScreens = (() => {
         })
         .catch(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao carregar', '<p>Confirme se supabase/setup-admin-members.sql foi executado no Supabase.</p>')
+          notice('Erro ao carregar', '<p>Não foi possível carregar a lista agora. Tente de novo.</p>')
         })
       return
     }
@@ -3054,7 +3149,7 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Não foi possível concluir', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Não foi possível concluir', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3098,7 +3193,7 @@ const panelScreens = (() => {
           p.active = nextActive
           render()
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao alterar pacote.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     const corpEditBtn = e.target.closest('[data-admin-corp-edit]')
@@ -3151,7 +3246,7 @@ const panelScreens = (() => {
             notice('Novo código gerado! 🔑', `<p>Novo código de <strong>${escapeHTML(c.company_name)}</strong>: <strong>${escapeHTML(res.access_code)}</strong> (colaboradores já ativos foram mantidos).</p>`)
             render()
           } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao gerar código.')}</p>`)
-        }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+        }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
         return
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Atualizando empresa…')
@@ -3159,7 +3254,7 @@ const panelScreens = (() => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok) loadAdminCorporate(true)
         else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao atualizar empresa.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     const corpDelConf = e.target.closest('[data-admin-corp-confirm-del]')
@@ -3174,7 +3269,7 @@ const panelScreens = (() => {
           notice('Empresa excluída', '<p>Conta empresarial removida com sucesso.</p>')
           render()
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao excluir.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     const corpRmEmp = e.target.closest('[data-admin-corp-rm-emp]')
@@ -3185,7 +3280,7 @@ const panelScreens = (() => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok) loadAdminCorporate(true)
         else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao remover funcionário.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     if (e.target.closest('[data-refresh-billing]')) {
@@ -3197,7 +3292,7 @@ const panelScreens = (() => {
         })
         .catch(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao carregar', '<p>Confirme se supabase/setup-asaas.sql já foi executado no Supabase.</p>')
+          notice('Erro ao carregar', '<p>Não foi possível carregar os pagamentos agora. Tente de novo.</p>')
         })
       return
     }
@@ -3217,7 +3312,7 @@ const panelScreens = (() => {
         render()
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        adminRefError = err.message || 'Execute supabase/setup-referrals.sql no Supabase.'
+        adminRefError = safeUiError(err, 'Não foi possível carregar as indicações agora.')
         render()
       })
       return
@@ -3236,7 +3331,7 @@ const panelScreens = (() => {
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao atualizar status.')}</p>`)
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro', `<p>${escapeHTML(err.message || 'Falha ao atualizar status.')}</p>`)
+        notice('Erro', `<p>${escapeHTML(safeUiError(err, 'Falha ao atualizar status.'))}</p>`)
       })
       return
     }
@@ -3248,7 +3343,7 @@ const panelScreens = (() => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         render()
       }).catch(err => {
-        pushError = err.message || 'Execute supabase/setup-push.sql primeiro.'
+        pushError = safeUiError(err, 'Não foi possível carregar os avisos agora.')
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         render()
       })
@@ -3272,7 +3367,7 @@ const panelScreens = (() => {
         render()
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        lgpdError = err.message || 'Rode supabase/setup-lgpd.sql no Supabase.'
+        lgpdError = safeUiError(err, 'Não foi possível carregar as solicitações LGPD agora.')
         render()
       })
       return
@@ -3297,7 +3392,7 @@ const panelScreens = (() => {
           render()
         })
         .catch(err => {
-          bizAccountsError = err.message
+          bizAccountsError = safeUiError(err)
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           render()
         })
@@ -3314,11 +3409,11 @@ const panelScreens = (() => {
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           supabaseAdapter.logAccessEvent?.('biz_reset_sent', 'business_account', bizSendReset, {})
-          notice('E-mail enviado!', `<p>O Supabase enviou um link para <strong>${escapeHTML(bizSendReset)}</strong> definir uma nova senha.</p>`)
+          notice('E-mail enviado!', `<p>Se <strong>${escapeHTML(bizSendReset)}</strong> estiver cadastrado, enviamos um link para definir uma nova senha.</p>`)
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Não foi possível enviar', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Não foi possível enviar', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3335,7 +3430,7 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao excluir', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Erro ao excluir', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3516,7 +3611,7 @@ const panelScreens = (() => {
           notice('Configuração salva!', `<p>Planos no site: <strong>${res.show_plans_on_site ? 'Visíveis' : 'Ocultos'}</strong> · Código no cadastro: <strong>${res.allow_employee_signup ? 'Liberado' : 'Oculto'}</strong>.</p>`)
           render()
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao salvar.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     if (form.id === 'adminCreateCorpForm') {
@@ -3543,7 +3638,7 @@ const panelScreens = (() => {
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Não foi possível criar', `<p>${escapeHTML(err.message)}</p>`)
+        notice('Não foi possível criar', `<p>${escapeHTML(safeUiError(err))}</p>`)
       })
       return
     }
@@ -3567,7 +3662,7 @@ const panelScreens = (() => {
           loadAdminCorporate(true)
           notice('Pacote salvo!', '<p>Pacote empresarial atualizado com sucesso.</p>')
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao salvar pacote.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     if (form.id === 'adminEditCorpCompForm') {
@@ -3595,7 +3690,7 @@ const panelScreens = (() => {
           notice('Empresa atualizada!', `<p>Limite de <strong>${max_seats} funcionários</strong> e permissões do menu atualizados para <strong>${escapeHTML(company_name)}</strong>.</p>`)
           render()
         } else notice('Erro', `<p>${escapeHTML(res?.error || 'Falha ao editar empresa.')}</p>`)
-      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(err.message)}</p>`) })
+      }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
     if (form.id === 'corpPortalAddEmpForm') {
@@ -3618,7 +3713,7 @@ const panelScreens = (() => {
         notice('Funcionário vinculado! 🎉', `<p><strong>${escapeHTML(full_name)}</strong> (${escapeHTML(email)}) agora faz parte do plano empresarial de <strong>${escapeHTML(bizCorpData.company_name)}</strong> (${res.seats_used}/${res.max_seats} vagas).</p>${res.created_new_user ? '<p><small>Uma nova conta foi criada com a senha inicial informada.</small></p>' : '<p><small>A conta existente deste colaborador já recebeu o benefício empresarial.</small></p>'}`)
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Não foi possível vincular', `<p>${escapeHTML(err.message)}</p>`)
+        notice('Não foi possível vincular', `<p>${escapeHTML(safeUiError(err))}</p>`)
       })
       return
     }
@@ -3664,7 +3759,7 @@ const panelScreens = (() => {
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro', `<p>${escapeHTML(err.message || 'Execute supabase/setup-referrals.sql primeiro.')}</p>`)
+        notice('Erro', `<p>${escapeHTML(safeUiError(err, 'Não foi possível concluir agora. Tente de novo.'))}</p>`)
       })
       return
     }
@@ -3686,7 +3781,7 @@ const panelScreens = (() => {
         render()
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        pushError = err.message || 'Confirme se supabase/setup-push.sql e a Edge Function send-push foram configurados.'
+        pushError = safeUiError(err, 'Não foi possível enviar o aviso agora.')
         notice('Não foi possível enviar', `<p>${escapeHTML(pushError)}</p>`)
         render()
       })
@@ -3712,7 +3807,7 @@ const panelScreens = (() => {
         .then(() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           form.reset()
-          notice('E-mail enviado!', `<p>Se <strong>${escapeHTML(email)}</strong> estiver cadastrado, o Supabase enviou um link para criar sua nova senha.</p>`)
+          notice('E-mail enviado!', `<p>Se <strong>${escapeHTML(email)}</strong> estiver cadastrado, enviamos um link para criar sua nova senha.</p>`)
           navigate(role === 'admin' ? '#login-admin' : '#login-business')
         })
         .catch(() => {
@@ -3731,6 +3826,10 @@ const panelScreens = (() => {
         notice('Senhas diferentes', '<p>Digite exatamente a mesma senha nos dois campos.</p>')
         return
       }
+      if (p1.length < 8 || !/[A-Za-zÀ-ÿ]/.test(p1) || !/\d/.test(p1)) {
+        notice('Senha fraca', '<p>Use pelo menos 8 caracteres, com letra e número.</p>')
+        return
+      }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando nova senha…')
       const isInvite = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getRecoveryType?.() === 'invite'
       supabaseAdapter.updateOwnPassword(p1)
@@ -3745,7 +3844,7 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Não foi possível salvar', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Não foi possível salvar', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3767,12 +3866,12 @@ const panelScreens = (() => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           const item = adminMembers.find(m => m.user_id === user_id)
           if (item) Object.assign(item, { full_name: payload.full_name, phone: payload.phone, city: payload.city, neighborhood: payload.neighborhood })
-          notice('Associado atualizado!', '<p>Os dados do cliente foram salvos no Supabase.</p>')
+          notice('Associado atualizado!', '<p>Os dados do cliente foram salvos.</p>')
           render()
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao salvar', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Erro ao salvar', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3794,7 +3893,7 @@ const panelScreens = (() => {
           notice('Resposta salva', '<p>O titular verá a atualização no protocolo em <strong>Meu Perfil → Meus dados (LGPD)</strong>.</p>')
           render()
         })
-        .catch(err => notice('Erro ao salvar', `<p>${escapeHTML(err.message)}</p>`))
+        .catch(err => notice('Erro ao salvar', `<p>${escapeHTML(safeUiError(err))}</p>`))
       return
     }
     if (form.id === 'adminCreateBizForm') {
@@ -3860,8 +3959,8 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          bizAccountsError = err.message
-          notice('Não foi possível criar', `<p>${escapeHTML(err.message)}</p>`)
+          bizAccountsError = safeUiError(err)
+          notice('Não foi possível criar', `<p>${escapeHTML(safeUiError(err))}</p>`)
           render()
         })
       return
@@ -3880,7 +3979,7 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Erro ao trocar senha', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Erro ao trocar senha', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3888,7 +3987,7 @@ const panelScreens = (() => {
       e.preventDefault()
       const email = form.elements.bizEmail.value.trim()
       if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) {
-        notice('Faça login no Admin', '<p>Entre com sua conta administradora no Supabase para liberar acessos Business.</p>')
+        notice('Faça login no Admin', '<p>Entre com sua conta administradora para liberar acessos Business.</p>')
         return
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Liberando acesso Business…')
@@ -3900,7 +3999,7 @@ const panelScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Não foi possível liberar', `<p>${escapeHTML(err.message)}</p>`)
+          notice('Não foi possível liberar', `<p>${escapeHTML(safeUiError(err))}</p>`)
         })
       return
     }
@@ -3998,8 +4097,14 @@ const panelScreens = (() => {
         } catch {}
       }
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        const wait = panelLockLeft()
+        if (wait > 0) {
+          authFx.play('error')
+          showPanelLoginError(form, `Muitas tentativas. Espere ${wait} segundo${wait===1?'':'s'} e tente de novo.`)
+          return
+        }
         authFx.play('submit')
-        if (typeof pageLoader !== 'undefined') pageLoader.show('Validando acesso no Supabase…')
+        if (typeof pageLoader !== 'undefined') pageLoader.show('Entrando…')
         supabaseAdapter.signIn(email, password)
           .then(async auth => {
             const roles = await supabaseAdapter.getUserRoles(auth?.user?.id).catch(() => [])
@@ -4008,7 +4113,7 @@ const panelScreens = (() => {
               await supabaseAdapter.signOut()
               authFx.play('error')
               authFx.flashCard(form, 'isShake')
-              notice('Acesso negado', `<p>Esta conta não possui permissão de <strong>${role}</strong> na tabela <code>user_roles</code>.</p>`)
+              showPanelLoginError(form, 'Esta conta não tem permissão para este portal.')
               return
             }
             let resolvedStore = store || auth?.user?.user_metadata?.store_name || ''
@@ -4029,6 +4134,7 @@ const panelScreens = (() => {
               if (accountType === 'corporate') resolvedStore = ''
               bizPortalMode = 'auto'
             }
+            clearPanelFails()
             setSession({ role, email, store: resolvedStore, accountType, supabaseUid: auth?.user?.id || '' })
             supabaseAdapter.logAccessEvent?.(role === 'admin' ? 'admin_login' : 'business_login', 'panel', role, {})
             if (role === 'admin') await platformConfig.syncAdminDataFromSupabase()
@@ -4037,11 +4143,14 @@ const panelScreens = (() => {
             form.reset()
             setTimeout(() => navigate(role === 'admin' ? '#admin' : '#business'), 260)
           })
-          .catch(() => {
+          .catch(err => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
             authFx.play('error')
             authFx.flashCard(form, 'isShake')
-            notice('Não foi possível entrar', '<p>E-mail ou senha inválidos.</p>')
+            const msg = friendlyPanelLoginError(err)
+            if (!/conexão|internet/i.test(msg)) bumpPanelFails()
+            const wait = panelLockLeft()
+            showPanelLoginError(form, wait > 0 ? `Muitas tentativas. Espere ${wait} segundos e tente de novo.` : msg)
           })
         return
       }
@@ -4162,7 +4271,7 @@ const panelScreens = (() => {
         notice('Código inválido', '<p>Digite os 6 dígitos exibidos no celular do cliente.</p>')
         return
       }
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Verificando código no Supabase…')
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Verificando código…')
       supabaseAdapter.previewLiveQr(cleanCode)
         .then(res => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()

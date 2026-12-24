@@ -28,7 +28,7 @@ function saveList(key,items) {
 }
 const favorites = new Set(readList('saved'))
 let recent = readList('recent')
-let query = '', category = 'Todos', order='discount'
+let query = '', category = 'Todos', order=locReady && city!==nationwide ? 'distance' : 'discount'
 const money = value => value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
 function logo(light=false) {
   return `<span class="brandLockup${light?' brandLight':''}"><img src="assets/logo-pin.png" alt=""><b>Novaes Connect</b></span>`
@@ -110,10 +110,11 @@ function card(o, row=false) {
   const visits = typeof novaesClub!=='undefined' ? novaesClub.cashierVisits(o.name) : 0
   const isNew = typeof platformConfig!=='undefined' ? platformConfig.isCustomStore(o.name) : false
   const badge = o.sponsored ? '<span class="badgeTag isNew">Patrocinado</span>' : !row ? (o.founding ? '<span class="badgeTag isFounder">Parceiro Fundador</span>' : o.clubExclusive ? '<span class="badgeTag isClub">Exclusivo do clube</span>' : isNew ? '<span class="badgeTag isNew">Novo</span>' : visits >= 1 ? '<span class="badgeTag isPopular">Mais acessada</span>' : o.first ? '<span class="badgeTag isFirst">1ª compra</span>' : o.discount >= 30 ? '<span class="badgeTag isHot">Destaque</span>' : '') : ''
+  const openLabel = isOpen(o) ? 'aberto' : 'fechado'
   return `<div class="tile"><a class="card ${row?'row':''}" href="#empresa/${o.id}">
     <div class="photo">${photo(o)}${badge}${row?'':`<strong>${o.discount}% OFF</strong>`}</div>
-    <div class="copy"><h3>${escapeHTML(o.name)}</h3><small>${escapeHTML(o.category)}${visits>=1?` · ${visits} no caixa`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
-    <p>${deal(o)}</p>${distance(o)}</div>${row?icon('right'):''}</a>${favorite(o)}</div>`
+    <div class="copy"><h3>${escapeHTML(o.name)}</h3><small>${escapeHTML(o.category)}${visits>=1?` · ${visits} no caixa`:''}${row?` · ${openLabel}`:''}</small>${Array.isArray(o.occasions)&&o.occasions.length?`<div class="occTags">${o.occasions.slice(0,2).map(k=>`<span>${occasionLabels[k]||k}</span>`).join('')}</div>`:''}
+    <p>${deal(o)}</p>${distance(o)}</div>${row?`<b class="rowOff">${o.discount}%</b>`:''}${row?icon('right'):''}</a>${favorite(o)}</div>`
 }
 const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
 const steps = `<section class="steps"><h2>Como utilizar</h2><ol>
@@ -173,7 +174,7 @@ function render(){
   const tab=Object.hasOwn(screens,route)?route:defaultTab
   const tabAlias={
     carteira:'perfil',beneficios:'perfil',login:'perfil',cadastro:'perfil',recuperar:'perfil',indicacoes:'perfil',
-    simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio','seja-parceiro':'perfil','beneficio-empresa':'perfil'
+    simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio','seja-parceiro':'perfil','beneficio-empresa':'perfil',ajuda:'perfil',termos:'perfil',privacidade:'perfil'
   }
   const active=Object.hasOwn(tabs,tab)?tab:(tabAlias[tab]||'')
   nav.hidden=portalMode==='business'||portalMode==='admin'||!!o || ['admin','business','login-admin','login-business','recuperar-admin','recuperar-business','nova-senha'].includes(tab)
@@ -227,6 +228,20 @@ const pageLoader = {
     if(el) el.hidden=true
   }
 }
+function cookieAccepted(){
+  try { return localStorage.getItem('novaes.cookieOk')==='1' } catch { return false }
+}
+function showCookieBar(){
+  if(cookieAccepted() || document.getElementById('cookieBar')) return
+  const bar=document.createElement('aside')
+  bar.id='cookieBar'
+  bar.className='cookieBar'
+  bar.setAttribute('role','dialog')
+  bar.setAttribute('aria-label','Aviso de cookies')
+  bar.innerHTML=`<p>Usamos armazenamento local para manter seu login, cidade, favoritos e este aviso. Não vendemos esses dados. <a href="#privacidade">Ver privacidade</a></p>
+    <button type="button" class="cookieOk" data-cookie-ok>Entendi</button>`
+  document.body.appendChild(bar)
+}
 function notice(title,html){
   dialog.classList.remove('wlDialog')
   dialog.querySelector('h2#title').hidden = false
@@ -260,6 +275,11 @@ function locate(){
   },fail,{timeout:10000, enableHighAccuracy:true})
 }
 document.addEventListener('click',e=>{
+  if(e.target.closest('[data-cookie-ok]')){
+    try { localStorage.setItem('novaes.cookieOk','1') } catch {}
+    document.getElementById('cookieBar')?.remove()
+    return
+  }
   const link=e.target.closest('a[href^="#"]')
   if(link && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey){
     e.preventDefault()
@@ -323,6 +343,7 @@ if (splashEl) {
 if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureRecoveryFromHash) supabaseAdapter.captureRecoveryFromHash()
 if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
 render()
+setTimeout(showCookieBar, 1300)
 if(portalMode==='cliente' && !locReady) setTimeout(()=>{ if(!dialog.open) chooseCity() }, 1400)
 novaesMember.syncFavorites?.()
 document.addEventListener('novaes-auth', () => { novaesMember.syncFavorites?.() })

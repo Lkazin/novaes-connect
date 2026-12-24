@@ -31,13 +31,10 @@ const novaesClub = (() => {
 
   function homeStrip() {
     const cap = typeof platformConfig !== 'undefined' ? (platformConfig.state.monthlyCouponCap || 6) : 6
-    return `<section class="clubPlay" aria-label="Cupons do clube">
-      <a class="clubPlayCard" href="#qr">
-        <small>Cupons do mês</small>
-        <strong>${cap} por mês</strong>
-        <span>1 cupom por loja · o saldo volta no dia 1</span>
-      </a>
-    </section>`
+    return `<a class="homeCouponBar" href="#qr" aria-label="Cupons do clube">
+        <span><small>Cupons do mês</small><strong>${cap} restantes</strong></span>
+        <em>1 por loja</em>
+      </a>`
   }
 
   setTimeout(boot, 200)

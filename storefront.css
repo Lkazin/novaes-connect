@@ -5,6 +5,13 @@ main:is(.storefront,.detail){max-width:780px;margin:auto;padding:0 0 calc(110px 
 .nc-cover.cover button,.nc-cover.cover .save{width:42px;height:42px;border-radius:50%}
 .nc-cover.cover [aria-pressed=true]{color:#e00067}
 .nc-label{font-size:12px;font-weight:700;letter-spacing:.02em;border-radius:20px;padding:6px 12px;margin-top:6px;color:#5c0099}
+.nc-openBadge{position:relative;z-index:1;margin-top:6px;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:800;background:#fff;color:#5f5470}
+.nc-openBadge.isOpen{background:#e6f8f0;color:#0a8f56}
+.nc-hoursLine{margin:8px 0 0;font-size:14px;color:#5f5470}
+.nc-dealHero{margin-top:14px}
+.nc-dealTop{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.nc-dealTop b{font-size:28px;letter-spacing:-.04em;color:#d4007a}
+.nc-dealTop span{font-size:14px;color:#3d3152;font-weight:700;text-align:right}
 .nc-shop{padding:0 clamp(16px,4vw,30px);overflow-wrap:break-word}
 .nc-shop p,.nc-shop small,.nc-meta{color:#5f5470;line-height:1.55}
 .nc-shop p{margin:10px 0}

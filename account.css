@@ -4,6 +4,7 @@
 .accountPage .acHead,.accountPage .acIdentity,.accountPage .acList>*{display:flex;align-items:center;gap:14px}
 .accountPage .acHead{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
 .accountPage h1{font-size:clamp(23px,5vw,31px);color:#191129}
+.accountPage .acGroup{margin:22px 0 0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6a5f7a}
 .accountPage h2{color:#191129}
 .accountPage .acHead span{background:#efe8fb;color:#5c0099;font-weight:700;font-size:12px;border-radius:22px;padding:7px 12px}
 .accountPage .acPanel{background:#ffffff;border:1px solid #e7e1f0;border-radius:20px;padding:clamp(15px,4vw,25px);margin:14px 0;box-shadow:0 4px 18px rgba(34,12,68,.06)}
@@ -22,6 +23,10 @@
 .accountPage .acForm .acLink{justify-content:flex-start;width:auto;padding:2px 0 6px 30px;min-height:auto;font-size:13px}
 .accountPage .acCheck input{width:20px;height:20px;accent-color:#7900ff}
 .accountPage .acForm input:not([type=checkbox]),.accountPage .acForm select{display:block;width:100%;padding:12px 34px 12px 12px;margin-top:8px;background:#faf8fd;border:1px solid #d9d0e8;border-radius:12px;color:#191129;font:inherit;font-size:16px;line-height:1.3}
+.accountPage .acAuthError{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:#fff1f3;border:1px solid #f3c4ce;color:#9b1230;font-size:14px;line-height:1.45;font-weight:600}
+.accountPage .acPassWrap{position:relative;display:block;margin-top:8px}
+.accountPage .acPassWrap input{margin-top:0;padding-right:92px}
+.accountPage .acPassToggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;color:#7900ff;font:inherit;font-size:13px;font-weight:700;padding:8px 10px;min-height:36px}
 .accountPage input::placeholder{color:#867a98}
 .accountPage :is(input,select):focus-visible{outline:2px solid #7900ff}
 .accountPage .acHero{
@@ -54,6 +59,11 @@
 
 /* QR Code real scannable container */
 .acQrBox{margin:12px auto 6px;padding:10px;background:#fff;border:1.5px solid #e7dcf6;border-radius:18px;width:fit-content;box-shadow:0 8px 22px rgba(42,10,88,.08)}
+.acTicketLive .acQrBox{padding:14px}
+.qrFocusHead{margin:4px 0 8px}
+.qrFocusHead small{color:#6a5f7a;font-weight:700}
+.qrFocusHead h2{margin:4px 0;font-size:24px}
+.qrFocusHead p{margin:0;color:#7900ff;font-weight:800}
 .qrSvgReal{display:block;max-width:100%;height:auto}
 .acNumCode{display:block;font-size:28px;font-weight:900;letter-spacing:.14em;color:#1d0d38;margin:4px 0}
 

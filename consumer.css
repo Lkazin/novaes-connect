@@ -341,6 +341,22 @@ nav a[href="#qr"]:hover svg{transform:scale(1.07)}
 .sfLinks a{font-size:12.5px;color:#5a4d6e;font-weight:600;padding:2px 0;white-space:nowrap}
 .sfLinks a:hover{color:var(--purple)}
 .sfBottom{margin-top:10px;padding-top:8px;border-top:1px solid #f0eaf7;font-size:11.5px;color:#857996;text-align:center}
+.cookieBar{
+  position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;
+  display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;
+  background:#fff;border:1px solid #e4d8f5;box-shadow:0 12px 28px rgba(34,12,68,.16)
+}
+.cookieBar p{margin:0;font-size:13px;line-height:1.45;color:#4d4260;flex:1}
+.cookieBar a{color:#7900ff;font-weight:700;text-decoration:underline}
+.cookieOk{flex:none;min-height:40px;padding:8px 14px;border-radius:12px;background:linear-gradient(110deg,#7900ff,#d4007a);color:#fff;font-weight:800}
+.helpBody .helpItem{border:1px solid #ece5f6;border-radius:14px;padding:12px 14px;margin:10px 0;background:#faf8fd}
+.helpBody .helpItem summary{cursor:pointer;font-weight:800;color:#2b1f3f}
+.helpBody .helpItem p{margin:8px 0 0}
+.helpLinks{margin-top:16px}
+.helpLinks a{color:#7900ff;font-weight:700}
+@media (max-width:640px){
+  .cookieBar{flex-direction:column;align-items:stretch}
+}
 /* Enhanced Loading Screen + Reusable App Loader */
 .splash{
   position:fixed;inset:0;display:grid;align-content:center;justify-items:center;gap:16px;
@@ -421,3 +437,43 @@ main.economia .accountPage{max-width:880px}
 .clubPlayCard small{color:#7a6b90;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:11px}
 .clubPlayCard strong{font-size:20px;color:#4c0099}
 .clubPlayCard span{color:#5c5270;font-size:13px;line-height:1.35}
+.homeLead{display:grid;gap:10px;margin:4px 0 12px}
+.homeCats,.quickFilters{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+.homeCats::-webkit-scrollbar,.quickFilters::-webkit-scrollbar{display:none}
+.homeCats button,.quickFilters button{
+  flex:none;padding:9px 14px;border-radius:999px;background:#fff;border:1px solid #dfd5ee;
+  color:#35254d;font-size:13px;font-weight:750;box-shadow:0 4px 12px rgba(34,12,68,.05)
+}
+.homeCats button[data-expand]{color:#7900ff}
+.quickFilters button[aria-pressed=true]{background:#7900ff;border-color:#7900ff;color:#fff}
+.homeCouponBar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 14px;border-radius:16px;background:#fff;border:1px solid #eadff8;
+  box-shadow:0 8px 20px rgba(76,0,153,.06);color:inherit
+}
+.homeCouponBar small{display:block;color:#7a6b90;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:11px}
+.homeCouponBar strong{font-size:18px;color:#4c0099}
+.homeCouponBar em{font-style:normal;font-size:12px;font-weight:800;color:#7900ff}
+.homeFeature{
+  display:grid;grid-template-columns:minmax(140px,38%) 1fr;gap:0;margin:8px 0 6px;
+  overflow:hidden;border-radius:20px;background:#fff;border:1px solid #eadff8;
+  box-shadow:0 10px 24px rgba(45,10,90,.06);color:inherit
+}
+.homeFeature .photo{aspect-ratio:1.15;border-radius:0;min-height:148px}
+.homeFeatureCopy{padding:16px 16px 14px;display:flex;flex-direction:column;gap:6px}
+.homeFeatureCopy small{color:#7900ff;font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:11px}
+.homeFeatureCopy h2{margin:0;font-size:22px}
+.homeFeatureCopy p{margin:0;color:#3d3152;font-size:14px}
+.homeFeatureCta{
+  margin-top:auto;align-self:flex-start;background:linear-gradient(110deg,#7900ff,#d4007a);
+  color:#fff;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:800
+}
+.homeFeature .distance{margin-top:2px}
+.openList{display:grid;gap:10px}
+.rowOff{margin-left:auto;font-size:18px;font-weight:900;color:#d4007a;letter-spacing:-.03em}
+.card.row{align-items:center}
+.card.row .copy{min-width:0}
+@media(max-width:719px){
+  .homeFeature{grid-template-columns:1fr}
+  .homeFeature .photo{aspect-ratio:1.7;min-height:0}
+}

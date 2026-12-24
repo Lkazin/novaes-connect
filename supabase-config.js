@@ -78,6 +78,31 @@ const supabaseAdapter = (() => {
     refreshSession()
   }
 
+  function publicRequestError(raw, status) {
+    const text = String(raw || '').trim()
+    const lower = text.toLowerCase()
+    if (/invalid login|invalid credentials|invalid_grant|user not found|email not found|invalid email or password/.test(lower)) {
+      return 'E-mail ou senha inválidos.'
+    }
+    if (/email not confirmed|not confirmed/.test(lower)) return 'Confirme seu e-mail antes de entrar.'
+    if (/too many|rate limit|over_request/.test(lower) || status === 429) {
+      return 'Muitas tentativas. Espere um pouco e tente de novo.'
+    }
+    if (/jwt|session expired|not authenticated|invalid claim|refresh token/.test(lower)) {
+      return 'Sua sessão expirou. Entre de novo.'
+    }
+    if (/password/.test(lower) && /least|weak|short|characters/.test(lower)) {
+      return 'Use pelo menos 8 caracteres, com letra e número.'
+    }
+    if (/already registered|already exists|user already/.test(lower)) {
+      return 'Não foi possível criar a conta. Se você já tem cadastro, entre ou recupere a senha.'
+    }
+    if (!text || /supabase|user_roles|authentication|postgres|pgrst|relation |permission denied|invalid api key|apikey|jwt/i.test(text)) {
+      return 'Não foi possível concluir agora. Tente de novo.'
+    }
+    return text
+  }
+
   function buildHeaders(extra = {}, useUserToken = true) {
     const auth = useUserToken ? getAuthSession() : null
     const headers = {
@@ -90,7 +115,7 @@ const supabaseAdapter = (() => {
   }
 
   async function request(path, options = {}, _retried = false) {
-    if (!isConfigured()) throw new Error('Supabase não configurado.')
+    if (!isConfigured()) throw new Error('Serviço indisponível agora.')
     const useUserToken = options.useUserToken !== false
     if (useUserToken && !_retried) {
       const a = getAuthSession()
@@ -110,8 +135,8 @@ const supabaseAdapter = (() => {
     let data = null
     try { data = text ? JSON.parse(text) : null } catch { data = text }
     if (!res.ok) {
-      const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `Erro Supabase (${res.status})`
-      throw new Error(msg)
+      const raw = String((data && (data.msg || data.message || data.error_description || data.error || data.hint)) || '')
+      throw new Error(publicRequestError(raw, res.status))
     }
     return data
   }

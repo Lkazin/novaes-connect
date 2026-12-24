@@ -12,7 +12,7 @@ const legalDocs = (() => {
       <h3>2. Como funciona o clube</h3>
       <p>O Novaes Connect conecta consumidores a estabelecimentos comerciais parceiros que oferecem descontos e benefícios exclusivos. A navegação pública por lojas e ofertas é gratuita e não exige cadastro.</p>
       <h3>3. Conta e segurança</h3>
-      <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança via <strong>Supabase Auth</strong> e você é responsável por manter sua senha protegida.</p>
+      <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança e você é responsável por manter sua senha protegida.</p>
       <h3>4. Benefícios, planos, arrependimento e exclusão</h3>
       <ul>
         <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas. A oferta de entrada é <strong>15 dias por R$ 4,90</strong>, válida só na primeira assinatura. <strong>Antifraude:</strong> limitado a <strong>1 uso por pessoa, WhatsApp, e-mail normalizado e aparelho</strong> (contas duplicadas são bloqueadas automaticamente).</li>
@@ -57,11 +57,11 @@ const legalDocs = (() => {
         <li><strong>Identificador técnico de aparelho e normalização de contato</strong>: <em>legítimo interesse</em> (Art. 7º, IX) para prevenção a fraudes no 1º cupom grátis e no programa Indique e Ganhe.</li>
         <li><strong>Prova de aceite e registros de acesso</strong> (data, hora, versão dos documentos e eventos de segurança): <em>obrigação legal</em> (Marco Civil, Art. 15 — retenção mínima de <strong>6 meses</strong>; LGPD Art. 7º, II).</li>
         <li><strong>Empresas interessadas (#seja-parceiro)</strong> (nome comercial, endereço, responsável, WhatsApp, e-mail/site opcionais): <em>procedimentos preliminares de contrato</em> (Art. 7º, V) para contato comercial.</li>
-        <li><strong>Preferências locais no navegador</strong> (cidade, favoritos e aviso inicial): funcionamento essencial e melhoria da experiência.</li>
+        <li><strong>Preferências locais no navegador</strong> (cidade, favoritos, sessão e aviso de cookies): funcionamento essencial e melhoria da experiência. O site usa armazenamento local necessário para login, localização e o próprio aviso.</li>
       </ul>
       <h3>2. Para que usamos seus dados</h3>
       <ul>
-        <li>Autenticar seu acesso com segurança (via <strong>Supabase Auth</strong>).</li>
+        <li>Autenticar seu acesso com segurança.</li>
         <li>Exibir estabelecimentos e benefícios da sua região.</li>
         <li>Registrar indicações, assinaturas, validações de QR Code e provas de aceite.</li>
         <li>Entrar em contato pelo WhatsApp quando uma empresa solicita parceria.</li>
@@ -105,6 +105,44 @@ const legalDocs = (() => {
       </ul>
     </div>`
 
+  const helpHtml = `
+    <div class="legalBody helpBody">
+      <p>Respostas rápidas para usar o clube, pagar, recuperar a senha e entender as regras.</p>
+      <details class="helpItem" open>
+        <summary>Como uso um desconto?</summary>
+        <p>Escolha a loja, toque em <strong>Usar este cupom</strong>, gere o QR Code e mostre no caixa. Cada código vale uma vez.</p>
+      </details>
+      <details class="helpItem">
+        <summary>Quantos cupons posso usar no mês?</summary>
+        <p>Com plano ativo, até <strong>6 cupons por mês</strong> e no máximo <strong>1 cupom por loja</strong> no mesmo mês. O saldo volta no dia 1.</p>
+      </details>
+      <details class="helpItem">
+        <summary>O 1º cupom é grátis?</summary>
+        <p>Quando a promoção de boas-vindas estiver ligada, a conta nova pode testar 1 cupom. Depois, a entrada é <strong>15 dias por R$ 4,90</strong> e então <strong>R$ 13,90/mês</strong>, ou o valor vigente no app.</p>
+      </details>
+      <details class="helpItem">
+        <summary>Esqueci a senha. O que aparece?</summary>
+        <p>No login, a mensagem é sempre <strong>E-mail ou senha incorretos</strong>. Isso protege sua conta. Em <strong>Esqueci minha senha</strong>, se o e-mail estiver cadastrado, enviamos o link.</p>
+      </details>
+      <details class="helpItem">
+        <summary>Como cancelo a assinatura?</summary>
+        <p>No Perfil, use <strong>Cancelar minha assinatura</strong>. Na primeira contratação online, você também pode pedir arrependimento em até 7 dias, conforme os Termos.</p>
+      </details>
+      <details class="helpItem">
+        <summary>A loja recusou meu QR. E agora?</summary>
+        <p>Confira se o plano está ativo, se a oferta vale naquele dia e horário, e se você ainda tem cupom naquela loja neste mês. Gere um código novo se o anterior expirou.</p>
+      </details>
+      <details class="helpItem">
+        <summary>Quero colocar minha loja no clube</summary>
+        <p>A loja entra de graça. Envie o cadastro em <a href="#seja-parceiro">Sou loja</a>. Depois da análise, você recebe o convite, cria a senha, aceita as regras e publica a primeira oferta.</p>
+      </details>
+      <details class="helpItem">
+        <summary>Sou empresa e quero dar o clube aos funcionários</summary>
+        <p>A NovaesWeb cria a conta da empresa e define o limite de vagas. O RH entra no portal, compartilha o código e acompanha quem já ativou o benefício.</p>
+      </details>
+      <p class="helpLinks"><a href="#termos">Termos</a> · <a href="#privacidade">Privacidade</a> · <a href="#regras-parceria">Regras da parceria</a></p>
+    </div>`
+
   function page(title, eyebrow, bodyHtml) {
     return `<div class="pnPartnerPage legalPage">
       <div class="pnHead">
@@ -122,13 +160,15 @@ const legalDocs = (() => {
     termsHtml,
     privacyHtml,
     partnerRulesHtml,
+    helpHtml,
     termsVersion,
     privacyVersion,
     partnerRulesVersion,
     screens: {
       termos: () => page('Termos de Uso', 'NOVAES CONNECT · LEGAL', termsHtml),
       privacidade: () => page('Política de Privacidade', 'LGPD · NOVAESWEB', privacyHtml),
-      'regras-parceria': () => page('Regras da Parceria', 'NOVAES CONNECT BUSINESS', partnerRulesHtml)
+      'regras-parceria': () => page('Regras da Parceria', 'NOVAES CONNECT BUSINESS', partnerRulesHtml),
+      ajuda: () => page('Central de ajuda', 'NOVAES CONNECT · AJUDA', helpHtml)
     }
   }
 })()

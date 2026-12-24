@@ -18,7 +18,7 @@ const accountScreens = (() => {
     }
   })
   let signed = false, plan = '', paymentStatus = 'none', freeCouponsUsed = 0
-  let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = ''
+  let selected = '', expires = 0, confirmed = null, activeToken = null, qrStoreQuery = '', qrPickerOpen = false
   let ledger = [], timer, pollTimer, billPollTimer, perkTimer, perkIdx = 0, economyLoaded = false, economyLoading = false
   let selectedPlanCode = '', activeCheckout = null, mySubEnd = '', myPayments = [], billingLoaded = false, cancelAtEnd = false
   let myRefData = null, refLoaded = false
@@ -409,25 +409,26 @@ const accountScreens = (() => {
         ${action('cancelDelete','Cancelar exclusão')}
       </section>`:''}
       ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
+      <h2 class="acGroup">Conta</h2>
       <div class="acPanel acList">
         <button data-action="city">${icon('pin')}<span>${typeof locReady!=='undefined'&&!locReady?'Ativar localização':`Onde estou: ${escapeHTML(city===nationwide?'Todos os lugares':city)}`} ${district?' · '+escapeHTML(districtLabel()):''}</span>${icon('right')}</button>
-        ${row('#carteira','Assinatura e carteirinha','gift')}
-        ${hasActivePaidPlan() && !cancelAtEnd && !isCorpOnly ? row('cancelMySub','Cancelar minha assinatura','tag') : ''}
-        ${row('#qr','Meu QR Code','grid')}
-        ${row('#economia','Minha economia','tag')}
         ${row('#avisos','Notificações','bell')}
-        ${row('#simulador','Vale a pena assinar?', 'wallet')}
-      </div>
-      ${typeof novaesMember!=='undefined'?novaesMember.usagePanel():''}
-      <div class="acPanel acList">
-        ${row('#indicacoes',ref.isLive?`Indicações confirmadas (${ref.count})`:'Indique e ganhe','users')}
         ${row('lgpd','Meus dados (LGPD · 15 dias)','shield')}
-        ${row('#termos','Termos de Uso','grid')}
-        ${row('#privacidade','Política de Privacidade','shield')}
         ${signed?row('logout','Sair da conta','back'):''}
         ${signed && !deletionScheduledFor?row('delete','Excluir minha conta','tag'):''}
       </div>
+      <h2 class="acGroup">Clube</h2>
+      <div class="acPanel acList">
+        ${row('#carteira','Assinatura e carteirinha','gift')}
+        ${row('#qr','Meu QR Code','grid')}
+        ${row('#economia','Minha economia','tag')}
+        ${row('#simulador','Vale a pena assinar?', 'wallet')}
+        ${row('#indicacoes',ref.isLive?`Indicações confirmadas (${ref.count})`:'Indique e ganhe','users')}
+        ${hasActivePaidPlan() && !cancelAtEnd && !isCorpOnly ? row('cancelMySub','Cancelar minha assinatura','tag') : ''}
+      </div>
+      ${typeof novaesMember!=='undefined'?novaesMember.usagePanel():''}
       ${signed && hasActivePaidPlan() ? familyBoxHtml() : ''}
+      <h2 class="acGroup">Parceiros</h2>
       <div class="acPanel acPartnerCta">
         <div>
           <strong>Duas portas para empresas</strong>
@@ -437,13 +438,19 @@ const accountScreens = (() => {
         <a class="acLink" href="#beneficio-empresa">Sou empresa · benefício para funcionários</a>
         <a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro · Acessar portal</a>
         ${ownsCorporate ? '<a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Abrir painel RH da empresa</a>' : ''}
+      </div>
+      <h2 class="acGroup">Legal</h2>
+      <div class="acPanel acList">
+        ${row('#ajuda','Central de ajuda','bell')}
+        ${row('#termos','Termos de Uso','grid')}
+        ${row('#privacidade','Política de Privacidade','shield')}
       </div>`)
   }
   const info = {
     data:['Dados pessoais',() => escapeHTML(member)+' · '+escapeHTML(memberEmail)],
     privacy:['Privacidade', () => typeof legalDocs!=='undefined' ? legalDocs.privacyHtml : 'Seus dados são protegidos com criptografia.'],
-    security:['Segurança','As permissões e sessões são validadas diretamente pelo Supabase Auth.'],
-    support:['Ajuda e suporte','Escolha uma oferta, gere seu QR Code e apresente no caixa do estabelecimento parceiro.'],
+    security:['Segurança','A entrada na conta usa sessão protegida. Ninguém da equipe pede sua senha por mensagem.'],
+    support:['Ajuda e suporte', () => typeof legalDocs!=='undefined' ? legalDocs.helpHtml : 'Escolha uma oferta, gere seu QR Code e apresente no caixa do estabelecimento parceiro.'],
     terms:['Termos de Uso', () => typeof legalDocs!=='undefined' ? legalDocs.termsHtml : 'Ao criar uma conta, você concorda com os Termos de Uso.'],
     lgpd:['Meus dados (LGPD)', () => {
       if (!signed) return '<p>Entre na sua conta para abrir uma solicitação LGPD com número de protocolo e resposta em até <strong>15 dias</strong>.</p><p><a class="acMain" href="#login">Entrar na conta</a></p>'
@@ -498,11 +505,76 @@ const accountScreens = (() => {
         <p style="margin-top:10px"><small>Valem apenas amigos com assinatura paga confirmada (bloqueio automático contra autoindicação e códigos repetidos). <a href="#termos" style="color:#7900ff;text-decoration:underline">Ver regras completas</a>.</small></p>`
     }]
   }
+  function loginFailCount() {
+    try { return Number(sessionStorage.getItem('novaes.loginFails')) || 0 } catch { return 0 }
+  }
+  function bumpLoginFails() {
+    try { sessionStorage.setItem('novaes.loginFails', String(loginFailCount() + 1)) } catch {}
+  }
+  function clearLoginFails() {
+    try {
+      sessionStorage.removeItem('novaes.loginFails')
+      sessionStorage.removeItem('novaes.loginLockUntil')
+    } catch {}
+  }
+  function loginLockLeft() {
+    try {
+      const until = Number(sessionStorage.getItem('novaes.loginLockUntil')) || 0
+      return Math.max(0, Math.ceil((until - Date.now()) / 1000))
+    } catch { return 0 }
+  }
+  function lockLoginIfNeeded() {
+    if (loginFailCount() < 5) return
+    try { sessionStorage.setItem('novaes.loginLockUntil', String(Date.now() + 120000)) } catch {}
+  }
+  function strongPassword(pass) {
+    return String(pass || '').length >= 8 && /[A-Za-zÀ-ÿ]/.test(pass) && /\d/.test(pass)
+  }
+  function publicErrorText(err, fallback = 'Não foi possível concluir agora. Tente de novo.') {
+    const raw = String(err?.message || err || '').trim()
+    if (!raw) return fallback
+    if (/supabase|user_roles|authentication|postgres|pgrst|jwt|rls|relation |permission denied|invalid api key|apikey|erro supabase/i.test(raw)) return fallback
+    return raw
+  }
+  function friendlyAuthError(err, mode) {
+    const raw = String(err?.message || err || '').toLowerCase()
+    if (/failed to fetch|networkerror|load failed|offline|timeout/.test(raw) || err?.name === 'TypeError') {
+      return 'Sem conexão agora. Confira a internet e tente de novo.'
+    }
+    if (/email not confirmed|not confirmed/.test(raw)) {
+      return 'Confirme seu e-mail pelo link que enviamos. Depois entre de novo.'
+    }
+    if (/too many|rate limit|over_request|429/.test(raw)) {
+      return 'Muitas tentativas. Espere um pouco e tente de novo, ou toque em Esqueci minha senha.'
+    }
+    if (mode === 'cadastro') {
+      if (/password/.test(raw) && /least|weak|short|6|8/.test(raw)) return 'Use pelo menos 8 caracteres, com letra e número.'
+      return 'Não foi possível criar a conta. Confira seus dados ou tente recuperar a senha.'
+    }
+    if (loginFailCount() >= 2) return 'E-mail ou senha incorretos. Confira os dados ou toque em Esqueci minha senha.'
+    return 'E-mail ou senha incorretos.'
+  }
+  function showAuthError(form, msg) {
+    const box = form.querySelector('#acAuthError') || document.getElementById('acAuthError')
+    if (box) {
+      box.hidden = false
+      box.textContent = msg
+    } else {
+      notice('Não foi possível acessar', `<p>${escapeHTML(msg)}</p>`)
+    }
+    if (form.elements.password) {
+      form.elements.password.value = ''
+      form.elements.password.focus()
+    }
+  }
   function auth(mode) {
     const signup=mode==='cadastro', recovery=mode==='recuperar'
     if (signup && !publicCorpLoaded) setTimeout(() => syncPublicCorporate(false), 60)
     const title=signup?'Criar conta':recovery?'Recuperar senha':'Entrar'
     const input=(label,type,extra='')=>`<label>${label}<input required type="${type}" ${extra}></label>`
+    const passField = signup
+      ? input('Senha','password','name="password" minlength="8" placeholder="Mínimo 8 caracteres, com letra e número" autocomplete="new-password"')
+      : recovery ? '' : `<label>Senha<span class="acPassWrap"><input required type="password" name="password" minlength="6" placeholder="Sua senha" autocomplete="current-password"><button type="button" class="acPassToggle" data-toggle-pass aria-pressed="false">Mostrar</button></span></label>`
     const corpSignupBlock = (signup && publicCorp.allow_employee_signup)
       ? `<details class="corpSignupDetails">
           <summary>🏢 Entrar pelo benefício da minha empresa (opcional)</summary>
@@ -518,15 +590,16 @@ const accountScreens = (() => {
       : ''
     return wrap(title,`<form class="acPanel acForm" data-auth="${mode}" autocomplete="on">
       ${logo(false)}<p>${signup?'Crie sua conta gratuita para testar seu 1º cupom e acompanhar sua economia.':recovery?'Informe seu e-mail para receber o link de redefinição de senha.':'Entre na sua conta Novaes Connect para acessar sua carteirinha e QR Code.'}</p>
+      <p class="acAuthError" id="acAuthError" hidden role="alert"></p>
       ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
-      ${input('E-mail','email','name="email" placeholder="voce@email.com"')}
+      ${input('E-mail','email','name="email" placeholder="voce@email.com" autocomplete="email"')}
       ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"')+`<label>Código de indicação (opcional)<input type="text" name="refCode" maxlength="14" value="${escapeHTML(getPendingRef())}" placeholder="Ex.: NC-AB12CD" style="text-transform:uppercase"></label>`+corpSignupBlock:''}
-      ${recovery?'':input('Senha','password','name="password" minlength="6" placeholder="Mínimo de 6 caracteres" autocomplete="'+(signup?'new-password':'current-password')+'"')}
+      ${passField}
       ${signup?`<label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
       <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
       ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" name="acceptPrivacy" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
       <button class="acMain" type="submit">${recovery?'Enviar link de recuperação':title}</button>
-      ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta'):link('login','Voltar para entrar')}
+      ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta')+link('ajuda','Central de ajuda'):link('login','Voltar para entrar')}
       ${link('explorar','Continuar explorando')}</form>`)
   }
   function join() {
@@ -1043,15 +1116,15 @@ const accountScreens = (() => {
     if(!item) return wrap(title,'<p>Sem ofertas disponíveis.</p>')
     if(activeToken && timeLeft()) {
       const code = activeToken.numeric_code
-      const svg = typeof qrSvg !== 'undefined' ? qrSvg.render('NC:' + code, 212) : ''
-      const page=wrap(title,`<section class="acPanel acTicket">
+      const svg = typeof qrSvg !== 'undefined' ? qrSvg.render('NC:' + code, 268) : ''
+      const page=wrap(title,`<section class="acPanel acTicket acTicketLive">
         ${activeToken.used_free_coupon?'<span class="acBadgeFree">1º cupom grátis</span>':''}
         <h2>${escapeHTML(activeToken.store_name)}</h2><p>${activeToken.discount_pct}% OFF · ${escapeHTML(activeToken.offer_title)}</p>
         <div class="acQrBox">${svg}</div>
         <strong class="acNumCode">${fmtCode(code)}</strong>
-        <p>Código único temporário · <span id="acClock">${fmtClock(timeLeft())}</span></p>
-        <p><small>Mostre este QR Code ou informe os 6 dígitos ao atendente. Assim que ele validar no portal Business, esta tela confirma automaticamente.</small></p>
-        ${action('reset','Cancelar código')}</section>`)
+        <p>Válido por <span id="acClock">${fmtClock(timeLeft())}</span></p>
+        <p><small>Mostre esta tela no caixa. O código vale uma vez.</small></p>
+        ${action('reset','Trocar loja')}</section>`)
       countdown()
       return page
     }
@@ -1074,6 +1147,30 @@ const accountScreens = (() => {
         })
       : uniqueStores
     const storeDeals = visible.filter(o => o.name === item.name)
+    const blocked = (!isFreeRun && storeUsedThisMonth(item.name)) || (!isFreeRun && couponAllowance && couponAllowance.remaining <= 0)
+    if (selected && !qrPickerOpen) {
+      return wrap(title,`<section class="acPanel acForm qrFocus">
+        ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível</strong></p>':couponMonthNote()}
+        ${!isFreeRun && storeUsedThisMonth(item.name)?'<p role="status">Você já usou o cupom desta loja neste mês. Escolha outra loja ou volte no mês que vem.</p>':''}
+        ${!isFreeRun && couponAllowance && couponAllowance.remaining <= 0?'<p role="status">Você já usou os cupons deste mês. O saldo volta no dia 1.</p>':''}
+        ${expires && !timeLeft()?'<p role="alert">O código expirou. Gere outro para continuar.</p>':''}
+        <div class="qrFocusHead">
+          <small>${escapeHTML(item.category)} · ${escapeHTML(item.neighborhood)}</small>
+          <h2>${escapeHTML(item.name)}</h2>
+          <p>${item.discount}% OFF · ${escapeHTML(item.terms)}</p>
+        </div>
+        ${typeof storeTrust === 'function' ? storeTrust(item) : ''}
+        ${storeDeals.length>1?`<div class="qrDealsWrap">${storeDeals.map(o => `<button type="button" class="qrDealBtn${o.id===item.id?' isSel':''}" data-qr-deal="${escapeHTML(o.id)}" ${availableNow(o)?"":"disabled"} aria-pressed="${o.id===item.id}">
+          <span><b>${o.discount}% OFF</b> ${escapeHTML(o.terms)}</span>
+          ${!availableNow(o)?'<small>Indisponível agora</small>':o.id===item.id?'<small>✓</small>':''}
+        </button>`).join('')}</div>`:''}
+        <input type="hidden" id="acDeal" value="${escapeHTML(item.id)}">
+        <p><small>Mostre o QR no caixa. O código é temporário e de uso único.</small></p>
+        ${blocked?'':availableNow(item)?action('generate','Gerar QR Code',true):'<p role="status">Oferta indisponível no momento. Selecione outra.</p>'}
+        <button type="button" class="acLink" data-qr-change>Trocar loja</button>
+        ${link('carteira','Ver assinatura e carteirinha')}
+      </section>`)
+    }
     return wrap(title,`<section class="acPanel acForm">
       ${isFreeRun?'<p class="acGreen"><strong>Cupom grátis disponível:</strong> busque pelo nome ou código da loja para gerar seu QR Code real.</p>':couponMonthNote()}
       ${!isFreeRun && storeUsedThisMonth(item.name)?'<p role="status">Você já usou o cupom desta loja neste mês. Escolha outra loja ou volte no mês que vem.</p>':''}
@@ -1270,7 +1367,7 @@ const accountScreens = (() => {
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro ao validar', `<p>${escapeHTML(err?.message || 'Tente novamente em instantes.')}</p>`)
+        notice('Erro ao validar', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente em instantes.'))}</p>`)
       })
       return
     }
@@ -1285,7 +1382,7 @@ const accountScreens = (() => {
           syncCommercialOffer(true).then(() => render())
           notice('Combo família ativado', `<p>${escapeHTML(res.message || 'Desconto de 10% liberado.')}</p>`)
         } else notice('Não foi possível ativar', `<p>${escapeHTML(res?.error || 'Confira o código.')}</p>`)
-      }).catch(err => notice('Erro', `<p>${escapeHTML(err?.message || 'Tente novamente.')}</p>`))
+      }).catch(err => notice('Erro', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente.'))}</p>`))
       return
     }
     if (form.id === 'joinCorpCodeForm') {
@@ -1310,7 +1407,7 @@ const accountScreens = (() => {
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro ao validar', `<p>${escapeHTML(err?.message || 'Tente novamente em instantes.')}</p>`)
+        notice('Erro ao validar', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente em instantes.'))}</p>`)
       })
       return
     }
@@ -1331,7 +1428,7 @@ const accountScreens = (() => {
         })
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
-          notice('Não foi possível gerar', `<p>${escapeHTML(err?.message || 'Confira o CPF informado e tente novamente.')}</p>`)
+          notice('Não foi possível gerar', `<p>${escapeHTML(publicErrorText(err, 'Confira o CPF informado e tente novamente.'))}</p>`)
         })
       return
     }
@@ -1373,11 +1470,22 @@ const accountScreens = (() => {
     const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
 
     if(mode==='recuperar') {
-      if(!hasSb) return notice('Indisponível','<p>Conecte o Supabase para recuperar senhas.</p>')
+      if(!hasSb) return notice('Indisponível','<p>A recuperação de senha está indisponível agora. Tente de novo em instantes.</p>')
       if(typeof pageLoader!=='undefined') pageLoader.show('Enviando link de recuperação…')
       supabaseAdapter.request('/auth/v1/recover',{method:'POST',useUserToken:false,body:JSON.stringify({email:emailVal})})
         .then(()=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); form.reset(); go('login'); notice('E-mail enviado','<p>Se este e-mail estiver cadastrado, enviamos um link para redefinir sua senha.</p>') })
         .catch(()=>{ if(typeof pageLoader!=='undefined') pageLoader.hide(); form.reset(); go('login'); notice('Solicitação recebida','<p>Se este e-mail estiver cadastrado, enviamos um link para redefinir sua senha.</p>') })
+      return
+    }
+    if (mode === 'login') {
+      const wait = loginLockLeft()
+      if (wait > 0) {
+        showAuthError(form, `Muitas tentativas. Espere ${wait} segundo${wait===1?'':'s'} e tente de novo.`)
+        return
+      }
+    }
+    if (mode === 'cadastro' && !strongPassword(passVal)) {
+      showAuthError(form, 'Use pelo menos 8 caracteres, com letra e número.')
       return
     }
     if(hasSb) {
@@ -1392,7 +1500,7 @@ const accountScreens = (() => {
           try { localStorage.setItem('novaes.pendingAccept', JSON.stringify({ email: emailVal, version: legalVer })) } catch {}
           form.reset()
           go('login')
-          notice('Confirme seu e-mail','<p>Enviamos um link de confirmação para <strong>'+escapeHTML(emailVal)+'</strong>. Após confirmar, volte aqui e entre com sua senha.</p>')
+          notice('Confirme seu e-mail','<p>Enviamos um link de confirmação para <strong>'+escapeHTML(emailVal)+'</strong>. Abra o e-mail, confirme a conta e só então volte aqui para entrar. Se não achar, olhe o spam.</p>')
           return
         }
         member = nameVal || res?.user?.user_metadata?.full_name || emailVal.split('@')[0]
@@ -1433,16 +1541,21 @@ const accountScreens = (() => {
         }
         economyLoaded = false
         syncRealEconomy(true)
+        clearLoginFails()
         form.reset()
         document.dispatchEvent(new Event('novaes-auth'))
         go(selected ? 'qr' : 'carteira')
-      }).catch(() => {
+      }).catch(err => {
         if(typeof pageLoader!=='undefined') pageLoader.hide()
-        // Mensagem genérica para não revelar se o e-mail existe ou detalhes internos do banco
-        const msg = mode==='cadastro'
-          ? 'Não foi possível criar a conta. Confira seus dados ou tente recuperar a senha.'
-          : 'E-mail ou senha inválidos.'
-        notice('Não foi possível acessar', `<p>${msg}</p>`)
+        const msg = friendlyAuthError(err, mode)
+        if (mode === 'login' && !/conexão|internet/i.test(msg)) {
+          bumpLoginFails()
+          lockLoginIfNeeded()
+          const wait = loginLockLeft()
+          showAuthError(form, wait > 0 ? `Muitas tentativas. Espere ${wait} segundos e tente de novo.` : msg)
+          return
+        }
+        showAuthError(form, msg)
       })
       return
     }
@@ -1472,6 +1585,17 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click',async event=>{
+    const passToggle = event.target.closest('[data-toggle-pass]')
+    if (passToggle && passToggle.classList.contains('acPassToggle')) {
+      event.preventDefault()
+      const input = passToggle.parentElement?.querySelector('input')
+      if (!input) return
+      const show = input.type === 'password'
+      input.type = show ? 'text' : 'password'
+      passToggle.textContent = show ? 'Ocultar' : 'Mostrar'
+      passToggle.setAttribute('aria-pressed', show ? 'true' : 'false')
+      return
+    }
     const perkDot = event.target.closest('[data-perk-dot]')?.dataset.perkDot
     if (perkDot !== undefined) {
       perkIdx = Number(perkDot) || 0
@@ -1481,9 +1605,10 @@ const accountScreens = (() => {
       return
     }
     const pickStore = event.target.closest('[data-qr-pick]')?.dataset.qrPick
-    if (pickStore) { selected = pickStore; render(); return }
+    if (pickStore) { selected = pickStore; qrPickerOpen = false; render(); return }
     const pickDeal = event.target.closest('[data-qr-deal]')?.dataset.qrDeal
     if (pickDeal) { selected = pickDeal; render(); return }
+    if (event.target.closest('[data-qr-change]')) { qrPickerOpen = true; render(); return }
     const key=event.target.closest('[data-account]')?.dataset.account
     if(!key) return
     if(Object.hasOwn(info,key)) {
@@ -1575,7 +1700,7 @@ const accountScreens = (() => {
           })
           .catch(err => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
-            notice('Não foi possível cancelar', `<p>${escapeHTML(err?.message || 'Tente novamente em instantes.')}</p>`)
+            notice('Não foi possível cancelar', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente em instantes.'))}</p>`)
           })
         break
       }
@@ -1720,7 +1845,7 @@ const accountScreens = (() => {
         if (activeToken?.token_id && typeof supabaseAdapter !== 'undefined') {
           supabaseAdapter.cancelLiveQr?.(activeToken.token_id)
         }
-        activeToken=null;confirmed=null;expires=0;go('qr');break
+        activeToken=null;confirmed=null;expires=0;qrPickerOpen=true;go('qr');break
     }
   })
   document.addEventListener('click', e => {
@@ -1741,7 +1866,7 @@ const accountScreens = (() => {
   })
 
   accountStatus = () => ({signed, statusLabel: statusLabel(), hasActivePaidPlan: hasActivePaidPlan(), canUseFreeCoupon: canUseFreeCoupon()})
-  useBenefit = item => {if(!item || !availableNow(item))return notice('Oferta indisponível','Confira os dias e horários da oferta.');qrStoreQuery='';selected=item.id;expires=0;confirmed=null;go("qr")}
+  useBenefit = item => {if(!item || !availableNow(item))return notice('Oferta indisponível','Confira os dias e horários da oferta.');qrStoreQuery='';qrPickerOpen=false;selected=item.id;expires=0;confirmed=null;go("qr")}
   return {simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
 })()
 
