@@ -681,6 +681,38 @@ const supabaseAdapter = (() => {
     return manageMerchant({ action: 'corp_add_employee', ...payload })
   }
 
+  async function corpBulkAddEmployees(payload) {
+    return manageMerchant({ action: 'corp_bulk_add_employees', ...payload })
+  }
+
+  async function checkEmployeeInvite(cpf, inviteCode) {
+    return request('/rest/v1/rpc/check_employee_invite', {
+      method: 'POST',
+      useUserToken: false,
+      body: JSON.stringify({
+        p_cpf: String(cpf || '').replace(/\D/g, ''),
+        p_invite_code: String(inviteCode || '').trim().toUpperCase()
+      })
+    })
+  }
+
+  async function activateEmployeeBenefit(cpf, inviteCode) {
+    return request('/rest/v1/rpc/activate_employee_benefit', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_cpf: String(cpf || '').replace(/\D/g, ''),
+        p_invite_code: String(inviteCode || '').trim().toUpperCase()
+      })
+    })
+  }
+
+  async function rotateEmployeeInviteCode(memberId) {
+    return request('/rest/v1/rpc/rotate_employee_invite_code', {
+      method: 'POST',
+      body: JSON.stringify({ p_member_id: memberId })
+    })
+  }
+
   async function updatePrivacyRequest(id, patch) {
     return request(`/rest/v1/privacy_requests?id=eq.${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -1025,6 +1057,10 @@ const supabaseAdapter = (() => {
     adminSaveCorporatePlan,
     adminManageCorporateCompany,
     corpAddEmployee,
+    corpBulkAddEmployees,
+    checkEmployeeInvite,
+    activateEmployeeBenefit,
+    rotateEmployeeInviteCode,
     request,
     signIn,
     signUp,

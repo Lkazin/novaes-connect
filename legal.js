@@ -11,8 +11,8 @@ const legalDocs = (() => {
       <p>Ao acessar ou criar uma conta no <strong>Novaes Connect</strong>, você concorda integralmente com estes Termos de Uso e declara ter <strong>18 (dezoito) anos ou mais</strong> (capacidade civil plena para contratação). Não permitimos cadastro de menores de 18 anos sem autorização legal. O registro do seu aceite (data, hora e versão) fica armazenado para fins de comprovação.</p>
       <h3>2. Como funciona o clube</h3>
       <p>O Novaes Connect conecta consumidores a estabelecimentos comerciais parceiros que oferecem descontos e benefícios exclusivos. A navegação pública por lojas e ofertas é gratuita e não exige cadastro.</p>
-      <h3>3. Conta e segurança</h3>
-      <p>Para utilizar benefícios, é necessário criar uma conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (não exigimos CPF). A autenticação é feita com segurança e você é responsável por manter sua senha protegida.</p>
+      <h3>3. Conta, segurança e acesso empresarial nominal</h3>
+      <p>Para consumidores individuais, basta criar conta com nome, e-mail, telefone/WhatsApp, cidade e bairro (sem exigir CPF no cadastro). Para <strong>colaboradores vinculados a um Plano Empresarial</strong>, a empresa contratante realiza o pré-cadastro nominal informando nome, CPF e e-mail do funcionário, gerando uma <strong>credencial individual de uso único</strong> intransferível.</p>
       <h3>4. Benefícios, planos, arrependimento e exclusão</h3>
       <ul>
         <li>Quando ativado pela administração, novos cadastros podem utilizar <strong>1 (um) cupom gratuito</strong> de boas-vindas. A oferta de entrada é <strong>15 dias por R$ 4,90</strong>, válida só na primeira assinatura. <strong>Antifraude:</strong> limitado a <strong>1 uso por pessoa, WhatsApp, e-mail normalizado e aparelho</strong> (contas duplicadas são bloqueadas automaticamente).</li>
@@ -51,9 +51,10 @@ const legalDocs = (() => {
     <div class="legalBody">
       <p><small>Versão ${privacyVersion} · Última atualização: ${updatedAt} · Conformidade com a LGPD (Lei nº 13.709/2018) e Marco Civil (Lei nº 12.965/2014)</small></p>
       <h3>1. Dados que coletamos e Base Legal (LGPD, Art. 7º)</h3>
-      <p>Coletamos apenas o mínimo necessário (<strong>não exigimos CPF</strong> e <strong>não permitimos cadastro de menores de 18 anos</strong>):</p>
+      <p>Coletamos apenas o mínimo necessário (<strong>não exigimos CPF de consumidores individuais para navegar ou criar conta</strong> e <strong>não permitimos cadastro de menores de 18 anos</strong>):</p>
       <ul>
         <li><strong>Cadastro do consumidor</strong> (nome, e-mail, WhatsApp, cidade e bairro): <em>execução de contrato</em> (Art. 7º, V) para criar sua conta, autenticar acesso e liberar benefícios da sua região.</li>
+        <li><strong>Colaboradores de Plano Empresarial</strong> (nome, CPF e e-mail fornecidos pelo RH da empresa contratante): <em>execução de contrato e prevenção à fraude</em> (Art. 7º, V e IX) exclusivamente para validar a titularidade individual da vaga corporativa e impedir repasse indevido de códigos, sendo exibido de forma mascarada na carteirinha digital.</li>
         <li><strong>Identificador técnico de aparelho e normalização de contato</strong>: <em>legítimo interesse</em> (Art. 7º, IX) para prevenção a fraudes no 1º cupom grátis e no programa Indique e Ganhe.</li>
         <li><strong>Prova de aceite e registros de acesso</strong> (data, hora, versão dos documentos e eventos de segurança): <em>obrigação legal</em> (Marco Civil, Art. 15 — retenção mínima de <strong>6 meses</strong>; LGPD Art. 7º, II).</li>
         <li><strong>Empresas interessadas (#seja-parceiro)</strong> (nome comercial, endereço, responsável, WhatsApp, e-mail/site opcionais): <em>procedimentos preliminares de contrato</em> (Art. 7º, V) para contato comercial.</li>
@@ -138,7 +139,7 @@ const legalDocs = (() => {
       </details>
       <details class="helpItem">
         <summary>Sou empresa e quero dar o clube aos funcionários</summary>
-        <p>A NovaesWeb cria a conta da empresa e define o limite de vagas. O RH entra no portal, compartilha o código e acompanha quem já ativou o benefício.</p>
+        <p>A NovaesWeb cria a conta da empresa com o limite de vagas contratado. O RH entra no portal, cadastra cada colaborador com Nome, CPF e E-mail e envia o código individual de uso único para ativação.</p>
       </details>
       <p class="helpLinks"><a href="#termos">Termos</a> · <a href="#privacidade">Privacidade</a> · <a href="#regras-parceria">Regras da parceria</a></p>
     </div>`

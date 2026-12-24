@@ -1,9 +1,11 @@
-// Edge Function segura do Supabase: admin-manage-merchant (v2 — Lojistas Parceiros + Contas Empresariais RH)
+// Edge Function segura do Supabase: admin-manage-merchant (v3 — Nominal por CPF + Código Individual NV-XXXXXX)
 // Permite:
-// 1. Admin ('admin' em public.user_roles): listar, criar acesso Lojista OU Empresarial (com limite de funcionários
-//    e funções ativáveis do menu!), redefinir senha e remover acessos de https://novaes-parceiros.vercel.app/.
-// 2. Empresa Contratante ('business' dona de public.corporate_accounts): adicionar funcionário (action: 'corp_add_employee')
-//    respeitando rigorosamente o limite de vagas (max_seats) contratado!
+// 1. Admin ('admin' em public.user_roles): listar, criar acesso Lojista OU Empresarial (sem código geral compartilhado;
+//    trava rígida de max_seats e controle de abas do menu), redefinir senha e remover acessos.
+// 2. Empresa Contratante ('business' dona de public.corporate_accounts):
+//    - corp_add_employee: cadastrar funcionário com Nome + CPF válido + E-mail (+ WhatsApp/Setor opcionais),
+//      gerando Código Individual de uso único (NV-XXXXXX) ou ativando na hora caso já tenha conta no app!
+//    - corp_bulk_add_employees: importar lista de funcionários com validação individual de CPF e respeito ao limite de vagas.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
@@ -35,6 +37,41 @@ let activeCors: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 }
 
+function cleanCpf(raw: unknown): string {
+  return String(raw || '').replace(/\D/g, '')
+}
+
+function formatCpf(d: string): string {
+  if (d.length !== 11) return d
+  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9, 11)}`
+}
+
+function isValidCpf(raw: unknown): boolean {
+  const d = cleanCpf(raw)
+  if (d.length !== 11) return false
+  if (/^(\d)\1{10}$/.test(d)) return false
+  let sum = 0
+  for (let i = 0; i < 9; i++) sum += Number(d[i]) * (10 - i)
+  let rem = (sum * 10) % 11
+  if (rem === 10) rem = 0
+  if (rem !== Number(d[9])) return false
+  sum = 0
+  for (let i = 0; i < 10; i++) sum += Number(d[i]) * (11 - i)
+  rem = (sum * 10) % 11
+  if (rem === 10) rem = 0
+  return rem === Number(d[10])
+}
+
+async function generateUniqueEmpCode(sb: ReturnType<typeof createClient>): Promise<string> {
+  const { data } = await sb.rpc('generate_unique_employee_code')
+  if (typeof data === 'string' && data.startsWith('NV-')) return data
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let out = 'NV-'
+  const bytes = crypto.getRandomValues(new Uint8Array(6))
+  for (let i = 0; i < 6; i++) out += chars[bytes[i] % chars.length]
+  return out
+}
+
 async function findAuthUserByEmail(sb: ReturnType<typeof createClient>, email: string) {
   const target = email.toLowerCase()
   for (let page = 1; page <= 50; page++) {
@@ -64,6 +101,138 @@ function json(data: unknown, status = 200) {
   })
 }
 
+async function registerSingleEmployee(
+  sb: ReturnType<typeof createClient>,
+  comp: any,
+  input: { full_name?: string; cpf?: string; email?: string; phone?: string; department?: string }
+) {
+  const empName = String(input.full_name || '').trim()
+  const cpfDigits = cleanCpf(input.cpf)
+  const empEmail = String(input.email || '').trim().toLowerCase()
+  const empPhone = String(input.phone || '').trim()
+  const department = String(input.department || '').trim().slice(0, 60)
+
+  if (empName.length < 3) {
+    return { ok: false, error: 'Informe o nome completo do funcionário (mínimo 3 letras).' }
+  }
+  if (!isValidCpf(cpfDigits)) {
+    return { ok: false, error: `CPF inválido (${input.cpf || 'vazio'}). Confira os 11 números do funcionário.` }
+  }
+  if (!empEmail || !empEmail.includes('@')) {
+    return { ok: false, error: `E-mail inválido para ${empName}.` }
+  }
+
+  // Confere duplicidade de CPF ativo ou pendente em qualquer empresa
+  const { data: dupCpf } = await sb
+    .from('corporate_members')
+    .select('id, company_id')
+    .eq('employee_cpf', cpfDigits)
+    .in('status', ['pending', 'active'])
+    .maybeSingle()
+  if (dupCpf?.id) {
+    return { ok: false, error: `O CPF ${formatCpf(cpfDigits)} já possui um benefício empresarial ativo ou pendente.` }
+  }
+
+  // Confere duplicidade de e-mail ativo ou pendente
+  const { data: dupEmail } = await sb
+    .from('corporate_members')
+    .select('id')
+    .ilike('employee_email', empEmail)
+    .in('status', ['pending', 'active'])
+    .maybeSingle()
+  if (dupEmail?.id) {
+    return { ok: false, error: `O e-mail ${empEmail} já está cadastrado em uma vaga empresarial.` }
+  }
+
+  // Reconfere o limite de vagas (contando ativos + pendentes) imediatamente antes de gravar
+  const { count: usedCount } = await sb
+    .from('corporate_members')
+    .select('id', { count: 'exact', head: true })
+    .eq('company_id', comp.id)
+    .in('status', ['pending', 'active'])
+
+  const currentUsed = usedCount || 0
+  if (currentUsed >= comp.max_seats) {
+    return {
+      ok: false,
+      error: `Limite máximo de ${comp.max_seats} funcionários atingido (${currentUsed}/${comp.max_seats}). Desligue um colaborador inativo ou solicite aumento de vagas à NovaesWeb.`
+    }
+  }
+
+  // Verifica se o funcionário já possui conta no app de clientes com este e-mail
+  let existingUid: string | null = null
+  const { data: exProf } = await sb.from('profiles').select('id').ilike('email', empEmail).limit(1).maybeSingle()
+  if (exProf?.id) {
+    existingUid = exProf.id
+  } else {
+    const hit = await findAuthUserByEmail(sb, empEmail)
+    if (hit?.id) {
+      existingUid = hit.id
+      await sb.from('profiles').upsert({ id: existingUid, full_name: empName, email: empEmail }, { onConflict: 'id' })
+    }
+  }
+
+  if (existingUid && existingUid === comp.owner_user_id) {
+    return { ok: false, error: 'Este e-mail pertence ao próprio gestor titular da conta empresarial.' }
+  }
+
+  if (existingUid) {
+    const { data: alreadyUser } = await sb
+      .from('corporate_members')
+      .select('id')
+      .eq('user_id', existingUid)
+      .in('status', ['pending', 'active'])
+      .maybeSingle()
+    if (alreadyUser?.id) {
+      return { ok: false, error: `A conta de ${empEmail} já está vinculada a um plano empresarial.` }
+    }
+  }
+
+  const inviteCode = await generateUniqueEmpCode(sb)
+  const autoActivated = Boolean(existingUid)
+
+  const { data: inserted, error: insErr } = await sb
+    .from('corporate_members')
+    .insert({
+      company_id: comp.id,
+      user_id: existingUid,
+      employee_name: empName,
+      employee_cpf: cpfDigits,
+      employee_email: empEmail,
+      employee_phone: empPhone || null,
+      department: department || null,
+      invite_code: inviteCode,
+      joined_code: inviteCode,
+      status: autoActivated ? 'active' : 'pending',
+      activated_at: autoActivated ? new Date().toISOString() : null
+    })
+    .select('id, status, invite_code, created_at, activated_at')
+    .single()
+
+  if (insErr) {
+    return { ok: false, error: 'Não foi possível registrar o funcionário: ' + insErr.message }
+  }
+
+  return {
+    ok: true,
+    auto_activated: autoActivated,
+    invite_code: autoActivated ? null : inviteCode,
+    seats_used: currentUsed + 1,
+    max_seats: comp.max_seats,
+    employee: {
+      member_id: inserted.id,
+      user_id: existingUid,
+      status: inserted.status,
+      full_name: empName,
+      cpf: formatCpf(cpfDigits),
+      email: empEmail,
+      phone: empPhone,
+      department,
+      invite_code: autoActivated ? null : inviteCode
+    }
+  }
+}
+
 Deno.serve(async (req) => {
   activeCors = buildCors(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers: activeCors })
@@ -90,9 +259,8 @@ Deno.serve(async (req) => {
     const body = await req.json()
     const action = String(body.action || '')
 
-    // --- Ação permitida à própria Empresa Contratante (no portal novaes-parceiros) OU ao Admin:
-    // Cadastrar / vincular funcionário diretamente com trava rígida de max_seats!
-    if (action === 'corp_add_employee') {
+    // --- 1. Cadastro individual nominal de funcionário por CPF (RH ou Admin) ---
+    if (action === 'corp_add_employee' || action === 'corp_bulk_add_employees') {
       const targetCompanyId = body.company_id ? String(body.company_id) : ''
       let compQuery = sb.from('corporate_accounts').select('*')
       compQuery = isAdmin && targetCompanyId
@@ -110,100 +278,66 @@ Deno.serve(async (req) => {
       }
       const feats = comp.features || {}
       if (!isAdmin && feats.can_manage_employees === false) {
-        return json({ error: 'A adição manual de funcionários está desativada para esta conta.' }, 403)
+        return json({ error: 'O cadastro de funcionários está desativado para esta conta.' }, 403)
       }
 
-      const { count: usedSeats } = await sb
+      if (action === 'corp_add_employee') {
+        const res = await registerSingleEmployee(sb, comp, {
+          full_name: body.full_name,
+          cpf: body.cpf,
+          email: body.email,
+          phone: body.phone,
+          department: body.department
+        })
+        if (!res.ok) return json({ error: res.error }, 400)
+        return json(res)
+      }
+
+      // Importação em lote (lista nominal com CPF)
+      if (!isAdmin && feats.can_bulk_import === false) {
+        return json({ error: 'A importação em lista está desativada para esta conta.' }, 403)
+      }
+      const rawItems = Array.isArray(body.items) ? body.items.slice(0, 200) : []
+      if (!rawItems.length) {
+        return json({ error: 'Nenhum funcionário encontrado na lista informada.' }, 400)
+      }
+
+      const { count: initialUsed } = await sb
         .from('corporate_members')
         .select('id', { count: 'exact', head: true })
         .eq('company_id', comp.id)
-        .eq('status', 'active')
+        .in('status', ['pending', 'active'])
 
-      const currentUsed = usedSeats || 0
-      if (currentUsed >= comp.max_seats) {
+      const seatsLeft = Math.max(0, comp.max_seats - (initialUsed || 0))
+      if (rawItems.length > seatsLeft) {
         return json({
-          error: `Limite máximo de ${comp.max_seats} funcionários atingido (${currentUsed}/${comp.max_seats}). Solicite à NovaesWeb o aumento de vagas do seu plano.`
+          error: `Sua empresa possui ${seatsLeft} vaga(s) disponível(is), mas a lista contém ${rawItems.length} pessoas. Reduza a lista ou solicite aumento de vagas.`
         }, 400)
       }
 
-      const empEmail = String(body.email || '').trim().toLowerCase()
-      const empName = String(body.full_name || '').trim() || empEmail.split('@')[0]
-      const empPass = String(body.password || '')
-      if (!empEmail || !empEmail.includes('@')) {
-        return json({ error: 'Informe um e-mail válido do funcionário.' }, 400)
-      }
+      const created: any[] = []
+      const errors: string[] = []
+      let autoCount = 0
+      let pendCount = 0
 
-      // Localiza ou cria a conta do funcionário no site de clientes
-      let empUid = ''
-      let createdNewUser = false
-      const { data: exProf } = await sb.from('profiles').select('id').ilike('email', empEmail).limit(1).maybeSingle()
-      if (exProf?.id) {
-        empUid = exProf.id
-      } else {
-        const hit = await findAuthUserByEmail(sb, empEmail)
-        if (hit?.id) {
-          empUid = hit.id
+      for (const item of rawItems) {
+        const res = await registerSingleEmployee(sb, comp, item || {})
+        if (res.ok) {
+          created.push(res.employee)
+          if (res.auto_activated) autoCount++
+          else pendCount++
         } else {
-          if (empPass.length < 6) {
-            return json({ error: 'Este funcionário ainda não tem conta no app. Defina uma senha inicial (mínimo 6 caracteres) para já criar o acesso dele.' }, 400)
-          }
-          const { data: created, error: crErr } = await sb.auth.admin.createUser({
-            email: empEmail,
-            password: empPass,
-            email_confirm: true,
-            user_metadata: { full_name: empName }
-          })
-          if (crErr) return json({ error: crErr.message }, 400)
-          empUid = created.user.id
-          createdNewUser = true
+          errors.push(`${item?.full_name || item?.email || 'Linha'}: ${res.error}`)
         }
-        await sb.from('profiles').upsert({ id: empUid, full_name: empName, email: empEmail })
-      }
-
-      if (empUid === comp.owner_user_id) {
-        return json({ error: 'Este e-mail já é o responsável titular da conta empresarial.' }, 400)
-      }
-
-      const { data: alreadyActive } = await sb
-        .from('corporate_members')
-        .select('id, company_id')
-        .eq('user_id', empUid)
-        .eq('status', 'active')
-        .maybeSingle()
-
-      if (alreadyActive) {
-        return json({ error: 'Este funcionário já está ativo em um plano empresarial.' }, 400)
-      }
-
-      // Reconfere o limite de vagas imediatamente antes de inserir
-      const { count: recheckUsed } = await sb
-        .from('corporate_members')
-        .select('id', { count: 'exact', head: true })
-        .eq('company_id', comp.id)
-        .eq('status', 'active')
-
-      if ((recheckUsed || 0) >= comp.max_seats) {
-        return json({ error: `Limite de ${comp.max_seats} funcionários atingido.` }, 400)
-      }
-
-      const { error: insErr } = await sb.from('corporate_members').insert({
-        company_id: comp.id,
-        user_id: empUid,
-        joined_code: comp.access_code,
-        status: 'active'
-      })
-      if (insErr) {
-        const msg = String(insErr.message || '')
-        if (/limite de vagas/i.test(msg)) return json({ error: `Limite de ${comp.max_seats} funcionários atingido.` }, 400)
-        return json({ error: 'Não foi possível vincular funcionário: ' + insErr.message }, 400)
       }
 
       return json({
         ok: true,
-        created_new_user: createdNewUser,
-        seats_used: (recheckUsed || 0) + 1,
-        max_seats: comp.max_seats,
-        employee: { user_id: empUid, full_name: empName, email: empEmail }
+        added_count: created.length,
+        auto_activated_count: autoCount,
+        pending_count: pendCount,
+        created,
+        errors
       })
     }
 
@@ -213,7 +347,6 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'list') {
-      // Garante que qualquer empresa existente em corporate_accounts também tenha role = 'business'
       const { data: preCorps } = await sb.from('corporate_accounts').select('owner_user_id')
       if (Array.isArray(preCorps) && preCorps.length) {
         for (const row of preCorps) {
@@ -232,7 +365,7 @@ Deno.serve(async (req) => {
       const [{ data: meta }, { data: corps }, { data: corpMembers }] = await Promise.all([
         sb.from('business_account_links').select('user_id, store_name, active'),
         sb.from('corporate_accounts').select('*'),
-        sb.from('corporate_members').select('company_id').eq('status', 'active')
+        sb.from('corporate_members').select('company_id, status').in('status', ['pending', 'active'])
       ])
 
       const metaMap = new Map((meta || []).map((m: any) => [m.user_id, m]))
@@ -257,7 +390,6 @@ Deno.serve(async (req) => {
           company_name: corp?.company_name || '',
           max_seats: corp?.max_seats || 0,
           seats_used: corp ? (countByComp.get(corp.id) || 0) : 0,
-          access_code: corp?.access_code || '',
           corp_status: corp?.status || '',
           current_period_end: corp?.current_period_end || null,
           features: corp?.features || null,
@@ -280,14 +412,13 @@ Deno.serve(async (req) => {
       const days = body.days !== undefined ? Math.round(Number(body.days)) : 30
       const features = body.features && typeof body.features === 'object'
         ? body.features
-        : { can_manage_employees: true, can_rotate_code: true, can_view_plan: true }
+        : { can_manage_employees: true, can_bulk_import: true, can_view_plan: true }
 
       if (!email) return json({ error: 'Informe um e-mail válido.' }, 400)
       if (accountType === 'corporate' && companyName.length < 2) {
         return json({ error: 'Informe o nome da empresa contratante.' }, 400)
       }
 
-      // Verifica se já existe conta com este e-mail (em profiles OU auth.users)
       let uid = ''
       const { data: exProf } = await sb.from('profiles').select('id').ilike('email', email).limit(1).maybeSingle()
       const authHit = exProf?.id ? null : await findAuthUserByEmail(sb, email)
@@ -329,15 +460,10 @@ Deno.serve(async (req) => {
       if (roleErr) return json({ error: 'Não foi possível atribuir acesso ao portal: ' + roleErr.message }, 400)
 
       if (accountType === 'corporate') {
-        // Garante que NÃO tenha vínculo de loja se for criado apenas como Empresarial
         await sb.from('business_account_links').delete().eq('user_id', uid)
 
         const { data: exCorp } = await sb.from('corporate_accounts').select('id, access_code').eq('owner_user_id', uid).maybeSingle()
-        let accessCode = exCorp?.access_code || ''
-        if (!accessCode) {
-          const { data: genCode } = await sb.rpc('generate_unique_company_code')
-          accessCode = genCode || ('EMP-' + crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase())
-        }
+        const internalRef = exCorp?.access_code || ('CORP-' + crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase())
         const periodEnd = days <= 0
           ? new Date(Date.now() + 365 * 50 * 86400000).toISOString()
           : new Date(Date.now() + days * 86400000).toISOString()
@@ -351,7 +477,7 @@ Deno.serve(async (req) => {
           owner_user_id: uid,
           plan_code: planRow?.code || null,
           max_seats: maxSeats,
-          access_code: accessCode,
+          access_code: internalRef,
           status: 'active',
           current_period_end: periodEnd,
           features,

@@ -27,15 +27,49 @@ const accountScreens = (() => {
   let couponAllowance = null, couponAllowanceLoaded = false
   let publicCorp = { show_plans_on_site: false, allow_employee_signup: false, plans: [], companies: [] }, publicCorpLoaded = false
   let member = '', memberEmail = '', memberCity = '', memberNeighborhood = '', memberPhone = '', memberAvatar = '', memberUid = ''
-  // Captura automaticamente ?ref=NC-XXXXXX quando o amigo abre o link compartilhado
+  // Captura automaticamente ?ref=NC-XXXXXX ou ?emp=NV-XXXXXX quando o usuário abre um link compartilhado
   try {
-    const urlRef = new URLSearchParams(location.search).get('ref')
+    const qs = new URLSearchParams(location.search)
+    const urlRef = qs.get('ref')
     if (urlRef && /^NC-[A-Z0-9]{4,12}$/i.test(urlRef.trim())) {
       localStorage.setItem('novaes.pendingRef', urlRef.trim().toUpperCase())
+    }
+    const urlEmp = qs.get('emp')
+    if (urlEmp && /^NV-[A-Z0-9]{4,12}$/i.test(urlEmp.trim())) {
+      localStorage.setItem('novaes.pendingEmpCode', urlEmp.trim().toUpperCase())
+      if (!location.hash || location.hash === '#inicio') {
+        history.replaceState(null, '', location.pathname + '#ativar-empresa')
+      }
     }
   } catch {}
   const getPendingRef = () => { try { return localStorage.getItem('novaes.pendingRef') || '' } catch { return '' } }
   const setPendingRef = val => { try { if (val) localStorage.setItem('novaes.pendingRef', val.trim().toUpperCase()); else localStorage.removeItem('novaes.pendingRef') } catch {} }
+  const getPendingEmpCode = () => { try { return localStorage.getItem('novaes.pendingEmpCode') || '' } catch { return '' } }
+  const setPendingEmpCode = val => { try { if (val) localStorage.setItem('novaes.pendingEmpCode', val.trim().toUpperCase()); else localStorage.removeItem('novaes.pendingEmpCode') } catch {} }
+  let empAuthHasAccount = false
+
+  function formatCpfConsumer(val) {
+    const d = String(val || '').replace(/\D/g, '').slice(0, 11)
+    if (d.length <= 3) return d
+    if (d.length <= 6) return `${d.slice(0,3)}.${d.slice(3)}`
+    if (d.length <= 9) return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6)}`
+    return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}`
+  }
+
+  function isValidCpfConsumer(raw) {
+    const d = String(raw || '').replace(/\D/g, '')
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false
+    let sum = 0
+    for (let i = 0; i < 9; i++) sum += Number(d[i]) * (10 - i)
+    let rem = (sum * 10) % 11
+    if (rem === 10) rem = 0
+    if (rem !== Number(d[9])) return false
+    sum = 0
+    for (let i = 0; i < 10; i++) sum += Number(d[i]) * (11 - i)
+    rem = (sum * 10) % 11
+    if (rem === 10) rem = 0
+    return rem === Number(d[10])
+  }
   const GIFT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>'
   async function syncRealReferrals(force = false) {
     if (!signed || (refLoaded && !force)) return
@@ -575,19 +609,7 @@ const accountScreens = (() => {
     const passField = signup
       ? input('Senha','password','name="password" minlength="8" placeholder="Mínimo 8 caracteres, com letra e número" autocomplete="new-password"')
       : recovery ? '' : `<label>Senha<span class="acPassWrap"><input required type="password" name="password" minlength="6" placeholder="Sua senha" autocomplete="current-password"><button type="button" class="acPassToggle" data-toggle-pass aria-pressed="false">Mostrar</button></span></label>`
-    const corpSignupBlock = (signup && publicCorp.allow_employee_signup)
-      ? `<details class="corpSignupDetails">
-          <summary>🏢 Entrar pelo benefício da minha empresa (opcional)</summary>
-          <p style="font-size:12.5px;margin:8px 0">Se sua empresa contratou o Novaes Connect, selecione a empresa e digite o código fornecido pelo RH:</p>
-          <label>Empresa contratante
-            <select name="corpCompanyId">
-              <option value="">Selecione sua empresa…</option>
-              ${publicCorp.companies.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.company_name)}</option>`).join('')}
-            </select>
-          </label>
-          <label>Código da empresa<input type="text" name="corpCode" maxlength="16" placeholder="Ex.: EMP-AB12CD" style="text-transform:uppercase"></label>
-        </details>`
-      : ''
+    const corpSignupBlock = ''
     return wrap(title,`<form class="acPanel acForm" data-auth="${mode}" autocomplete="on">
       ${logo(false)}<p>${signup?'Crie sua conta gratuita para testar seu 1º cupom e acompanhar sua economia.':recovery?'Informe seu e-mail para receber o link de redefinição de senha.':'Entre na sua conta Novaes Connect para acessar sua carteirinha e QR Code.'}</p>
       <p class="acAuthError" id="acAuthError" hidden role="alert"></p>
@@ -599,8 +621,73 @@ const accountScreens = (() => {
       <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
       ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" name="acceptPrivacy" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
       <button class="acMain" type="submit">${recovery?'Enviar link de recuperação':title}</button>
+      ${!recovery?`<a class="acLink empInviteCta" href="#ativar-empresa">🏢 Recebi convite da minha empresa (CPF + código)</a>`:''}
       ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta')+link('ajuda','Central de ajuda'):link('login','Voltar para entrar')}
       ${link('explorar','Continuar explorando')}</form>`)
+  }
+
+  function activateCorpScreen() {
+    const savedCode = getPendingEmpCode()
+    if (signed && corpBenefit?.active) {
+      return wrap('Benefício Empresarial', `<section class="acPanel acHero">
+        ${logo(true)}
+        <h2>Benefício ativo por ${escapeHTML(corpBenefit.company_name)}</h2>
+        <p>Sua credencial nominal${corpBenefit.cpf_masked ? ` (CPF <strong>${escapeHTML(corpBenefit.cpf_masked)}</strong>)` : ''} já está vinculada e liberada.</p>
+      </section>
+      ${link('carteira', 'Abrir minha Carteirinha Digital', true)}
+      ${link('explorar', 'Explorar descontos agora')}`)
+    }
+    if (signed) {
+      return wrap('Ativar Benefício Empresarial', `<form class="acPanel acForm" id="activateEmpLoggedForm" autocomplete="off">
+        ${logo(false)}
+        <span class="empInviteBadge">CREDENTIAL NOMINAL · USO ÚNICO</span>
+        <p>Você está conectado como <strong>${escapeHTML(memberEmail)}</strong>. Informe seu <strong>CPF</strong> e o <strong>Código Individual</strong> enviado pelo RH da sua empresa:</p>
+        <p class="acAuthError" id="empActError" hidden role="alert"></p>
+        <label>Seu CPF (cadastrado pelo RH) *
+          <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
+        </label>
+        <label>Seu Código Individual de uso único *
+          <input type="text" name="inviteCode" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="Ex.: NV-482910" style="text-transform:uppercase;font-weight:800;letter-spacing:.08em">
+        </label>
+        <button type="submit" class="acMain">Validar CPF e liberar meu acesso</button>
+        ${link('carteira', 'Voltar para Carteirinha')}
+      </form>`)
+    }
+    return wrap('Acesso do Colaborador', `<form class="acPanel acForm" id="activateEmpGuestForm" autocomplete="on">
+      ${logo(false)}
+      <span class="empInviteBadge">ACESSO EMPRESARIAL NOMINAL · CPF</span>
+      <p>Informe o <strong>CPF</strong> que o RH da sua empresa cadastrou e o seu <strong>Código Individual de uso único</strong>. O código é intransferível e queima após esta ativação.</p>
+      <div class="empModeSwitch" role="tablist" aria-label="Modo de acesso do colaborador">
+        <button type="button" data-emp-auth-mode="new" aria-pressed="${!empAuthHasAccount}">Primeiro acesso</button>
+        <button type="button" data-emp-auth-mode="existing" aria-pressed="${empAuthHasAccount}">Já tenho conta</button>
+      </div>
+      <p class="acAuthError" id="empActError" hidden role="alert"></p>
+      <label>Seu CPF (cadastrado pelo RH) *
+        <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
+      </label>
+      <label>Código Individual enviado pelo RH *
+        <input type="text" name="inviteCode" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="Ex.: NV-482910" style="text-transform:uppercase;font-weight:800;letter-spacing:.08em">
+      </label>
+      <label>Seu e-mail de acesso *
+        <input type="email" name="email" required placeholder="voce@email.com" autocomplete="email">
+      </label>
+      ${!empAuthHasAccount ? `
+        <label>Telefone / WhatsApp
+          <input type="tel" name="phone" placeholder="(51) 99999-9999">
+        </label>
+        <label>Crie sua senha de acesso *
+          <input type="password" name="password" required minlength="8" placeholder="Mínimo 8 caracteres, com letra e número" autocomplete="new-password">
+        </label>
+        <label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
+        <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a> e a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>
+      ` : `
+        <label>Sua senha atual *
+          <input type="password" name="password" required minlength="6" placeholder="Digite sua senha" autocomplete="current-password">
+        </label>
+      `}
+      <button type="submit" class="acMain">${empAuthHasAccount ? 'Entrar e ativar meu benefício' : 'Validar CPF e criar meu acesso'}</button>
+      ${link('login', 'Voltar ao login normal')}
+    </form>`)
   }
   function join() {
     const freeNote = planConfig.freeCouponsLimit > 0
@@ -776,20 +863,11 @@ const accountScreens = (() => {
           }).join('')}
         </div>`
       : ''
-    const corpJoinBoxHtml = publicCorp.allow_employee_signup
+    const corpJoinBoxHtml = (publicCorp.allow_employee_signup || getPendingEmpCode())
       ? `<section class="acPanel" style="border-color:#d8c4f8;background:linear-gradient(180deg,#fff,#faf6ff)">
-          <strong>🏢 Trabalha em empresa conveniada?</strong>
-          <p style="margin:4px 0 10px;font-size:13px">Se a empresa paga as vagas, o código libera o clube. Se for convênio, o código libera 20% na mensalidade:</p>
-          <form class="acForm" id="joinCorpCodeForm" style="display:grid;gap:10px">
-            ${publicCorp.companies.length ? `<select name="companyId" required>
-              <option value="">Selecione sua empresa…</option>
-              ${publicCorp.companies.map(c => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.company_name)}</option>`).join('')}
-            </select>` : ''}
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" name="code" required maxlength="16" placeholder="Código da empresa (EMP-XXXXXX)" style="flex:1;min-width:170px;margin:0;text-transform:uppercase">
-              <button type="submit" class="acMain" style="width:auto;margin:0;padding:0 18px;min-height:46px">Ativar benefício</button>
-            </div>
-          </form>
+          <strong>🏢 Recebeu credencial individual da sua empresa?</strong>
+          <p style="margin:4px 0 10px;font-size:13px">Valide seu <strong>CPF + Código Individual de uso único</strong> enviado pelo RH para liberar seu benefício corporativo:</p>
+          <a class="acMain" href="#ativar-empresa">Validar meu CPF e código individual</a>
         </section>`
       : ''
 
@@ -983,8 +1061,8 @@ const accountScreens = (() => {
             ${avatarVisual('vipAvatar')}
             <div class="vipMember">
               <small>${corpBenefit?.active && plan==='Empresarial' ? escapeHTML(corpBenefit.company_name.toUpperCase()) : 'TITULAR DO CLUBE'}</small>
-              <h2>${escapeHTML(member)}</h2>
-              <span class="vipCode">${escapeHTML(memberCodeOf())}</span>
+              <h2>${escapeHTML(corpBenefit?.employee_name || member)}</h2>
+              <span class="vipCode">${escapeHTML(memberCodeOf())}${corpBenefit?.active && corpBenefit?.cpf_masked ? ` · CPF ${escapeHTML(corpBenefit.cpf_masked)}` : ''}</span>
             </div>
             <div class="vipChipArea" aria-hidden="true">
               <span class="vipChip"></span>
@@ -1318,6 +1396,10 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('input',e=>{
+    if (e.target.id === 'empActCpfInput') {
+      e.target.value = formatCpfConsumer(e.target.value)
+      return
+    }
     if (e.target.id === 'ckCpfInput') {
       let d = e.target.value.replace(/\D/g, '').slice(0, 14)
       if (d.length <= 11) {
@@ -1385,30 +1467,127 @@ const accountScreens = (() => {
       }).catch(err => notice('Erro', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente.'))}</p>`))
       return
     }
-    if (form.id === 'joinCorpCodeForm') {
+    if (form.id === 'activateEmpLoggedForm') {
       event.preventDefault()
-      if (!signed) { notice('Entre na conta', '<p>Faça login ou crie sua conta para ativar o benefício da empresa.</p>'); return }
-      const companyId = form.elements.companyId?.value || null
-      const code = form.elements.code.value.trim().toUpperCase()
-      if (!code) return
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando código da empresa…')
-      supabaseAdapter.joinCompanyWithCode(companyId, code).then(res => {
+      const errBox = form.querySelector('#empActError')
+      const showErr = msg => { if (errBox) { errBox.hidden = false; errBox.textContent = msg } else notice('Confira os dados', `<p>${escapeHTML(msg)}</p>`) }
+      if (errBox) errBox.hidden = true
+      const cpf = form.elements.cpf.value.replace(/\D/g, '')
+      const inviteCode = form.elements.inviteCode.value.trim().toUpperCase()
+      if (!isValidCpfConsumer(cpf)) return showErr('CPF inválido. Confira os 11 dígitos informados.')
+      if (inviteCode.length < 5) return showErr('Informe o código individual enviado pelo RH (ex.: NV-482910).')
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando CPF e credencial individual…')
+      supabaseAdapter.activateEmployeeBenefit(cpf, inviteCode).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok) {
-          corpOwnedLoaded = false; billingLoaded = false
-          Promise.all([syncMyCorporate(true), syncRealBilling(true)]).then(() => render())
-          commercialLoaded = false
+          setPendingEmpCode('')
+          corpOwnedLoaded = false; billingLoaded = false; commercialLoaded = false
+          Promise.all([syncMyCorporate(true), syncRealBilling(true), syncCommercialOffer(true)]).then(() => {
+            go('carteira')
+          })
           if (typeof novaesCelebrate !== 'undefined') {
-            novaesCelebrate.fire({ eyebrow: res.discount ? 'CONVÊNIO ATIVADO' : 'BENEFÍCIO CORPORATIVO', title: res.company_name || 'Acesso liberado!', subtitle: res.discount ? 'Sua mensalidade agora tem 20% de desconto.' : 'Seus cupons do clube já estão liberados!' })
+            novaesCelebrate.fire({
+              eyebrow: res.discount ? 'CONVÊNIO NOMINAL ATIVO' : 'BENEFÍCIO CORPORATIVO ATIVO',
+              title: res.company_name || 'Acesso liberado!',
+              subtitle: res.discount ? 'Sua mensalidade agora tem 20% de desconto.' : 'Sua carteirinha nominal já está liberada!'
+            })
           }
-          notice('Benefício ativado! 🎉', `<p>${escapeHTML(res.message || 'Sua conta foi vinculada à empresa com sucesso.')}</p>`)
+          notice('Credencial validada! 🎉', `<p>${escapeHTML(res.message || 'Seu CPF foi confirmado e o benefício empresarial está ativo.')}</p>`)
         } else {
-          notice('Não foi possível vincular', `<p>${escapeHTML(res?.error || 'Confira a empresa selecionada e o código com o RH.')}</p>`)
+          showErr(res?.error || 'Não foi possível validar o CPF e o código individual.')
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Erro ao validar', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente em instantes.'))}</p>`)
+        showErr(publicErrorText(err, 'Erro ao validar credencial. Tente novamente.'))
       })
+      return
+    }
+    if (form.id === 'activateEmpGuestForm') {
+      event.preventDefault()
+      const errBox = form.querySelector('#empActError')
+      const showErr = msg => { if (errBox) { errBox.hidden = false; errBox.textContent = msg } else notice('Confira os dados', `<p>${escapeHTML(msg)}</p>`) }
+      if (errBox) errBox.hidden = true
+      const cpf = form.elements.cpf.value.replace(/\D/g, '')
+      const inviteCode = form.elements.inviteCode.value.trim().toUpperCase()
+      const emailVal = form.elements.email.value.trim().toLowerCase()
+      const passVal = form.elements.password.value
+      const phoneVal = form.elements.phone?.value?.trim() || ''
+
+      if (!isValidCpfConsumer(cpf)) return showErr('CPF inválido. Digite os 11 números corretos do seu CPF.')
+      if (inviteCode.length < 5) return showErr('Informe o código individual enviado pelo RH.')
+      if (!empAuthHasAccount && !strongPassword(passVal)) {
+        return showErr('Crie uma senha com pelo menos 8 caracteres, letra e número.')
+      }
+
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Conferindo CPF e credencial individual…')
+      ;(async () => {
+        try {
+          const check = await supabaseAdapter.checkEmployeeInvite(cpf, inviteCode)
+          if (!check?.ok) {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            if (check?.already_used) {
+              empAuthHasAccount = true
+              render()
+            }
+            showErr(check?.error || 'CPF ou código individual não conferem.')
+            return
+          }
+          const empName = check.employee_name || emailVal.split('@')[0]
+          if (typeof pageLoader !== 'undefined') pageLoader.show(empAuthHasAccount ? 'Entrando e vinculando CPF…' : 'Criando seu acesso empresarial…')
+          let authRes = null
+          if (empAuthHasAccount) {
+            authRes = await supabaseAdapter.signIn(emailVal, passVal)
+          } else {
+            try {
+              authRes = await supabaseAdapter.signUp(emailVal, passVal, {
+                full_name: empName,
+                phone: phoneVal || check.employee_phone || '',
+                city: city === 'Todo o Brasil' ? 'Nova Santa Rita, RS' : city
+              })
+            } catch (signUpErr) {
+              // Se o colaborador já tinha conta e esqueceu de marcar "Já tenho conta", tenta autenticar com a senha digitada
+              authRes = await supabaseAdapter.signIn(emailVal, passVal).catch(() => { throw signUpErr })
+            }
+          }
+          if (!authRes?.access_token) {
+            if (typeof pageLoader !== 'undefined') pageLoader.hide()
+            setPendingEmpCode(inviteCode)
+            notice('Confirme seu e-mail', `<p>Enviamos um link de confirmação para <strong>${escapeHTML(emailVal)}</strong>. Após confirmar, volte em <strong>#ativar-empresa</strong> para concluir a ativação do seu CPF.</p>`)
+            return
+          }
+          const uid = authRes?.user?.id || supabaseAdapter.getAuthSession?.()?.user?.id || ''
+          member = empName
+          memberEmail = emailVal
+          memberUid = uid
+          signed = true
+          memberAvatar = loadLocalAvatar()
+          const legalVer = (typeof legalDocs !== 'undefined' && legalDocs.termsVersion) || '1.3'
+          if (uid && !empAuthHasAccount) {
+            supabaseAdapter.recordTermsAcceptance?.(uid, ['terms', 'privacy', 'age_18_plus'], legalVer).catch(() => {})
+          }
+          const act = await supabaseAdapter.activateEmployeeBenefit(cpf, inviteCode)
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          if (!act?.ok) {
+            showErr(act?.error || 'Conta acessada, porém não foi possível ativar o código.')
+            return
+          }
+          setPendingEmpCode('')
+          corpOwnedLoaded = false; billingLoaded = false; commercialLoaded = false
+          await Promise.all([syncMyCorporate(true), syncRealBilling(true), syncCommercialOffer(true)])
+          document.dispatchEvent(new Event('novaes-auth'))
+          if (typeof novaesCelebrate !== 'undefined') {
+            novaesCelebrate.fire({
+              eyebrow: act.discount ? 'CONVÊNIO NOMINAL ATIVO' : 'BENEFÍCIO CORPORATIVO',
+              title: act.company_name || check.company_name || 'Bem-vindo ao Clube!',
+              subtitle: act.discount ? 'Sua mensalidade tem 20% de desconto.' : 'Sua carteirinha nominal já está liberada!'
+            })
+          }
+          go('carteira')
+        } catch (err) {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          showErr(friendlyAuthError(err, empAuthHasAccount ? 'login' : 'cadastro'))
+        }
+      })()
       return
     }
     if(form.id==='asaasCheckoutForm') {
@@ -1849,6 +2028,12 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click', e => {
+    const empModeBtn = e.target.closest('[data-emp-auth-mode]')?.dataset.empAuthMode
+    if (empModeBtn) {
+      empAuthHasAccount = empModeBtn === 'existing'
+      render()
+      return
+    }
     const corpPlanBtn = e.target.closest('[data-corp-plan]')
     if (corpPlanBtn) {
       if (!signed) {
@@ -1867,7 +2052,7 @@ const accountScreens = (() => {
 
   accountStatus = () => ({signed, statusLabel: statusLabel(), hasActivePaidPlan: hasActivePaidPlan(), canUseFreeCoupon: canUseFreeCoupon()})
   useBenefit = item => {if(!item || !availableNow(item))return notice('Oferta indisponível','Confira os dias e horários da oferta.');qrStoreQuery='';qrPickerOpen=false;selected=item.id;expires=0;confirmed=null;go("qr")}
-  return {simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),carteira:wallet,qr,economia:economy}
+  return {simulador:simulator,indicacoes:invitations,perfil:profile,login:()=>auth('login'),cadastro:()=>auth('cadastro'),recuperar:()=>auth('recuperar'),'ativar-empresa':activateCorpScreen,carteira:wallet,qr,economia:economy}
 })()
 
 

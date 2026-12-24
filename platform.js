@@ -696,6 +696,7 @@ const panelScreens = (() => {
   let bizTab = 'offers'
   let corpTab = 'overview'
   let corpEmpSearch = ''
+  let corpEmpFilter = 'all' // all | active | pending
   let bizCorpData = null
   let bizCorpCheckedUid = ''
   let bizCorpLoading = false
@@ -1189,6 +1190,43 @@ const panelScreens = (() => {
     return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`
   }
 
+  function formatCpfInput(val) {
+    const d = String(val || '').replace(/\D/g, '').slice(0, 11)
+    if (d.length <= 3) return d
+    if (d.length <= 6) return `${d.slice(0,3)}.${d.slice(3)}`
+    if (d.length <= 9) return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6)}`
+    return `${d.slice(0,3)}.${d.slice(3,6)}.${d.slice(6,9)}-${d.slice(9)}`
+  }
+
+  function isValidCpfJs(raw) {
+    const d = String(raw || '').replace(/\D/g, '')
+    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false
+    let sum = 0
+    for (let i = 0; i < 9; i++) sum += Number(d[i]) * (10 - i)
+    let rem = (sum * 10) % 11
+    if (rem === 10) rem = 0
+    if (rem !== Number(d[9])) return false
+    sum = 0
+    for (let i = 0; i < 10; i++) sum += Number(d[i]) * (11 - i)
+    rem = (sum * 10) % 11
+    if (rem === 10) rem = 0
+    return rem === Number(d[10])
+  }
+
+  function buildEmpInviteMessage(companyName, empName, inviteCode) {
+    const first = String(empName || '').trim().split(/\s+/)[0] || 'Colaborador'
+    return `Olá, ${first}! A empresa *${companyName}* liberou seu benefício nominal no clube de descontos *Novaes Connect*.\n\nSua credencial individual de uso único (vinculada exclusivamente ao seu CPF):\n🔑 Código: *${inviteCode}*\n\nAtive agora confirmando seu CPF em:\nhttps://novaes-connect.vercel.app/?emp=${encodeURIComponent(inviteCode)}#ativar-empresa`
+  }
+
+  function buildEmpWaUrl(phone, msg) {
+    const digits = String(phone || '').replace(/\D/g, '')
+    if (digits.length >= 10) {
+      const waNum = digits.startsWith('55') ? digits : '55' + digits
+      return `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`
+    }
+    return `https://wa.me/?text=${encodeURIComponent(msg)}`
+  }
+
   function partnerSignup() {
     if (!leadDraft.city) leadDraft.city = city === nationwide ? 'Nova Santa Rita, RS' : city
     const catOpts = Object.keys(categories).map(cat =>
@@ -1428,7 +1466,7 @@ const panelScreens = (() => {
         </section>
         <section class="pnCard">
           <h2>Convênio com 20% para o funcionário</h2>
-          <p>A empresa não assume a mensalidade de todo mundo. O colaborador cria a conta, informa o código e assina com desconto.</p>
+          <p>A empresa não assume a mensalidade de todo mundo. O RH cadastra o CPF do colaborador, gera a credencial individual única e ele assina com 20% de desconto.</p>
         </section>
       </div>
       <form class="pnCard pnForm" id="companyBenefitForm">
@@ -1664,9 +1702,9 @@ const panelScreens = (() => {
             <label>E-mail de acesso *<input type="email" name="email" required placeholder="rh@empresa.com.br"></label>
             <div class="pnFeatBox">
               <strong>Funções ativas no menu desta empresa</strong>
-              <label class="acCheck"><input type="checkbox" name="feat_employees" checked> Funcionários (adicionar e remover dentro do limite)</label>
-              <label class="acCheck"><input type="checkbox" name="feat_code" checked> Código da Empresa (copiar e gerar novo código EMP-...)</label>
-              <label class="acCheck"><input type="checkbox" name="feat_plan" checked> Meu Plano (visualizar pacote, validade e vagas)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_employees" checked> Funcionários por CPF (cadastrar, gerar código individual único e desligar)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_bulk" checked> Importação em lista (colar planilha de funcionários com CPF)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_plan" checked> Meu Plano (visualizar pacote, validade e limite de vagas)</label>
             </div>
           ` : `
             <p>Os lojistas <strong>não têm cadastro público</strong>. Crie o acesso aqui — eles entram em <code>https://novaes-parceiros.vercel.app/</code> vendo apenas as funções da loja.</p>
@@ -1697,7 +1735,7 @@ const panelScreens = (() => {
                 ${!isCorp ? `<span class="pnPill pnActive">🏪 ${escapeHTML(acc.store_name||'Business')}</span>` : ''}
                 ${!isCorp ? `<span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)}`:'Aguardando aceite'}</span>` : ''}
               </div>
-              <small>${escapeHTML(acc.email)}${acc.access_code ? ` · Código: <b>${escapeHTML(acc.access_code)}</b>` : ''}</small>
+              <small>${escapeHTML(acc.email)}${isCorp || isBoth ? ' · Acesso nominal por CPF (código único por funcionário)' : ''}</small>
               <form class="pnFbReplyForm" data-biz-pass="${escapeHTML(acc.user_id)}">
                 <input type="text" name="newPassword" minlength="6" required placeholder="Nova senha (mín. 6)">
                 <button type="submit" class="pnBtnGhost pnNoMargin pnBtnXs">Trocar senha</button>
@@ -2059,8 +2097,8 @@ const panelScreens = (() => {
           <label class="pnVisSwitch">
             <input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}>
             <span>
-              <strong>Código da empresa no cadastro</strong>
-              <small>Permite que o funcionário ative o benefício com o código do RH.</small>
+              <strong>Destaque de ativação de funcionário na Carteirinha</strong>
+              <small>Mostra atalho para colaborador pré-cadastrado validar CPF + código individual de uso único.</small>
             </span>
           </label>
           <button type="submit" class="pnBtn pnBtnWide">Salvar visibilidade no site</button>
@@ -2070,14 +2108,14 @@ const panelScreens = (() => {
         <section class="pnCard pnNoMargin" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px">
           <div>
             <div class="pnCardHead">
-              <h2>Portal Empresarial Unificado</h2>
+              <h2>Acesso Nominal Antifraude (CPF)</h2>
               <span class="pnPill pnActive">novaes-parceiros</span>
             </div>
-            <p style="margin:6px 0 10px">As empresas contratantes entram pelo mesmo endereço dos parceiros (<code>https://novaes-parceiros.vercel.app/</code>), mas enxergam <strong>somente o Painel Empresarial</strong>:</p>
+            <p style="margin:6px 0 10px">Sem código geral compartilhado! A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada colaborador nominalmente:</p>
             <ul class="pnCorpPlanPerks" style="border-top:0;padding-top:0">
-              <li>Trava automática no limite de funcionários que você definir (ex.: 30 vagas)</li>
-              <li>Adição e remoção de funcionários direto no painel da empresa</li>
-              <li>Controle individual das abas do menu que você quer liberar</li>
+              <li>RH cadastra <strong>Nome + CPF válido + E-mail</strong> dentro do limite contratado</li>
+              <li>Gera <strong>código individual de uso único (NV-XXXXXX)</strong> exclusivo daquele CPF</li>
+              <li>Se o código vazar, ninguém de fora consegue usar sem o CPF exato e ele queima no 1º uso</li>
             </ul>
           </div>
           <button type="button" class="pnBtn pnBtnWide pnNoMargin" data-goto-corp-create>+ Criar conta Empresarial em Acessos Business</button>
@@ -2135,10 +2173,12 @@ const panelScreens = (() => {
           const isPerm = c.current_period_end && (new Date(c.current_period_end).getFullYear() - new Date().getFullYear() > 10)
           const endStr = isPerm ? 'Permanente' : c.current_period_end ? new Date(c.current_period_end).toLocaleDateString('pt-BR') : 'Sem vencimento'
           const emps = Array.isArray(c.employees) ? c.employees : []
+          const activeCnt = Number(c.active_count ?? emps.filter(x => x.status === 'active').length) || 0
+          const pendCnt = Number(c.pending_count ?? emps.filter(x => x.status === 'pending').length) || 0
           const feats = c.features || {}
           const activeMenus = [
-            feats.can_manage_employees !== false ? 'Funcionários' : null,
-            feats.can_rotate_code !== false ? 'Código' : null,
+            feats.can_manage_employees !== false ? 'Funcionários (CPF)' : null,
+            feats.can_bulk_import !== false ? 'Importar Lista' : null,
             feats.can_view_plan !== false ? 'Meu Plano' : null
           ].filter(Boolean).join(', ') || 'Apenas Visão Geral'
           return `<article class="pnRowCard" style="margin-top:10px;padding:14px;border:1px solid #eae2f5;border-radius:16px;background:#fff">
@@ -2146,13 +2186,12 @@ const panelScreens = (() => {
               <div>
                 <strong style="font-size:16px">${escapeHTML(c.company_name)}</strong>
                 <small style="display:block;color:#625575;margin-top:2px">Responsável: <b>${escapeHTML(c.owner_name)}</b> (${escapeHTML(c.owner_email)}) · Validade: <b>${endStr}</b></small>
-                <small style="display:block;color:#4a009e;margin-top:4px">Código: <strong style="letter-spacing:.06em;background:#f3ecff;padding:2px 8px;border-radius:6px">${escapeHTML(c.access_code)}</strong> · Limite: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> · ${c.billing_mode==='employee_discount'?'Convênio 20%':'Empresa paga'} · Menu: <b>${escapeHTML(activeMenus)}</b></small>
+                <small style="display:block;color:#4a009e;margin-top:4px">Vagas ocupadas: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> (${activeCnt} ativo${activeCnt===1?'':'s'} · ${pendCnt} convite${pendCnt===1?'':'s'} pendente${pendCnt===1?'':'s'}) · ${c.billing_mode==='employee_discount'?'Convênio 20%':'Empresa paga'} · Menu: <b>${escapeHTML(activeMenus)}</b></small>
               </div>
               <span class="pnPill ${c.status==='active'?'pnActive':'pnPaused'}">${c.status==='active'?'Ativa':'Pausada'}</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-edit="${escapeHTML(c.id)}">Editar limite e menu</button>
-              <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="rotate_code" data-corp-id="${escapeHTML(c.id)}">Novo código</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="grant_days" data-corp-id="${escapeHTML(c.id)}">+30 dias</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="make_permanent" data-corp-id="${escapeHTML(c.id)}">Permanente</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="toggle_status" data-corp-id="${escapeHTML(c.id)}">${c.status==='active'?'Pausar':'Reativar'}</button>
@@ -2160,11 +2199,16 @@ const panelScreens = (() => {
               <button type="button" class="pnBtnDanger pnNoMargin" data-admin-corp-act="delete" data-corp-id="${escapeHTML(c.id)}">Excluir</button>
             </div>
             <details style="margin-top:10px;padding-top:8px;border-top:1px solid #f2ecf9">
-              <summary style="cursor:pointer;font-size:13px;font-weight:750;color:#5c0099">Ver funcionários vinculados (${emps.length} de ${c.max_seats})</summary>
-              ${emps.length ? `<div style="display:grid;gap:6px;margin-top:8px">${emps.map(emp => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:#faf8fd;font-size:13px">
-                <div><strong>${escapeHTML(emp.full_name)}</strong> <small style="color:#6a5f7a">(${escapeHTML(emp.email)})</small></div>
-                <button type="button" class="pnBtnDanger pnNoMargin" style="padding:5px 10px;font-size:12px" data-admin-corp-rm-emp="${escapeHTML(emp.member_id)}">Remover</button>
-              </div>`).join('')}</div>` : `<p class="pnHint" style="margin:6px 0 0">Nenhum funcionário cadastrado nesta empresa ainda.</p>`}
+              <summary style="cursor:pointer;font-size:13px;font-weight:750;color:#5c0099">Ver funcionários cadastrados por CPF (${emps.length} de ${c.max_seats})</summary>
+              ${emps.length ? `<div style="display:grid;gap:6px;margin-top:8px">${emps.map(emp => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:10px;background:#faf8fd;font-size:13px;flex-wrap:wrap">
+                <div>
+                  <strong>${escapeHTML(emp.full_name)}</strong>
+                  ${emp.department ? `<span class="pnChip" style="font-size:11px;padding:2px 7px;margin-left:4px">${escapeHTML(emp.department)}</span>` : ''}
+                  <span class="pnPill ${emp.status==='active'?'pnActive':'pnLeadContact'}" style="margin-left:4px">${emp.status==='active'?'✓ Ativo':`⏳ Convite ${escapeHTML(emp.invite_code||'')}`}</span>
+                  <small style="display:block;color:#6a5f7a;margin-top:2px">${emp.cpf ? `CPF: <b>${escapeHTML(emp.cpf)}</b> · ` : ''}${escapeHTML(emp.email)}</small>
+                </div>
+                <button type="button" class="pnBtnDanger pnNoMargin" style="padding:5px 10px;font-size:12px" data-admin-corp-rm-emp="${escapeHTML(emp.member_id)}">Desligar</button>
+              </div>`).join('')}</div>` : `<p class="pnHint" style="margin:6px 0 0">Nenhum funcionário cadastrado pelo RH desta empresa ainda.</p>`}
             </details>
           </article>`
         }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhuma empresa contratante cadastrada ainda. Clique em "+ Nova empresa" para criar a primeira!':'Carregando empresas contratantes…'}</p>`}
@@ -2271,11 +2315,13 @@ const panelScreens = (() => {
     }
     const feats = comp.features || {}
     const canManageEmp = feats.can_manage_employees !== false
-    const canRotateCode = feats.can_rotate_code !== false
+    const canBulkImport = feats.can_bulk_import !== false
     const canViewPlan = feats.can_view_plan !== false
     const maxSeats = Math.max(1, Number(comp.max_seats) || 1)
     const emps = Array.isArray(comp.employees) ? comp.employees : []
     const seatsUsed = Number(comp.seats_used ?? emps.length) || 0
+    const activeCount = Number(comp.active_count ?? emps.filter(x => x.status === 'active').length) || 0
+    const pendingCount = Number(comp.pending_count ?? emps.filter(x => x.status === 'pending').length) || 0
     const seatsLeft = Math.max(0, maxSeats - seatsUsed)
     const pct = Math.min(100, Math.round((seatsUsed / maxSeats) * 100))
     const isPerm = comp.current_period_end && (new Date(comp.current_period_end).getFullYear() - new Date().getFullYear() > 10)
@@ -2285,7 +2331,6 @@ const panelScreens = (() => {
 
     const navItems = [['overview', 'Visão Geral', 'grid']]
     if (canManageEmp) navItems.push(['employees', `Funcionários (${seatsUsed}/${maxSeats})`, 'users'])
-    if (canRotateCode) navItems.push(['code', 'Código da Empresa', 'qr'])
     if (canViewPlan) navItems.push(['plan', 'Meu Plano', 'wallet'])
     if (!navItems.some(([id]) => id === corpTab)) corpTab = 'overview'
 
@@ -2296,7 +2341,7 @@ const panelScreens = (() => {
     const heroHtml = `<section class="cpHero">
       <div class="cpHeroTop">
         <div>
-          <small style="letter-spacing:.08em;font-weight:800;opacity:.88">BENEFÍCIO CORPORATIVO · NOVAES CONNECT</small>
+          <small style="letter-spacing:.08em;font-weight:800;opacity:.88">BENEFÍCIO CORPORATIVO NOMINAL · NOVAES CONNECT</small>
           <h2>${escapeHTML(comp.company_name)}</h2>
           <p>Responsável: ${escapeHTML(sess.email)} · Validade: <strong>${escapeHTML(endStr)}</strong></p>
         </div>
@@ -2304,8 +2349,8 @@ const panelScreens = (() => {
       </div>
       <div class="cpSeatMeter">
         <div class="cpSeatMeterRow">
-          <span>Vagas utilizadas: <strong>${seatsUsed} de ${maxSeats} funcionários</strong></span>
-          <span>${seatsLeft > 0 ? `${seatsLeft} vaga${seatsLeft===1?'':'s'} disponível${seatsLeft===1?'':'is'}` : 'Limite máximo atingido'}</span>
+          <span>Vagas ocupadas: <strong>${seatsUsed} de ${maxSeats}</strong> (${activeCount} ativo${activeCount===1?'':'s'} · ${pendingCount} pendente${pendingCount===1?'':'s'})</span>
+          <span>${seatsLeft > 0 ? `${seatsLeft} vaga${seatsLeft===1?'':'s'} livre${seatsLeft===1?'':'s'}` : 'Limite máximo atingido'}</span>
         </div>
         <div class="cpSeatTrack"><i class="cpSeatFill ${seatsLeft===0?'isFull':''}" style="width:${pct}%"></i></div>
       </div>
@@ -2313,116 +2358,142 @@ const panelScreens = (() => {
 
     let body = ''
     if (corpTab === 'overview') {
-      const activated = Number(comp.activated_this_month) || 0
-      const usagePct = seatsUsed ? Math.min(100, Math.round((activated / seatsUsed) * 100)) : 0
       body = `${heroHtml}
       <div class="pnStats">
-        <div class="pnCard pnStatCard pnStatAccent"><small>Vagas usadas</small><strong>${seatsUsed} / ${maxSeats}</strong><span>${seatsLeft} livre${seatsLeft===1?'':'s'}</span></div>
-        <div class="pnCard pnStatCard"><small>Usaram neste mês</small><strong class="pnGreen">${activated}</strong><span>${usagePct}% da equipe vinculada</span></div>
-        <div class="pnCard pnStatCard"><small>Benefício</small><strong class="${isActive?'pnGreen':'pnWarn'}">${isActive?'Liberado':'Pausado'}</strong><span>${comp.billing_mode==='employee_discount'?'convênio 20%':'empresa paga as vagas'}</span></div>
-        <div class="pnCard pnStatCard"><small>Validade</small><strong>${escapeHTML(endStr)}</strong><span>ciclo atual</span></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Vagas ocupadas</small><strong>${seatsUsed} / ${maxSeats}</strong><span>${seatsLeft} livre${seatsLeft===1?'':'s'}</span></div>
+        <div class="pnCard pnStatCard"><small>Ativos no app</small><strong class="pnGreen">${activeCount}</strong><span>CPF confirmado</span></div>
+        <div class="pnCard pnStatCard"><small>Convites pendentes</small><strong class="${pendingCount?'pnWarn':''}">${pendingCount}</strong><span>aguardando 1º acesso</span></div>
+        <div class="pnCard pnStatCard"><small>Validade</small><strong>${escapeHTML(endStr)}</strong><span>${comp.billing_mode==='employee_discount'?'convênio 20%':'empresa paga'}</span></div>
       </div>
-      <section class="pnCard">
-        <h2>Como o RH libera o benefício</h2>
-        <ol class="pnOnboardList">
-          <li>Cadastre o funcionário ou envie o código da empresa.</li>
-          <li>O colaborador entra no app e ativa o benefício.</li>
-          <li>No caixa, ele mostra o QR e usa até 6 cupons no mês, 1 por loja.</li>
-        </ol>
-        <p>${seatsUsed} vinculados · ${activated} usaram neste mês · ${seatsLeft} vagas livres.</p>
-        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(`Relatório ${comp.company_name}: ${seatsUsed} vinculados, ${activated} usaram neste mês, ${seatsLeft} vagas livres.`)}">Copiar relatório do RH</button>
-      </section>
-      ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, remova um colaborador desligado ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
+      ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, desligue um colaborador inativo ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
       <div class="pnSplit2" style="margin-top:16px">
-        ${canManageEmp ? `<section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Gestão de Funcionários</h2><span class="pnPill pnActive">${seatsUsed}/${maxSeats}</span></div>
-          <p>Adicione colaboradores diretamente pelo e-mail ou desligue quem saiu da empresa para liberar a vaga imediatamente.</p>
-          <button type="button" class="pnBtn pnNoMargin" data-corp-tab="employees">Gerenciar funcionários (${seatsUsed}/${maxSeats})</button>
-        </section>` : ''}
-        ${canRotateCode ? `<section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Código Exclusivo</h2><span class="pnPill pnActive">${escapeHTML(comp.access_code)}</span></div>
-          <p>Compartilhe o código da empresa com sua equipe (respeitando automaticamente a trava máxima de ${maxSeats} vagas).</p>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-tab="code">Ver e compartilhar código</button>
-        </section>` : ''}
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Segurança Antifraude por CPF</h2><span class="pnPill pnActive">Código individual único</span></div>
+          <ol class="pnOnboardList">
+            <li>Cadastre cada colaborador com <strong>Nome completo, CPF e E-mail</strong>.</li>
+            <li>O sistema gera uma <strong>credencial individual de uso único (NV-XXXXXX)</strong> amarrada àquele CPF.</li>
+            <li>Envie em 1 clique pelo WhatsApp: só o dono do CPF consegue ativar, e o código queima após o 1º uso!</li>
+          </ol>
+          ${canManageEmp ? `<button type="button" class="pnBtn pnNoMargin" data-corp-tab="employees">+ Cadastrar funcionário por CPF (${seatsUsed}/${maxSeats})</button>` : ''}
+        </section>
+        <section class="pnCard pnNoMargin">
+          <div class="pnCardHead"><h2>Resumo do RH</h2><span class="pnPill ${isActive?'pnActive':'pnPaused'}">${isActive?'Liberado':'Pausado'}</span></div>
+          <p><strong>${seatsUsed}</strong> vagas ocupadas (${activeCount} colaboradores já ativos no clube e ${pendingCount} aguardando ativação do CPF) · <strong>${seatsLeft}</strong> vagas livres.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="pnBtnGhost pnNoMargin" data-copy-kit="${escapeHTML(`Relatório RH ${comp.company_name}: ${seatsUsed}/${maxSeats} vagas ocupadas (${activeCount} ativos, ${pendingCount} pendentes) e ${seatsLeft} vagas livres.`)}">Copiar relatório do RH</button>
+            ${canViewPlan ? `<button type="button" class="pnBtnGhost pnNoMargin" data-corp-tab="plan">Ver meu plano</button>` : ''}
+          </div>
+        </section>
       </div>`
     } else if (corpTab === 'employees' && canManageEmp) {
       const q = corpEmpSearch.trim().toLowerCase()
-      const filteredEmps = q
-        ? emps.filter(x => String(x.full_name||'').toLowerCase().includes(q) || String(x.email||'').toLowerCase().includes(q))
-        : emps
+      const qDigits = q.replace(/\D/g, '')
+      const filteredEmps = emps.filter(x => {
+        if (corpEmpFilter === 'active' && x.status !== 'active') return false
+        if (corpEmpFilter === 'pending' && x.status !== 'pending') return false
+        if (!q) return true
+        const hay = `${x.full_name||''} ${x.email||''} ${x.cpf||''} ${x.invite_code||''} ${x.department||''}`.toLowerCase()
+        if (hay.includes(q)) return true
+        if (qDigits.length >= 3 && String(x.cpf||'').replace(/\D/g, '').includes(qDigits)) return true
+        return false
+      })
       const locked = !isActive || seatsLeft <= 0
+      const filterChips = [
+        ['all', `Todos (${emps.length})`],
+        ['active', `Ativos (${activeCount})`],
+        ['pending', `Pendentes (${pendingCount})`]
+      ].map(([id, lbl]) => `<button type="button" data-corp-emp-filter="${id}" aria-pressed="${corpEmpFilter===id}">${lbl}</button>`).join('')
+
       body = `${heroHtml}
       <div class="pnSplit2">
-        <form class="pnCard pnForm pnNoMargin" id="corpPortalAddEmpForm">
-          <div class="pnCardHead">
-            <h2>Adicionar funcionário</h2>
-            <span class="pnPill ${seatsLeft>0?'pnActive':'pnPaused'}">${seatsLeft>0?`${seatsLeft} vaga${seatsLeft===1?'':'s'} livre${seatsLeft===1?'':'s'}`:'Limite atingido'}</span>
-          </div>
-          ${!isActive ? `<div class="cpLimitAlert">Esta conta empresarial está pausada ou vencida. Regularize com a NovaesWeb para adicionar colaboradores.</div>` : seatsLeft <= 0 ? `<div class="cpLimitAlert">Limite máximo de <strong>${maxSeats} funcionários</strong> atingido. Não é possível adicionar além do limite contratado — remova alguém da lista ao lado ou peça aumento de vagas.</div>` : `<p>Cadastre seu colaborador abaixo. Ele já terá o benefício empresarial ativo imediatamente ao entrar no app <code>novaes-connect.vercel.app</code>.</p>`}
-          <label>Nome completo do funcionário *
-            <input type="text" name="fullName" required minlength="2" placeholder="Ex.: Ana Paula Ribeiro" ${locked?'disabled':''}>
-          </label>
-          <label>E-mail do funcionário *
-            <input type="email" name="email" required placeholder="colaborador@email.com" ${locked?'disabled':''}>
-          </label>
-          <label>Senha inicial (usada se ele ainda não tiver conta no app)
-            <input type="text" name="password" minlength="6" placeholder="Mínimo 6 caracteres (ex.: Mudar123)" ${locked?'disabled':''}>
-          </label>
-          <button type="submit" class="pnBtn pnBtnWide" ${locked?'disabled':''}>${seatsLeft<=0 ? `Limite de ${maxSeats} funcionários atingido` : 'Vincular funcionário à empresa'}</button>
-        </form>
+        <div>
+          <form class="pnCard pnForm pnNoMargin" id="corpPortalAddEmpForm">
+            <div class="pnCardHead">
+              <h2>Cadastrar funcionário</h2>
+              <span class="pnPill ${seatsLeft>0?'pnActive':'pnPaused'}">${seatsLeft>0?`${seatsLeft} vaga${seatsLeft===1?'':'s'} livre${seatsLeft===1?'':'s'}`:'Limite atingido'}</span>
+            </div>
+            ${!isActive ? `<div class="cpLimitAlert">Esta conta empresarial está pausada ou vencida. Regularize com a NovaesWeb para cadastrar colaboradores.</div>` : seatsLeft <= 0 ? `<div class="cpLimitAlert">Limite máximo de <strong>${maxSeats} funcionários</strong> atingido. Desligue um colaborador ao lado ou solicite aumento de vagas.</div>` : `<p>Informe os dados do colaborador. Será gerada uma <strong>credencial individual de uso único</strong> exclusiva para o CPF dele (ou liberação imediata se ele já tiver conta).</p>`}
+            <label>Nome completo do funcionário *
+              <input type="text" name="fullName" required minlength="3" placeholder="Ex.: Ana Paula Ribeiro" ${locked?'disabled':''}>
+            </label>
+            <div class="pnGrid2">
+              <label>CPF do funcionário *
+                <input type="text" name="cpf" id="corpEmpCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off" ${locked?'disabled':''}>
+              </label>
+              <label>WhatsApp com DDD (opcional)
+                <input type="tel" name="phone" id="corpEmpPhoneInput" maxlength="15" placeholder="(51) 99999-9999" ${locked?'disabled':''}>
+              </label>
+            </div>
+            <div class="pnGrid2">
+              <label>E-mail do funcionário *
+                <input type="email" name="email" required placeholder="colaborador@email.com" ${locked?'disabled':''}>
+              </label>
+              <label>Setor / Cargo (opcional)
+                <input type="text" name="department" maxlength="50" placeholder="Ex.: Comercial, Caixa…" ${locked?'disabled':''}>
+              </label>
+            </div>
+            <button type="submit" class="pnBtn pnBtnWide" ${locked?'disabled':''}>${seatsLeft<=0 ? `Limite de ${maxSeats} funcionários atingido` : 'Cadastrar e gerar acesso individual'}</button>
+          </form>
+
+          ${canBulkImport && !locked ? `<details class="pnCard pnBulkBox" style="margin-top:14px">
+            <summary style="cursor:pointer;font-weight:800;color:#4f00a8">📋 Importar vários funcionários em lista (${seatsLeft} vaga${seatsLeft===1?'':'s'} disponível${seatsLeft===1?'':'is'})</summary>
+            <form class="pnForm" id="corpPortalBulkEmpForm" style="margin-top:12px">
+              <p class="pnHint" style="margin:0">Cole <strong>1 funcionário por linha</strong> no formato: <code>Nome Completo; CPF; E-mail; WhatsApp (opcional)</code>. Aceita ponto e vírgula, vírgula ou colunas copiadas do Excel.</p>
+              <textarea name="bulkLines" rows="5" required placeholder="Maria Oliveira; 123.456.789-09; maria@empresa.com; 51999998888&#10;Pedro Santos; 987.654.321-00; pedro@empresa.com"></textarea>
+              <button type="submit" class="pnBtn pnBtnWide">Validar CPFs e importar lista</button>
+            </form>
+          </details>` : ''}
+        </div>
 
         <section class="pnCard pnNoMargin">
           <div class="pnCardHead">
-            <h2>Equipe vinculada (${emps.length}/${maxSeats})</h2>
+            <h2>Equipe (${emps.length}/${maxSeats})</h2>
             <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-corp-refresh>Atualizar</button>
           </div>
-          ${emps.length > 3 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar funcionário por nome ou e-mail…" style="margin-bottom:10px">` : ''}
+          ${emps.length ? `<div class="pnFilterBar" style="margin:4px 0 10px">${filterChips}</div>` : ''}
+          ${emps.length > 2 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar por nome, CPF, e-mail ou código…" style="margin-bottom:10px">` : ''}
           ${filteredEmps.length ? `<div class="pnRefList">${filteredEmps.map(emp => {
-            const rawSince = emp.joined_at || emp.created_at
+            const isPend = emp.status === 'pending'
+            const rawSince = isPend ? emp.created_at : (emp.activated_at || emp.created_at)
             const since = rawSince ? new Date(rawSince).toLocaleDateString('pt-BR') : ''
-            return `<div class="pnRefRow" style="gap:10px">
-              <div class="pnGrow">
-                <strong>${escapeHTML(emp.full_name || emp.email)}</strong>
-                <small>${escapeHTML(emp.email)}${since ? ` · desde ${since}` : ''}</small>
+            const invMsg = isPend && emp.invite_code ? buildEmpInviteMessage(comp.company_name, emp.full_name, emp.invite_code) : ''
+            const waUrl = isPend && emp.invite_code ? buildEmpWaUrl(emp.phone, invMsg) : ''
+            return `<div class="pnRefRow cpEmpCard" style="flex-direction:column;align-items:stretch;gap:8px">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <div>
+                  <strong>${escapeHTML(emp.full_name || emp.email)}</strong>
+                  ${emp.department ? `<span class="pnChip" style="font-size:11px;padding:2px 8px;margin-left:5px">${escapeHTML(emp.department)}</span>` : ''}
+                  <small style="display:block;margin-top:2px;color:#5d5172">${emp.cpf ? `CPF: <b>${escapeHTML(emp.cpf)}</b> · ` : ''}${escapeHTML(emp.email)}${since ? ` · ${isPend?'cadastrado':'ativo'} em ${since}` : ''}</small>
+                </div>
+                <span class="pnPill ${isPend?'pnLeadContact':'pnActive'}">${isPend ? `⏳ Pendente · ${escapeHTML(emp.invite_code || '')}` : '✓ Ativo no app'}</span>
               </div>
-              <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-corp-rm-emp="${escapeHTML(emp.member_id)}" data-corp-rm-name="${escapeHTML(emp.full_name||emp.email)}">Remover</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+                ${isPend && emp.invite_code ? `
+                  <a class="pnWaBtn" style="padding:5px 11px;font-size:12px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Enviar no WhatsApp</a>
+                  <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-corp-copy-emp-invite="${escapeHTML(invMsg)}" data-corp-emp-code="${escapeHTML(emp.invite_code)}">Copiar convite</button>
+                  <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-corp-rot-emp="${escapeHTML(emp.member_id)}" data-corp-emp-name="${escapeHTML(emp.full_name||emp.email)}">Trocar código</button>
+                ` : ''}
+                <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-corp-rm-emp="${escapeHTML(emp.member_id)}" data-corp-rm-name="${escapeHTML(emp.full_name||emp.email)}" data-corp-rm-cpf="${escapeHTML(emp.cpf||'')}">${isPend ? 'Cancelar vaga' : 'Desligar'}</button>
+              </div>
             </div>`
-          }).join('')}</div>` : `<p class="pnHint">${emps.length ? 'Nenhum funcionário encontrado para esta busca.' : 'Nenhum funcionário vinculado ainda. Adicione o primeiro no formulário ao lado!'}</p>`}
+          }).join('')}</div>` : `<p class="pnHint">${emps.length ? 'Nenhum colaborador encontrado para este filtro.' : 'Nenhum funcionário cadastrado ainda. Cadastre o primeiro com Nome, CPF e E-mail no formulário ao lado!'}</p>`}
         </section>
       </div>`
-    } else if (corpTab === 'code' && canRotateCode) {
-      const waMsg = encodeURIComponent(`Olá! A empresa *${comp.company_name}* liberou seu acesso ao clube de descontos *Novaes Connect*!\n\nAcesse https://novaes-connect.vercel.app/ e utilize o código empresarial: *${comp.access_code}*`)
-      body = `${heroHtml}
-      <section class="pnCard">
-        <div class="pnCardHead"><h2>Código Exclusivo da Empresa</h2><span class="pnPill pnActive">Trava: ${seatsUsed}/${maxSeats} vagas</span></div>
-        <p>Seus colaboradores também podem ativar o benefício informando o código abaixo. Assim que as <strong>${maxSeats} vagas</strong> forem preenchidas, o sistema bloqueia novos vínculos automaticamente.</p>
-        <div class="cpCodeBanner">
-          <small style="font-weight:800;color:#5d3d8a;letter-spacing:.06em">CÓDIGO ATUAL DE ${escapeHTML(comp.company_name.toUpperCase())}</small>
-          <div class="cpCodeValue">${escapeHTML(comp.access_code)}</div>
-          <small style="color:#63557a">Restam <strong>${seatsLeft}</strong> de <strong>${maxSeats}</strong> vagas disponíveis neste código.</small>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-          <button type="button" class="pnBtn pnNoMargin" data-corp-copy-code="${escapeHTML(comp.access_code)}">Copiar código</button>
-          <a class="pnWaBtn" href="https://wa.me/?text=${waMsg}" target="_blank" rel="noopener noreferrer">Enviar código no WhatsApp</a>
-          <button type="button" class="pnBtnGhost pnNoMargin" data-corp-rotate-code="${escapeHTML(comp.id)}">Gerar novo código</button>
-        </div>
-        <p class="pnHint" style="text-align:center;margin-top:12px">Ao gerar um novo código, o código antigo deixa de funcionar para novas entradas, mas os funcionários já cadastrados continuam ativos normalmente.</p>
-      </section>`
     } else if (corpTab === 'plan' && canViewPlan) {
       const waUpgrade = encodeURIComponent(`Olá! Sou responsável pela empresa *${comp.company_name}* no Novaes Connect (atualmente com limite de ${maxSeats} funcionários) e gostaria de ampliar nosso limite de vagas.`)
       body = `${heroHtml}
       <section class="cpPlanShowcase">
         <div class="pnCorpPlanTop">
-          <span class="pnCorpSeatBadge">🏢 PLANO CORPORATIVO CONTRATADO</span>
+          <span class="pnCorpSeatBadge">🏢 PLANO CORPORATIVO NOMINAL</span>
           <span class="pnPill ${isActive?'pnActive':'pnPaused'}">${isActive?'Ativo':'Pausado'}</span>
         </div>
         <h2 style="margin:10px 0 4px;font-size:24px;color:#1b1030">${escapeHTML(comp.company_name)} · Até ${maxSeats} Funcionários</h2>
-        <p style="margin:0 0 14px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas em uso: <strong>${seatsUsed} de ${maxSeats}</strong></p>
+        <p style="margin:0 0 14px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas ocupadas: <strong>${seatsUsed} de ${maxSeats}</strong> (${activeCount} ativos · ${pendingCount} pendentes)</p>
         <ul class="pnCorpPlanPerks" style="font-size:14px;gap:9px;padding-top:14px">
-          <li>Carteirinha digital VIP e QR Code antifraude para até <strong>${maxSeats} colaboradores</strong></li>
-          <li>Até 6 cupons por mês, 1 por loja, em toda a rede de lojas parceiras Novaes Connect</li>
-          <li>Substituição livre de colaboradores em caso de desligamento ou contratação</li>
-          <li>Controle em tempo real de vagas ocupadas e bloqueio automático contra excedentes</li>
+          <li><strong>Proteção antifraude por CPF:</strong> cada vaga pertence nominalmente ao CPF cadastrado pelo RH</li>
+          <li><strong>Credencial individual de uso único:</strong> nenhum código pode ser repassado a terceiros</li>
+          <li>Carteirinha digital nominal e até 6 cupons por mês (1 por loja) em toda a rede Novaes Connect</li>
+          <li>Desligamento em 1 clique com liberação imediata da vaga para novo contratado</li>
         </ul>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
           <a class="pnBtn pnNoMargin" href="https://wa.me/?text=${waUpgrade}" target="_blank" rel="noopener noreferrer">Solicitar aumento de limite de funcionários</a>
@@ -2433,8 +2504,7 @@ const panelScreens = (() => {
 
     const titleMap = {
       overview: 'Painel do RH',
-      employees: 'Funcionários da Empresa',
-      code: 'Código da Empresa',
+      employees: 'Funcionários por CPF',
       plan: 'Meu Plano Empresarial'
     }
     return `<div class="pnShell">
@@ -2818,6 +2888,14 @@ const panelScreens = (() => {
       if (metaEl) metaEl.textContent = `${form.elements.category.value} · ${form.elements.neighborhood.value.trim() || 'Bairro'}`
       return
     }
+    if (e.target.id === 'corpEmpCpfInput') {
+      e.target.value = formatCpfInput(e.target.value)
+      return
+    }
+    if (e.target.id === 'corpEmpPhoneInput') {
+      e.target.value = formatWhatsapp(e.target.value)
+      return
+    }
     if (e.target.id === 'corpEmpSearchInput') {
       corpEmpSearch = e.target.value
       render()
@@ -2984,28 +3062,34 @@ const panelScreens = (() => {
       if (sess) loadBizCorporateDashboard(sess, true)
       return
     }
-    const copyCorpCode = e.target.closest('[data-corp-copy-code]')?.dataset.corpCopyCode
-    if (copyCorpCode) {
-      navigator.clipboard?.writeText(copyCorpCode).catch(() => {})
-      notice('Código copiado! 📋', `<p>O código <strong>${escapeHTML(copyCorpCode)}</strong> foi copiado para sua área de transferência.</p>`)
+    const corpEmpFilterBtn = e.target.closest('[data-corp-emp-filter]')?.dataset.corpEmpFilter
+    if (corpEmpFilterBtn) { corpEmpFilter = corpEmpFilterBtn; render(); return }
+    const copyEmpInvBtn = e.target.closest('[data-corp-copy-emp-invite]')
+    if (copyEmpInvBtn) {
+      const msg = copyEmpInvBtn.dataset.corpCopyEmpInvite || ''
+      const code = copyEmpInvBtn.dataset.corpEmpCode || ''
+      navigator.clipboard?.writeText(msg).catch(() => {})
+      notice('Credencial copiada! 📋', `<p>O convite individual com o código <strong>${escapeHTML(code)}</strong> e link de validação por CPF foi copiado. Envie diretamente para este colaborador.</p>`)
       return
     }
-    const rotCorpId = e.target.closest('[data-corp-rotate-code]')?.dataset.corpRotateCode
-    if (rotCorpId) {
-      notice('Gerar novo código da empresa?', '<p>O código atual deixará de aceitar novas entradas imediatamente. Os funcionários que já estão vinculados <strong>continuarão ativos normalmente</strong>.</p><div style="margin-top:14px"><button type="button" class="pnBtn pnBtnWide" data-corp-confirm-rotate="' + escapeHTML(rotCorpId) + '">Sim, gerar novo código agora</button></div>')
+    const rotEmpBtn = e.target.closest('[data-corp-rot-emp]')
+    if (rotEmpBtn) {
+      const mid = rotEmpBtn.dataset.corpRotEmp
+      const nm = rotEmpBtn.dataset.corpEmpName || 'este colaborador'
+      notice('Trocar código individual?', `<p>Deseja invalidar o código anterior de <strong>${escapeHTML(nm)}</strong> e gerar uma nova credencial individual de uso único vinculada ao CPF dele?</p><div style="margin-top:14px"><button type="button" class="pnBtn pnBtnWide" data-corp-confirm-rot-emp="${escapeHTML(mid)}">Gerar novo código individual</button></div>`)
       return
     }
-    const confRotCorpId = e.target.closest('[data-corp-confirm-rotate]')?.dataset.corpConfirmRotate
-    if (confRotCorpId) {
+    const confRotEmp = e.target.closest('[data-corp-confirm-rot-emp]')?.dataset.corpConfirmRotEmp
+    if (confRotEmp) {
       dialog.close()
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando novo código empresarial…')
-      supabaseAdapter.rotateCompanyAccessCode(confRotCorpId).then(res => {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Gerando nova credencial individual…')
+      supabaseAdapter.rotateEmployeeInviteCode(confRotEmp).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok) {
-          if (bizCorpData && bizCorpData.id === confRotCorpId) bizCorpData.access_code = res.access_code
-          notice('Novo código gerado! 🔑', `<p>Novo código da sua empresa: <strong>${escapeHTML(res.access_code)}</strong></p>`)
-          render()
-        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível gerar um novo código.')}</p>`)
+          const sess = getSession()
+          if (sess) loadBizCorporateDashboard(sess, true)
+          notice('Nova credencial gerada! 🔑', `<p>Novo código individual de uso único: <strong style="font-family:monospace;font-size:16px">${escapeHTML(res.invite_code)}</strong></p>`)
+        } else notice('Erro', `<p>${escapeHTML(res?.error || 'Não foi possível trocar o código.')}</p>`)
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
@@ -3013,7 +3097,8 @@ const panelScreens = (() => {
     if (corpPortalRmBtn) {
       const mid = corpPortalRmBtn.dataset.corpRmEmp
       const empName = corpPortalRmBtn.dataset.corpRmName || 'este funcionário'
-      notice('Remover funcionário da empresa?', `<p>Deseja desvincular <strong>${escapeHTML(empName)}</strong> do plano empresarial? A vaga será liberada imediatamente para outro colaborador.</p><div style="margin-top:14px"><button type="button" class="pnBtnDanger pnBtnWide" data-corp-confirm-rm-emp="${escapeHTML(mid)}">Confirmar remoção</button></div>`)
+      const empCpf = corpPortalRmBtn.dataset.corpRmCpf || ''
+      notice('Desligar colaborador da empresa?', `<p>Deseja encerrar o vínculo de <strong>${escapeHTML(empName)}</strong>${empCpf ? ` (CPF <strong>${escapeHTML(empCpf)}</strong>)` : ''}? O acesso empresarial é cortado na hora e <strong>1 vaga volta imediatamente</strong> para sua empresa.</p><div style="margin-top:14px"><button type="button" class="pnBtnDanger pnBtnWide" data-corp-confirm-rm-emp="${escapeHTML(mid)}">Confirmar desligamento</button></div>`)
       return
     }
     const corpPortalConfRm = e.target.closest('[data-corp-confirm-rm-emp]')?.dataset.corpConfirmRmEmp
@@ -3220,8 +3305,8 @@ const panelScreens = (() => {
         <small style="color:#5f5275;margin-top:-6px">Atualmente em uso: <strong>${Number(c.seats_used)||0} funcionário(s)</strong>. Para liberar mais vagas, aumente o número acima.</small>
         <div class="pnFeatBox">
           <strong>Funções liberadas no menu da empresa</strong>
-          <label class="acCheck"><input type="checkbox" name="feat_employees" ${feats.can_manage_employees!==false?'checked':''}> Funcionários (adicionar e remover equipe)</label>
-          <label class="acCheck"><input type="checkbox" name="feat_code" ${feats.can_rotate_code!==false?'checked':''}> Código da Empresa (copiar e gerar novo código)</label>
+          <label class="acCheck"><input type="checkbox" name="feat_employees" ${feats.can_manage_employees!==false?'checked':''}> Funcionários por CPF (cadastrar, gerar código único e desligar)</label>
+          <label class="acCheck"><input type="checkbox" name="feat_bulk" ${feats.can_bulk_import!==false?'checked':''}> Importação em lista (colar planilha de funcionários com CPF)</label>
           <label class="acCheck"><input type="checkbox" name="feat_plan" ${feats.can_view_plan!==false?'checked':''}> Meu Plano (visualizar vagas e validade)</label>
         </div>
         <button type="submit" class="pnBtn pnBtnWide">Salvar limite e funções</button>
@@ -3674,7 +3759,7 @@ const panelScreens = (() => {
       const max_seats = Math.max(1, Number(form.elements.max_seats.value) || 30)
       const features = {
         can_manage_employees: Boolean(form.elements.feat_employees?.checked),
-        can_rotate_code: Boolean(form.elements.feat_code?.checked),
+        can_bulk_import: Boolean(form.elements.feat_bulk?.checked),
         can_view_plan: Boolean(form.elements.feat_plan?.checked)
       }
       dialog.close()
@@ -3699,23 +3784,86 @@ const panelScreens = (() => {
       e.preventDefault()
       if (!bizCorpData?.id) return
       const full_name = form.elements.fullName.value.trim()
+      const cpfRaw = form.elements.cpf.value.trim()
       const email = form.elements.email.value.trim().toLowerCase()
-      const password = form.elements.password?.value || ''
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Vinculando funcionário…')
+      const phone = form.elements.phone?.value?.trim() || ''
+      const department = form.elements.department?.value?.trim() || ''
+      if (!isValidCpfJs(cpfRaw)) {
+        notice('CPF inválido', '<p>Confira os 11 dígitos do CPF do funcionário. O sistema valida matematicamente o CPF para impedir cadastros incorretos.</p>')
+        form.elements.cpf.focus()
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando CPF e gerando credencial individual…')
       supabaseAdapter.corpAddEmployee({
         company_id: bizCorpData.id,
         full_name,
+        cpf: cpfRaw,
         email,
-        password
+        phone,
+        department
       }).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         form.reset()
         const sess = getSession()
         if (sess) loadBizCorporateDashboard(sess, true)
-        notice('Funcionário vinculado! 🎉', `<p><strong>${escapeHTML(full_name)}</strong> (${escapeHTML(email)}) agora faz parte do plano empresarial de <strong>${escapeHTML(bizCorpData.company_name)}</strong> (${res.seats_used}/${res.max_seats} vagas).</p>${res.created_new_user ? '<p><small>Uma nova conta foi criada com a senha inicial informada.</small></p>' : '<p><small>A conta existente deste colaborador já recebeu o benefício empresarial.</small></p>'}`)
+        if (res.auto_activated) {
+          notice('Funcionário ativado imediatamente! ✅', `<p><strong>${escapeHTML(full_name)}</strong> (CPF <strong>${escapeHTML(res.employee?.cpf || formatCpfInput(cpfRaw))}</strong>) já possuía conta com o e-mail <strong>${escapeHTML(email)}</strong> e recebeu o benefício de <strong>${escapeHTML(bizCorpData.company_name)}</strong> na hora (${res.seats_used}/${res.max_seats} vagas).</p>`)
+        } else {
+          const code = res.invite_code || res.employee?.invite_code || ''
+          const invMsg = buildEmpInviteMessage(bizCorpData.company_name, full_name, code)
+          const waUrl = buildEmpWaUrl(phone, invMsg)
+          notice('Credencial Individual Gerada! 🔑', `
+            <p>Colaborador: <strong>${escapeHTML(full_name)}</strong> · CPF: <strong>${escapeHTML(res.employee?.cpf || formatCpfInput(cpfRaw))}</strong></p>
+            <div class="cpCodeBanner" style="padding:16px;margin:10px 0">
+              <small style="font-weight:800;color:#5d3d8a">CÓDIGO INDIVIDUAL DE USO ÚNICO</small>
+              <div class="cpCodeValue" style="font-size:26px;padding:8px 18px">${escapeHTML(code)}</div>
+              <small style="color:#63557a">Funciona <strong>somente com o CPF deste colaborador</strong> e queima após o 1º uso.</small>
+            </div>
+            <div style="display:grid;gap:8px;margin-top:12px">
+              <a class="pnWaBtn" style="justify-content:center;padding:11px 14px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Enviar credencial no WhatsApp do funcionário</a>
+              <button type="button" class="pnBtnGhost pnBtnWide pnNoMargin" data-corp-copy-emp-invite="${escapeHTML(invMsg)}" data-corp-emp-code="${escapeHTML(code)}">Copiar convite completo</button>
+            </div>`)
+        }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        notice('Não foi possível vincular', `<p>${escapeHTML(safeUiError(err))}</p>`)
+        notice('Não foi possível cadastrar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
+    if (form.id === 'corpPortalBulkEmpForm') {
+      e.preventDefault()
+      if (!bizCorpData?.id) return
+      const rawText = String(form.elements.bulkLines.value || '').trim()
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+      if (!lines.length) return
+      const items = []
+      const badLines = []
+      lines.forEach((line, idx) => {
+        const parts = line.includes(';') ? line.split(';') : line.includes('\t') ? line.split('\t') : line.split(',')
+        const [nm, cp, em, ph, dep] = parts.map(s => String(s || '').trim())
+        if (!nm || !isValidCpfJs(cp) || !em || !em.includes('@')) {
+          badLines.push(`Linha ${idx + 1} (${nm || line.slice(0, 28)}): verifique Nome, CPF válido e E-mail.`)
+        } else {
+          items.push({ full_name: nm, cpf: cp, email: em.toLowerCase(), phone: ph || '', department: dep || '' })
+        }
+      })
+      if (badLines.length) {
+        notice('Corrija as linhas antes de importar', `<p>Encontramos dados inválidos na lista:</p><ul style="margin:8px 0 0;padding-left:18px;font-size:13px">${badLines.slice(0, 8).map(b => `<li>${escapeHTML(b)}</li>`).join('')}</ul>`)
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show(`Importando ${items.length} funcionário(s)…`)
+      supabaseAdapter.corpBulkAddEmployees({ company_id: bizCorpData.id, items }).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        form.reset()
+        const sess = getSession()
+        if (sess) loadBizCorporateDashboard(sess, true)
+        const errsHtml = Array.isArray(res.errors) && res.errors.length
+          ? `<p style="margin-top:8px;color:#981b3b"><strong>Não importados (${res.errors.length}):</strong><br>${res.errors.slice(0, 6).map(escapeHTML).join('<br>')}</p>`
+          : ''
+        notice('Importação concluída! 📋', `<p><strong>${res.added_count || 0} colaborador(es)</strong> registrados com sucesso (${res.auto_activated_count || 0} ativados automaticamente e ${res.pending_count || 0} com credencial individual gerada na lista da equipe).</p>${errsHtml}`)
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível importar', `<p>${escapeHTML(safeUiError(err))}</p>`)
       })
       return
     }
@@ -3921,7 +4069,7 @@ const panelScreens = (() => {
         payload.days = Number(form.elements.days.value)
         payload.features = {
           can_manage_employees: Boolean(form.elements.feat_employees?.checked),
-          can_rotate_code: Boolean(form.elements.feat_code?.checked),
+          can_bulk_import: Boolean(form.elements.feat_bulk?.checked),
           can_view_plan: Boolean(form.elements.feat_plan?.checked)
         }
       } else {
@@ -3944,7 +4092,6 @@ const panelScreens = (() => {
             company_name: res.company?.company_name || payload.company_name || '',
             max_seats: res.company?.max_seats || payload.max_seats || 0,
             seats_used: 0,
-            access_code: res.company?.access_code || '',
             features: res.company?.features || payload.features || null
           })
           if (isCorp) loadAdminCorporate(true)
@@ -3954,7 +4101,7 @@ const panelScreens = (() => {
             max_seats: payload.max_seats || null
           })
           notice(isCorp ? 'Conta Empresarial criada! 🏢' : 'Login do Lojista criado! 🏪', isCorp
-            ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong>${res.company?.access_code ? `<br>Código gerado: <strong>${escapeHTML(res.company.access_code)}</strong>` : ''}</p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} Ao entrar em <code>https://novaes-parceiros.vercel.app/</code>, aparecerá somente o Painel Empresarial.</p>`
+            ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong><br>Modo de acesso: <strong>Nominal por CPF (código individual único por funcionário)</strong></p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada funcionário com Nome, CPF e E-mail.</p>`
             : (sendInvite
               ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
               : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`))

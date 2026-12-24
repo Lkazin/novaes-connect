@@ -173,7 +173,7 @@ function render(){
   const o=(portalMode==='full'||portalMode==='cliente')?offers.find(item=>route==='empresa/'+item.id || route==='oferta/'+item.id):null
   const tab=Object.hasOwn(screens,route)?route:defaultTab
   const tabAlias={
-    carteira:'perfil',beneficios:'perfil',login:'perfil',cadastro:'perfil',recuperar:'perfil',indicacoes:'perfil',
+    carteira:'perfil',beneficios:'perfil',login:'perfil',cadastro:'perfil',recuperar:'perfil',indicacoes:'perfil','ativar-empresa':'perfil',
     simulador:'economia',hoje:'inicio',roteiro:'inicio',sugerir:'inicio',avisos:'inicio','seja-parceiro':'perfil','beneficio-empresa':'perfil',ajuda:'perfil',termos:'perfil',privacidade:'perfil'
   }
   const active=Object.hasOwn(tabs,tab)?tab:(tabAlias[tab]||'')
