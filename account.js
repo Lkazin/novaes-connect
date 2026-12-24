@@ -445,6 +445,7 @@ const accountScreens = (() => {
       ${!signed?link('login','Entrar',true)+link('cadastro','Criar conta'):''}
       <h2 class="acGroup">Conta</h2>
       <div class="acPanel acList">
+        ${signed?row('editProfile','Editar meu perfil','users'):''}
         <button data-action="city">${icon('pin')}<span>${typeof locReady!=='undefined'&&!locReady?'Ativar localização':`Onde estou: ${escapeHTML(city===nationwide?'Todos os lugares':city)}`} ${district?' · '+escapeHTML(districtLabel()):''}</span>${icon('right')}</button>
         ${row('#avisos','Notificações','bell')}
         ${row('lgpd','Meus dados (LGPD · 15 dias)','shield')}
@@ -481,6 +482,35 @@ const accountScreens = (() => {
       </div>`)
   }
   const info = {
+    editProfile:['Editar meu perfil', () => {
+      if (!signed) return '<p>Entre na sua conta para editar seu perfil.</p>'
+      return `<p>Atualize seus dados cadastrais e sua foto de perfil.</p>
+        <form class="acForm" id="editProfileForm" style="margin-top:12px">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+            ${avatarVisual('acAvatarSm')}
+            <div>
+              <strong style="display:block;font-size:14px">Foto de perfil</strong>
+              <small style="color:#6c5c85">Toque na foto ao lado para trocar a imagem.</small>
+            </div>
+          </div>
+          <label>Nome completo
+            <input type="text" name="fullName" required minlength="2" maxlength="90" value="${escapeHTML(member)}">
+          </label>
+          <label>E-mail da conta
+            <input type="email" value="${escapeHTML(memberEmail)}" disabled style="opacity:.7">
+          </label>
+          <label>WhatsApp / Telefone
+            <input type="tel" name="phone" maxlength="20" placeholder="(51) 99999-9999" value="${escapeHTML(memberPhone)}">
+          </label>
+          <label>Cidade
+            <input type="text" name="city" maxlength="80" placeholder="Ex.: Nova Santa Rita, RS" value="${escapeHTML(memberCity || (city===nationwide?'':city))}">
+          </label>
+          <label>Bairro
+            <input type="text" name="neighborhood" maxlength="60" placeholder="Ex.: Centro" value="${escapeHTML(memberNeighborhood || district)}">
+          </label>
+          <button type="submit" class="acMain">Salvar alterações do perfil</button>
+        </form>`
+    }],
     data:['Dados pessoais',() => escapeHTML(member)+' · '+escapeHTML(memberEmail)],
     privacy:['Privacidade', () => typeof legalDocs!=='undefined' ? legalDocs.privacyHtml : 'Seus dados são protegidos com criptografia.'],
     security:['Segurança','A entrada na conta usa sessão protegida. Ninguém da equipe pede sua senha por mensagem.'],
@@ -1608,6 +1638,41 @@ const accountScreens = (() => {
         .catch(err => {
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           notice('Não foi possível gerar', `<p>${escapeHTML(publicErrorText(err, 'Confira o CPF informado e tente novamente.'))}</p>`)
+        })
+      return
+    }
+    if(form.id==='editProfileForm') {
+      event.preventDefault()
+      const hasSb = typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()
+      const fullName = String(form.elements.fullName?.value || '').trim()
+      const phone = String(form.elements.phone?.value || '').trim()
+      const newCity = String(form.elements.city?.value || '').trim()
+      const newNb = String(form.elements.neighborhood?.value || '').trim()
+      if (fullName.length < 2) return notice('Nome inválido', '<p>Digite seu nome completo com pelo menos 2 letras.</p>')
+      const applyLocal = () => {
+        member = fullName
+        memberPhone = phone
+        memberCity = newCity
+        memberNeighborhood = newNb
+        save()
+      }
+      if (!hasSb || !supabaseAdapter.getAuthSession?.()?.user?.id) {
+        applyLocal()
+        notice('Perfil atualizado!', '<p>Seus dados foram atualizados neste dispositivo.</p>')
+        render()
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando seu perfil…')
+      supabaseAdapter.updateMyProfile({ full_name: fullName, phone, city: newCity, neighborhood: newNb })
+        .then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          applyLocal()
+          notice('Perfil atualizado! ✅', `<p>Seus dados foram salvos com sucesso, <strong>${escapeHTML(fullName)}</strong>.</p>`)
+          render()
+        })
+        .catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível salvar', `<p>${escapeHTML(publicErrorText(err, 'Tente novamente em instantes.'))}</p>`)
         })
       return
     }

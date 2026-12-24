@@ -1037,7 +1037,179 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  // =========================================================================
+  // v93: Aprovações de Promoções + Clube VIP "Meus Clientes" + Editar Perfil
+  // =========================================================================
+  async function updateMyProfile({ full_name, phone, city, neighborhood }) {
+    const auth = getAuthSession()
+    if (!auth?.user?.id) throw new Error('Faça login para editar seu perfil.')
+    const patch = {
+      full_name: String(full_name || '').trim(),
+      phone: String(phone || '').trim() || null
+    }
+    if (city !== undefined) patch.city = String(city || '').trim() || null
+    if (neighborhood !== undefined) patch.neighborhood = String(neighborhood || '').trim() || null
+    return request(`/rest/v1/profiles?id=eq.${encodeURIComponent(auth.user.id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(patch)
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function submitOfferForApproval({ business_name, offer_id = null, action_type = 'new', payload = {}, previous_payload = null, submitted_by_email = '' }) {
+    const auth = getAuthSession()
+    return request('/rest/v1/offer_submissions', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        business_name,
+        offer_id: offer_id || null,
+        action_type,
+        submitted_by_user_id: auth?.user?.id || null,
+        submitted_by_email: submitted_by_email || auth?.user?.email || '',
+        payload,
+        previous_payload,
+        status: 'pending',
+        updated_at: new Date().toISOString()
+      })
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function resubmitOfferForApproval(id, payload = {}) {
+    return request(`/rest/v1/offer_submissions?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        payload,
+        status: 'pending',
+        updated_at: new Date().toISOString()
+      })
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function listMyOfferSubmissions(businessName) {
+    if (!businessName) return []
+    const rows = await request(`/rest/v1/offer_submissions?business_name=ilike.${encodeURIComponent(businessName)}&order=updated_at.desc&limit=100`)
+    return Array.isArray(rows) ? rows : []
+  }
+
+  async function listAdminOfferSubmissions(statusFilter = '') {
+    const filter = statusFilter && statusFilter !== 'all' ? `&status=eq.${encodeURIComponent(statusFilter)}` : ''
+    const rows = await request(`/rest/v1/offer_submissions?select=*${filter}&order=created_at.desc&limit=200`)
+    return Array.isArray(rows) ? rows : []
+  }
+
+  async function reviewOfferSubmission(id, { status, admin_feedback = '', feedback_tags = [], reviewed_by_email = '' }) {
+    const auth = getAuthSession()
+    return request(`/rest/v1/offer_submissions?id=eq.${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({
+        status,
+        admin_feedback: String(admin_feedback || '').trim(),
+        feedback_tags: Array.isArray(feedback_tags) ? feedback_tags : [],
+        reviewed_by_email: reviewed_by_email || auth?.user?.email || '',
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function listApprovedOfferSubmissions() {
+    try {
+      const rows = await request('/rest/v1/rpc/list_approved_submissions', {
+        method: 'POST',
+        body: '{}'
+      }, false)
+      return Array.isArray(rows) ? rows : []
+    } catch {
+      return []
+    }
+  }
+
+  async function listStoreApprovalSettings() {
+    const rows = await request('/rest/v1/store_approval_settings?select=*')
+    return Array.isArray(rows) ? rows : []
+  }
+
+  async function getStoreApprovalSetting(businessName) {
+    if (!businessName) return null
+    const rows = await request(`/rest/v1/store_approval_settings?business_name=ilike.${encodeURIComponent(businessName)}&limit=1`)
+    return Array.isArray(rows) && rows[0] ? rows[0] : null
+  }
+
+  async function saveStoreApprovalSetting(patch) {
+    const auth = getAuthSession()
+    const payload = {
+      business_name: String(patch.business_name || '').trim(),
+      auto_approve: !!patch.auto_approve,
+      client_club_enabled: !!patch.client_club_enabled,
+      client_club_seats: Math.max(0, Math.min(5000, Number(patch.client_club_seats ?? 30) || 0)),
+      client_club_plan_code: patch.client_club_plan_code || 'vip-30',
+      client_club_notes: String(patch.client_club_notes || '').trim(),
+      updated_by_email: auth?.user?.email || '',
+      updated_at: new Date().toISOString()
+    }
+    return request('/rest/v1/store_approval_settings?on_conflict=business_name', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(payload)
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function listPartnerClientPlans() {
+    const rows = await request('/rest/v1/partner_client_plans?select=*&order=price_cents.asc')
+    return Array.isArray(rows) ? rows : []
+  }
+
+  async function savePartnerClientPlan(plan) {
+    const payload = {
+      code: String(plan.code || 'vip-30').trim().toLowerCase(),
+      name: String(plan.name || '').trim(),
+      price_cents: Math.max(0, Math.round(Number(plan.price_cents) || 0)),
+      included_seats: Math.max(1, Math.min(5000, Number(plan.included_seats) || 30)),
+      description: String(plan.description || '').trim(),
+      features: Array.isArray(plan.features) ? plan.features.map(f => String(f).trim()).filter(Boolean) : [],
+      visible_to_merchants: plan.visible_to_merchants !== false,
+      active: plan.active !== false,
+      updated_at: new Date().toISOString()
+    }
+    return request('/rest/v1/partner_client_plans?on_conflict=code', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(payload)
+    }).then(rows => Array.isArray(rows) ? rows[0] : rows)
+  }
+
+  async function listPartnerVipClients(storeName) {
+    if (!storeName) return []
+    const rows = await request(`/rest/v1/partner_vip_clients?store_name=ilike.${encodeURIComponent(storeName)}&status=in.(pending,active)&order=created_at.desc`)
+    return Array.isArray(rows) ? rows : []
+  }
+
+  async function addPartnerVipClient(payload) {
+    return request('/rest/v1/rpc/add_partner_vip_client', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_store_name: payload.store_name,
+        p_full_name: payload.full_name,
+        p_cpf: payload.cpf,
+        p_email: payload.email,
+        p_phone: payload.phone || '',
+        p_note: payload.note || ''
+      })
+    })
+  }
+
+  async function removePartnerVipClient(id) {
+    return request('/rest/v1/rpc/remove_partner_vip_client', {
+      method: 'POST',
+      body: JSON.stringify({ p_id: id })
+    })
+  }
+
   return {
+    updateMyProfile,
     isConfigured,
     getAuthSession,
     refreshSession,
@@ -1132,6 +1304,20 @@ const supabaseAdapter = (() => {
     acceptPartnerRules,
     listRuleAcceptances,
     hasAcceptedPartnerRules,
-    getMyBusinessLink
+    getMyBusinessLink,
+    submitOfferForApproval,
+    resubmitOfferForApproval,
+    listMyOfferSubmissions,
+    listAdminOfferSubmissions,
+    reviewOfferSubmission,
+    listApprovedOfferSubmissions,
+    listStoreApprovalSettings,
+    getStoreApprovalSetting,
+    saveStoreApprovalSetting,
+    listPartnerClientPlans,
+    savePartnerClientPlan,
+    listPartnerVipClients,
+    addPartnerVipClient,
+    removePartnerVipClient
   }
 })()

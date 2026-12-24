@@ -750,6 +750,186 @@ const panelScreens = (() => {
   let adminCorpLoaded = false
   let adminCorpLoading = false
   let adminCorpError = ''
+  // v93: Fila de Aprovações + Clube VIP "Meus Clientes" para Lojistas
+  let adminApprovals = []
+  let adminApprovalsLoaded = false
+  let adminApprovalsLoading = false
+  let adminApprovalFilter = 'pending' // pending | changes_requested | approved | rejected | all
+  let adminApprovalSearch = ''
+  let adminStoreSettingsMap = {}
+  let adminStoreSettingsLoaded = false
+  let partnerVipPlans = []
+  let partnerVipPlansLoaded = false
+  let bizSubmissions = []
+  let bizSubmissionsLoaded = false
+  let bizSubmissionsLoading = false
+  let bizStoreSetting = null
+  let bizVipClients = []
+  let bizVipLoaded = false
+  let bizVipLoading = false
+  let bizResubmitSubId = ''
+  let bizResubmitOfferId = ''
+  const approvedSubKey = 'novaes.approvedSubs.v1'
+  let approvedSubsSynced = false
+  const approvalTagPresets = [
+    'Trocar foto da promoção',
+    'Melhorar título/benefício',
+    'Esclarecer regras de uso',
+    'Confirmar % de desconto',
+    'Corrigir valor mínimo',
+    'Ajustar dias ou horários'
+  ]
+  const approvalStatusMeta = status => ({
+    pending: { label: 'Em análise', cls: 'pnApvPending', icon: '⏳' },
+    changes_requested: { label: 'Ajustes pedidos', cls: 'pnApvChanges', icon: '✏️' },
+    approved: { label: 'Aprovada', cls: 'pnApvApproved', icon: '✓' },
+    rejected: { label: 'Recusada', cls: 'pnApvRejected', icon: '✕' }
+  }[status] || { label: status || 'Em análise', cls: 'pnApvPending', icon: '⏳' })
+  function getAdminStoreSetting(storeName) {
+    const key = String(storeName || '').trim().toLowerCase()
+    return adminStoreSettingsMap[key] || {
+      business_name: storeName,
+      auto_approve: false,
+      client_club_enabled: false,
+      client_club_seats: 30,
+      client_club_plan_code: 'vip-30'
+    }
+  }
+  function loadAdminApprovals(silent = false) {
+    if (adminApprovalsLoading || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) return
+    adminApprovalsLoading = true
+    if (!silent && typeof pageLoader !== 'undefined') pageLoader.show('Carregando fila de aprovações…')
+    Promise.all([
+      supabaseAdapter.listAdminOfferSubmissions('all').catch(() => []),
+      supabaseAdapter.listStoreApprovalSettings().catch(() => []),
+      supabaseAdapter.listPartnerClientPlans().catch(() => [])
+    ]).then(([subs, settingsRows, plansRows]) => {
+      adminApprovalsLoading = false
+      if (!silent && typeof pageLoader !== 'undefined') pageLoader.hide()
+      adminApprovals = Array.isArray(subs) ? subs : []
+      adminApprovalsLoaded = true
+      const map = {}
+      ;(Array.isArray(settingsRows) ? settingsRows : []).forEach(r => {
+        if (r?.business_name) map[String(r.business_name).trim().toLowerCase()] = r
+      })
+      adminStoreSettingsMap = map
+      adminStoreSettingsLoaded = true
+      partnerVipPlans = Array.isArray(plansRows) ? plansRows : []
+      partnerVipPlansLoaded = true
+      render()
+    }).catch(() => {
+      adminApprovalsLoading = false
+      if (!silent && typeof pageLoader !== 'undefined') pageLoader.hide()
+    })
+  }
+  function loadBizModerationAndVip(storeName, silent = false) {
+    if (!storeName || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getAuthSession?.()) return
+    if (bizSubmissionsLoading) return
+    bizSubmissionsLoading = true
+    Promise.all([
+      supabaseAdapter.listMyOfferSubmissions(storeName).catch(() => []),
+      supabaseAdapter.getStoreApprovalSetting(storeName).catch(() => null),
+      supabaseAdapter.listPartnerClientPlans().catch(() => []),
+      supabaseAdapter.listPartnerVipClients(storeName).catch(() => [])
+    ]).then(([subs, setting, plans, vips]) => {
+      bizSubmissionsLoading = false
+      bizSubmissions = Array.isArray(subs) ? subs : []
+      bizSubmissionsLoaded = true
+      bizStoreSetting = setting || {
+        business_name: storeName,
+        auto_approve: false,
+        client_club_enabled: false,
+        client_club_seats: 30,
+        client_club_plan_code: 'vip-30'
+      }
+      partnerVipPlans = Array.isArray(plans) ? plans : []
+      partnerVipPlansLoaded = true
+      bizVipClients = Array.isArray(vips) ? vips : []
+      bizVipLoaded = true
+      if (!silent) render()
+      else if (main?.matches('.business,.admin')) render()
+    }).catch(() => { bizSubmissionsLoading = false })
+  }
+  function applyApprovedSubmissionsToCatalog(rows) {
+    if (!Array.isArray(rows) || !rows.length) return
+    let changed = false
+    rows.forEach(sub => {
+      if (!sub || sub.action_type === 'showcase') return
+      const p = sub.payload || {}
+      const storeName = sub.business_name
+      const base = offers.find(o => o.name.toLowerCase() === String(storeName || '').toLowerCase())
+      if (!base) return
+      if (sub.action_type === 'edit' && sub.offer_id) {
+        const target = offers.find(o => o.id === sub.offer_id)
+        if (target) {
+          if (p.discount !== undefined) target.discount = Math.max(1, Math.min(90, Number(p.discount) || target.discount))
+          if (p.terms !== undefined) target.terms = String(p.terms || target.terms)
+          if (p.products !== undefined) target.products = String(p.products || target.products)
+          if (p.rule !== undefined) target.rule = String(p.rule || target.rule)
+          if (p.min !== undefined) target.min = Math.max(0, Number(p.min) || 0)
+          if (p.first !== undefined) target.first = !!p.first
+          if (p.usageLimit) target.usageLimit = p.usageLimit
+          if (p.limit) target.limit = p.limit
+          if (Array.isArray(p.allowedDays) && p.allowedDays.length) target.allowedDays = [...p.allowedDays]
+          if (p.allowedStart !== undefined) target.allowedStart = p.allowedStart
+          if (p.allowedEnd !== undefined) target.allowedEnd = p.allowedEnd
+          if (p.allowGroup !== undefined) target.allowGroup = p.allowGroup !== false
+          if (p.photo) target.photo = p.photo
+          changed = true
+        }
+      } else {
+        const liveId = 'apv-' + sub.id
+        if (!offers.some(o => o.id === liveId)) {
+          offers.push({
+            id: liveId,
+            name: base.name,
+            city: base.city,
+            category: base.category,
+            type: base.type,
+            address: base.address,
+            neighborhood: base.neighborhood,
+            km: base.km,
+            openHour: base.openHour,
+            closeHour: base.closeHour,
+            description: base.description,
+            photo: p.photo || base.photo,
+            discount: Math.max(1, Math.min(90, Number(p.discount) || 10)),
+            terms: String(p.terms || 'Benefício exclusivo'),
+            products: String(p.products || 'Itens selecionados'),
+            rule: String(p.rule || 'Apresente o QR Code antes do pagamento.'),
+            min: Math.max(0, Number(p.min) || 0),
+            first: !!p.first,
+            expires: p.expires || '31/12/2027',
+            usageLimit: p.usageLimit || (p.first ? 'once' : 'monthly'),
+            allowedDays: Array.isArray(p.allowedDays) && p.allowedDays.length ? [...p.allowedDays] : [...weekDays],
+            allowedStart: p.allowedStart || '',
+            allowedEnd: p.allowedEnd || '',
+            allowGroup: p.allowGroup !== false,
+            limit: p.limit || (p.first ? 'Uma vez por associado' : 'Uma vez por mês por associado'),
+            active: true,
+            approvedLive: true
+          })
+          changed = true
+        }
+      }
+    })
+    if (changed && typeof render === 'function') render()
+  }
+  function syncApprovedSubmissionsPublic() {
+    if (approvedSubsSynced || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listApprovedOfferSubmissions) return
+    approvedSubsSynced = true
+    try {
+      const cached = JSON.parse(localStorage.getItem(approvedSubKey) || '[]')
+      if (Array.isArray(cached) && cached.length) applyApprovedSubmissionsToCatalog(cached)
+    } catch {}
+    supabaseAdapter.listApprovedOfferSubmissions().then(rows => {
+      if (Array.isArray(rows)) {
+        try { localStorage.setItem(approvedSubKey, JSON.stringify(rows.slice(0, 120))) } catch {}
+        applyApprovedSubmissionsToCatalog(rows)
+      }
+    }).catch(() => {})
+  }
+  setTimeout(syncApprovedSubmissionsPublic, 250)
   let publicCorpSite = { show_plans_on_site: false, loaded: false }
   function loadPublicCorpSite() {
     if (publicCorpSite.loaded || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.getPublicCorporateCatalog) return
@@ -1215,6 +1395,7 @@ const panelScreens = (() => {
     const storeDeals = offers.filter(o => o.name === companyName)
     const paused = st.businessStatus[company.name] === 'paused'
 
+    const storeSetting = getAdminStoreSetting(company.name)
     return `<div class="pnDetailBar">
       <button type="button" class="pnBtnGhost pnNoMargin" data-admin-close-store>← Voltar para lojas</button>
       <button type="button" class="pnBtnToggle ${paused?'isOff':'isOn'}" data-toggle-store="${escapeHTML(company.name)}">${paused?'Ativar loja':'Pausar loja'}</button>
@@ -1240,6 +1421,31 @@ const panelScreens = (() => {
         </div>
       </div>
     </section>
+    <form class="pnCard pnForm pnGovCard" id="adminStoreGovForm" data-gov-store="${escapeHTML(company.name)}">
+      <div class="pnCardHead">
+        <h2>Aprovação &amp; Módulo "Meus Clientes VIP"</h2>
+        <span class="pnPill ${storeSetting.client_club_enabled?'pnActive':'pnPaused'}">${storeSetting.client_club_enabled?`Clientes liberado (${storeSetting.client_club_seats||30} vagas)`:'🔒 Meus Clientes travado'}</span>
+      </div>
+      <div class="pnGovChecks">
+        <label class="acCheck pnGovCheck">
+          <input type="checkbox" name="auto_approve" ${storeSetting.auto_approve?'checked':''}>
+          <span><strong>Publicação direta (sem fila de aprovação)</strong><small>Se desmarcado, toda nova promoção ou alteração desta loja cai primeiro em <b>Aprovações</b> para você revisar.</small></span>
+        </label>
+        <label class="acCheck pnGovCheck">
+          <input type="checkbox" name="client_club_enabled" ${storeSetting.client_club_enabled?'checked':''}>
+          <span><strong>Liberar "Meus Clientes" (Clube VIP da loja)</strong><small>Quando ativado, a loja poderá cadastrar os próprios clientes VIP com CPF validado e código único <code>VIP-XXXXXX</code>.</small></span>
+        </label>
+      </div>
+      <div class="pnGrid2" style="margin-top:8px">
+        <label>Limite de clientes VIP nesta loja<input type="number" name="client_club_seats" min="0" max="5000" value="${Number(storeSetting.client_club_seats??30)}"></label>
+        <label>Plano vinculado
+          <select name="client_club_plan_code">
+            ${(partnerVipPlans.length?partnerVipPlans:[{code:'vip-30',name:'Plano Clientes VIP · Até 30 clientes'}]).map(pl => `<option value="${escapeHTML(pl.code)}" ${(storeSetting.client_club_plan_code||'vip-30')===pl.code?'selected':''}>${escapeHTML(pl.name)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="pnBtn pnBtnGreen">Salvar controles desta loja</button>
+    </form>
     <section class="pnCard">
       <div class="pnCardHead"><h2>Acesso do Lojista (Business)</h2><span class="pnPill pnActive">Acesso seguro</span></div>
       <p>Peça para o dono da loja criar uma conta no site (<code>#cadastro</code>) e digite o e-mail dele abaixo para liberar o acesso ao painel <strong>Business</strong>.</p>
@@ -1600,17 +1806,22 @@ const panelScreens = (() => {
   function admin() {
     const sess = getSession()
     if (!sess || sess.role !== 'admin') return roleLogin('admin')
+    if (!adminApprovalsLoaded && !adminApprovalsLoading && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+      setTimeout(() => loadAdminApprovals(true), 80)
+    }
     const st = platformConfig.state
     const companies = platformConfig.getCompanies()
     const totalRefs = st.referrals.reduce((s, r) => s + r.count, 0)
     const newLeadsCount = st.leads.filter(l => l.status === 'new').length
     const newFbCount = st.feedbacks.filter(f => f.status === 'new').length
     const activeOffers = offers.filter(o => !o.hiddenByAdmin && o.active !== false).length
+    const pendingApvCount = adminApprovals.filter(s => s.status === 'pending').length
     const navGroups = [
       {
         label: 'Operação',
         items: [
           ['stores', 'Lojas', 'grid', companies.length, ''],
+          ['approvals', 'Aprovações', 'shield', pendingApvCount || (adminApprovalsLoaded ? '0' : ''), pendingApvCount ? 'isAlert' : ''],
           ['newStore', 'Nova loja', 'tag', '', ''],
           ['leads', 'Leads', 'bell', newLeadsCount || st.leads.length, newLeadsCount ? 'isAlert' : '']
         ]
@@ -1683,6 +1894,104 @@ const panelScreens = (() => {
         <div class="pnFilterBar">${filterChips}</div>
         <div id="adminStoreGrid">${adminStoreListHtml()}</div>`
       }
+    } else if (adminTab === 'approvals') {
+      if (!adminApprovalsLoaded && !adminApprovalsLoading) setTimeout(() => loadAdminApprovals(false), 30)
+      const q = normalize(adminApprovalSearch.trim())
+      const cntPending = adminApprovals.filter(s => s.status === 'pending').length
+      const cntChanges = adminApprovals.filter(s => s.status === 'changes_requested').length
+      const cntApproved = adminApprovals.filter(s => s.status === 'approved').length
+      const cntRejected = adminApprovals.filter(s => s.status === 'rejected').length
+      const filteredSubs = adminApprovals.filter(s => {
+        if (adminApprovalFilter !== 'all' && s.status !== adminApprovalFilter) return false
+        if (!q) return true
+        const p = s.payload || {}
+        return normalize(`${s.business_name} ${p.terms||''} ${p.products||''} ${p.rule||''} ${s.submitted_by_email||''}`).includes(q)
+      })
+      const apvChips = [
+        ['pending', `Pendentes (${cntPending})`],
+        ['changes_requested', `Ajustes pedidos (${cntChanges})`],
+        ['approved', `Aprovadas (${cntApproved})`],
+        ['rejected', `Recusadas (${cntRejected})`],
+        ['all', `Todas (${adminApprovals.length})`]
+      ].map(([id, lbl]) => `<button type="button" data-apv-filter="${id}" aria-pressed="${adminApprovalFilter===id}">${lbl}</button>`).join('')
+      const fmtDays = arr => Array.isArray(arr) && arr.length ? arr.join(', ') : 'Todos os dias'
+      const diffRow = (lbl, oldVal, newVal) => {
+        const a = String(oldVal ?? '').trim()
+        const b = String(newVal ?? '').trim()
+        if (a === b) return ''
+        return `<div class="pnDiffLine"><b>${lbl}:</b> <span class="pnDiffOld">${escapeHTML(a || '—')}</span> <span class="pnDiffArr">→</span> <span class="pnDiffNew">${escapeHTML(b || '—')}</span></div>`
+      }
+      body = `<div class="pnStats">
+        <div class="pnCard pnStatCard"><small>Pendentes de revisão</small><strong style="color:${cntPending?'#b45309':'#0f172a'}">${cntPending}</strong></div>
+        <div class="pnCard pnStatCard"><small>Ajustes solicitados</small><strong>${cntChanges}</strong></div>
+        <div class="pnCard pnStatCard"><small>Aprovadas no app</small><strong class="pnGreen">${cntApproved}</strong></div>
+        <div class="pnCard pnStatCard"><small>Recusadas</small><strong>${cntRejected}</strong></div>
+      </div>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Fila de Aprovação de Promoções</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin" data-refresh-approvals>${adminApprovalsLoaded?'Atualizar fila':'Carregar fila'}</button>
+        </div>
+        <p class="pnHint">Tudo que uma loja publicar ou alterar aparece aqui antes de ir ao ar. Você pode <strong>Aprovar</strong>, <strong>Pedir ajustes</strong> (escolhendo o que o lojista deve trocar) ou <strong>Recusar</strong>.</p>
+        <div class="pnToolbar" style="margin:10px 0 12px;flex-direction:column;align-items:stretch">
+          <input type="search" id="adminApprovalSearch" placeholder="Pesquisar loja (ex.: Pizza Fogo), título ou e-mail…" value="${escapeHTML(adminApprovalSearch)}" style="width:100%">
+          <div class="pnChips" style="margin:6px 0 0">${apvChips}</div>
+        </div>
+        ${filteredSubs.length ? `<div class="pnApvList">${filteredSubs.map(sub => {
+          const p = sub.payload || {}
+          const prev = sub.previous_payload || null
+          const meta = approvalStatusMeta(sub.status)
+          const storeCfg = getAdminStoreSetting(sub.business_name)
+          const dt = sub.updated_at || sub.created_at
+          const dateStr = dt ? new Date(dt).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' }) : ''
+          const photoSrc = p.photo || offers.find(o => o.name.toLowerCase()===String(sub.business_name||'').toLowerCase())?.photo || ''
+          const isEdit = sub.action_type === 'edit' && prev
+          return `<article class="pnApvCard is-${escapeHTML(sub.status)}" data-apv-id="${escapeHTML(sub.id)}">
+            <div class="pnApvHead">
+              <div class="pnThumb pnApvThumb">${thumb(photoSrc)}</div>
+              <div class="pnGrow">
+                <div class="pnApvBadges">
+                  <span class="pnPill ${meta.cls}">${meta.icon} ${meta.label}</span>
+                  <span class="pnChip">${sub.action_type==='edit'?'Edição de promoção':'Nova promoção'}</span>
+                  ${storeCfg.auto_approve?'<span class="pnChip" style="background:#dcfce7;color:#166534">Publicação direta ON</span>':''}
+                </div>
+                <h3>${escapeHTML(sub.business_name)} · <strong>${Number(p.discount||0)}% OFF</strong> ${escapeHTML(p.terms||'')}</h3>
+                <small>Enviado por ${escapeHTML(sub.submitted_by_email||'lojista')} · ${escapeHTML(dateStr)}</small>
+              </div>
+            </div>
+            <div class="pnApvBody">
+              <div class="pnApvGrid">
+                <div><small>Produtos participantes</small><b>${escapeHTML(p.products || '—')}</b></div>
+                <div><small>Compra mínima</small><b>${Number(p.min||0)>0 ? money(Number(p.min)) : 'Sem mínimo'}</b></div>
+                <div><small>Limite por cliente</small><b>${escapeHTML(limitLabelOf(p.usageLimit, p.limit))}</b></div>
+                <div><small>Dias / horário</small><b>${escapeHTML(fmtDays(p.allowedDays))}${(p.allowedStart&&p.allowedEnd)?` · ${escapeHTML(p.allowedStart)}–${escapeHTML(p.allowedEnd)}`:''}</b></div>
+              </div>
+              <p class="pnApvRule"><strong>Regras:</strong> ${escapeHTML(p.rule || '—')}</p>
+              ${isEdit ? `<div class="pnDiffBox">
+                <strong>Alterações pedidas (Antes → Depois):</strong>
+                ${diffRow('Desconto', `${prev.discount||0}%`, `${p.discount||0}%`)}
+                ${diffRow('Benefício', prev.terms, p.terms)}
+                ${diffRow('Produtos', prev.products, p.products)}
+                ${diffRow('Regras', prev.rule, p.rule)}
+                ${diffRow('Mínimo', money(Number(prev.min||0)), money(Number(p.min||0)))}
+                ${diffRow('Dias', fmtDays(prev.allowedDays), fmtDays(p.allowedDays))}
+                ${diffRow('Horário', prev.allowedStart?`${prev.allowedStart}-${prev.allowedEnd}`:'Livre', p.allowedStart?`${p.allowedStart}-${p.allowedEnd}`:'Livre')}
+              </div>` : ''}
+              ${sub.admin_feedback || (Array.isArray(sub.feedback_tags) && sub.feedback_tags.length) ? `<div class="pnApvFeedback">
+                <strong>Último retorno enviado ao lojista:</strong>
+                ${Array.isArray(sub.feedback_tags)&&sub.feedback_tags.length?`<div class="pnChips" style="margin:6px 0">${sub.feedback_tags.map(t=>`<span class="pnChip">${escapeHTML(t)}</span>`).join('')}</div>`:''}
+                ${sub.admin_feedback?`<p>${escapeHTML(sub.admin_feedback)}</p>`:''}
+              </div>`:''}
+            </div>
+            <div class="pnApvActions">
+              ${sub.status !== 'approved' ? `<button type="button" class="pnBtn pnBtnGreen pnNoMargin" data-apv-approve="${escapeHTML(sub.id)}">✓ Aprovar e publicar</button>` : ''}
+              <button type="button" class="pnBtnGhost pnNoMargin" data-apv-request-changes="${escapeHTML(sub.id)}">✏️ Pedir ajustes</button>
+              ${sub.status !== 'rejected' ? `<button type="button" class="pnBtnDanger pnNoMargin" data-apv-reject="${escapeHTML(sub.id)}">✕ Recusar</button>` : ''}
+              <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" style="margin-left:auto" data-admin-open-store="${escapeHTML(sub.business_name)}">Abrir loja</button>
+            </div>
+          </article>`
+        }).join('')}</div>` : `<p class="pnHint">${adminApprovalsLoaded?'Nenhuma publicação encontrada neste filtro. Quando uma loja criar ou editar uma promoção, ela aparece aqui!':'Clique em "Carregar fila" para consultar as publicações.'}</p>`}
+      </section>`
     } else if (adminTab === 'members') {
       const q = normalize(adminMemberSearch.trim())
       const daysSince = iso => {
@@ -2364,6 +2673,41 @@ const panelScreens = (() => {
             </details>
           </article>`
         }).join('')}</div>` : `<p class="pnHint">${adminCorpLoaded?'Nenhuma empresa contratante cadastrada ainda. Clique em "+ Nova empresa" para criar a primeira!':'Carregando empresas contratantes…'}</p>`}
+      </section>
+      <section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Plano "Meus Clientes VIP" (para Lojistas)</h2>
+          <span class="pnPill pnActive">Módulo travado por padrão</span>
+        </div>
+        <p class="pnHint">Este é o plano exibido dentro do portal do lojista quando a aba <strong>Meus clientes</strong> está bloqueada. Você pode alterar o preço, vagas e liberar loja por loja dentro de <strong>Lojas → Abrir loja</strong>.</p>
+        ${(() => {
+          const vp = partnerVipPlans[0] || {
+            code: 'vip-30',
+            name: 'Plano Clientes VIP · Até 30 clientes',
+            price_cents: 7990,
+            included_seats: 30,
+            description: 'Presenteie seus melhores clientes com acesso ao clube Novaes Connect usando CPF validado e código único individual.',
+            features: ['Até 30 clientes VIP ativos ao mesmo tempo','Cadastro nominal com validação real de CPF','Credencial individual de uso único (VIP-XXXXXX)'],
+            visible_to_merchants: true,
+            active: true
+          }
+          return `<form class="pnForm" id="adminPartnerVipPlanForm">
+            <input type="hidden" name="code" value="${escapeHTML(vp.code||'vip-30')}">
+            <div class="pnGrid2">
+              <label>Nome do plano<input type="text" name="name" required value="${escapeHTML(vp.name||'')}"></label>
+              <label>Valor mensal (R$)<input type="number" name="price" min="0" step="0.01" value="${((vp.price_cents||0)/100).toFixed(2)}"></label>
+            </div>
+            <div class="pnGrid2">
+              <label>Vagas incluídas (clientes)<input type="number" name="included_seats" min="1" max="5000" value="${Number(vp.included_seats||30)}"></label>
+              <label style="display:flex;align-items:flex-end;padding-bottom:6px">
+                <span class="acCheck" style="margin:0"><input type="checkbox" name="visible_to_merchants" ${vp.visible_to_merchants!==false?'checked':''}> Mostrar oferta na aba travada do lojista</span>
+              </label>
+            </div>
+            <label>Descrição<textarea name="description" rows="2">${escapeHTML(vp.description||'')}</textarea></label>
+            <label>Benefícios (1 por linha)<textarea name="features" rows="3">${escapeHTML((Array.isArray(vp.features)?vp.features:[]).join('\n'))}</textarea></label>
+            <button type="submit" class="pnBtn pnBtnGreen">Salvar plano Meus Clientes VIP</button>
+          </form>`
+        })()}
       </section>`
     } else if (adminTab === 'settings') {
       const heroUrl = platformConfig.resolvePhoto(st.heroPhoto)
@@ -2430,7 +2774,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">NOVAESWEB · ADMIN</span>
-            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='members'?'Associados':adminTab==='corporate'?'Planos e Contas Empresariais':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':adminTab==='push'?'Push e Avisos':'Planos e Banner'}</h1>
+            <h1>${adminTab==='stores'?'Controle das Lojas':adminTab==='approvals'?'Aprovações de Promoções':adminTab==='members'?'Associados':adminTab==='corporate'?'Planos e Contas Empresariais':adminTab==='bizAccounts'?'Acessos Business':adminTab==='leads'?'Leads de Empresas':adminTab==='feedback'?'Feedbacks Privados':adminTab==='newStore'?'Nova Loja':adminTab==='finance'?'Financeiro':adminTab==='referrals'?'Indicações':adminTab==='lgpd'?'LGPD e Auditoria':adminTab==='push'?'Push e Avisos':'Planos e Banner'}</h1>
           </div>
           <button type="button" class="pnBack pnMobileOnly" data-panel-logout="login-admin">Sair</button>
         </div>
@@ -2752,12 +3096,20 @@ const panelScreens = (() => {
       </ol>
       ${activeDeals.length?'':`<button type="button" class="pnBtn pnNoMargin" data-biz-tab="new">Criar primeira promoção</button>`}
     </section>`
+    if (store && !bizSubmissionsLoaded && !bizSubmissionsLoading && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.getAuthSession?.()) {
+      setTimeout(() => loadBizModerationAndVip(store.name, false), 40)
+    }
+    const bizPendingCnt = bizSubmissions.filter(s => s.status === 'pending' || s.status === 'changes_requested').length
+    const bizChangesCnt = bizSubmissions.filter(s => s.status === 'changes_requested').length
+    const bizVipOn = !!bizStoreSetting?.client_club_enabled
+    const bizVipMax = Number(bizStoreSetting?.client_club_seats || 0)
     const bizNavGroups = [
       {
         label: 'Minha Loja',
         items: [
-          ['offers', 'Promoções', 'tag', storeDeals.length],
+          ['offers', 'Promoções', 'tag', bizChangesCnt ? `${bizChangesCnt}!` : storeDeals.length],
           ['new', 'Nova promoção', 'gift', ''],
+          ['vipClients', 'Meus clientes', 'users', bizVipOn ? `${bizVipClients.length}/${bizVipMax}` : '🔒'],
           ['showcase', 'Vitrine', 'home', '']
         ]
       },
@@ -2799,7 +3151,39 @@ const panelScreens = (() => {
         <label class="acCheck"><input type="checkbox" name="sponsored" ${preview.sponsored?'checked':''}> Simular destaque patrocinado sem cobrança</label>
         <button class="pnBtn">Salvar e visualizar prévia</button></form>`
     } else if (bizTab === 'offers' && store) {
-      body = `<section class="pnCard pnHeroStore">
+      const reviewBanner = bizStoreSetting?.auto_approve
+        ? `<div class="pnHint pnHintGreen">✓ <strong>Publicação direta ativa:</strong> suas promoções e alterações são publicadas diretamente no app.</div>`
+        : `<div class="pnHint">🛡️ <strong>Revisão ativa:</strong> ao criar ou editar uma promoção, ela vai para análise da NovaesWeb e entra no ar assim que aprovada.</div>`
+      const subsHtml = bizSubmissions.length ? `<section class="pnCard">
+        <div class="pnCardHead">
+          <h2>Enviadas para revisão (${bizSubmissions.length})</h2>
+          <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-biz-refresh-subs>Atualizar</button>
+        </div>
+        <div class="pnApvList">${bizSubmissions.slice(0, 12).map(sub => {
+          const p = sub.payload || {}
+          const meta = approvalStatusMeta(sub.status)
+          const needsFix = sub.status === 'changes_requested' || sub.status === 'rejected'
+          return `<article class="pnApvCard is-${escapeHTML(sub.status)}">
+            <div class="pnApvHead">
+              <div class="pnGrow">
+                <div class="pnApvBadges">
+                  <span class="pnPill ${meta.cls}">${meta.icon} ${meta.label}</span>
+                  <span class="pnChip">${sub.action_type==='edit'?'Alteração':'Nova promoção'}</span>
+                </div>
+                <h3><strong>${Number(p.discount||0)}% OFF</strong> · ${escapeHTML(p.terms||'')}</h3>
+                <small>Atualizado em ${new Date(sub.updated_at||sub.created_at).toLocaleString('pt-BR', { dateStyle:'short', timeStyle:'short' })}</small>
+              </div>
+              ${needsFix ? `<button type="button" class="pnBtn pnNoMargin pnBtnXs" data-biz-resubmit="${escapeHTML(sub.id)}">Corrigir e reenviar</button>` : ''}
+            </div>
+            ${(sub.admin_feedback || (Array.isArray(sub.feedback_tags)&&sub.feedback_tags.length)) ? `<div class="pnApvFeedback">
+              <strong>Retorno da NovaesWeb:</strong>
+              ${Array.isArray(sub.feedback_tags)&&sub.feedback_tags.length?`<div class="pnChips" style="margin:6px 0">${sub.feedback_tags.map(t=>`<span class="pnChip">${escapeHTML(t)}</span>`).join('')}</div>`:''}
+              ${sub.admin_feedback?`<p>${escapeHTML(sub.admin_feedback)}</p>`:''}
+            </div>`:''}
+          </article>`
+        }).join('')}</div>
+      </section>` : ''
+      body = reviewBanner + subsHtml + `<section class="pnCard pnHeroStore">
         <div class="pnThumb pnThumbXl">${thumb(store.photo)}</div>
         <div class="pnGrow">
           <h2>${escapeHTML(store.name)}</h2>
@@ -2854,26 +3238,36 @@ const panelScreens = (() => {
           </div>
           <label class="acCheck"><input type="checkbox" name="allowGroup" ${d.allowGroup===false?'':'checked'}> Permitir em grupo na mesa (cada pessoa mostra seu próprio QR Code)</label>
           <label class="acCheck"><input type="checkbox" name="first" ${d.first?'checked':''}> Válido apenas na primeira compra</label>
-          <button class="pnBtn" type="submit">Salvar alterações</button>
+          <button class="pnBtn" type="submit">${bizStoreSetting?.auto_approve?'Salvar alterações':'Enviar alteração para aprovação'}</button>
         </form>`
       }).join('')
     } else if (bizTab === 'new' && store) {
+      const resub = bizResubmitSubId ? bizSubmissions.find(s => s.id === bizResubmitSubId) : null
+      const rp = resub?.payload || {}
       body = `<form class="pnCard pnForm" id="bizNewOffer">
-        <h2>Nova promoção em ${escapeHTML(store.name)}</h2>
+        ${resub ? `<div class="pnApvFeedback" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>✏️ Corrigindo promoção para reenvio</strong>
+            <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-biz-cancel-resubmit>Cancelar edição</button>
+          </div>
+          ${Array.isArray(resub.feedback_tags)&&resub.feedback_tags.length?`<div class="pnChips" style="margin:6px 0">${resub.feedback_tags.map(t=>`<span class="pnChip">${escapeHTML(t)}</span>`).join('')}</div>`:''}
+          ${resub.admin_feedback?`<p>${escapeHTML(resub.admin_feedback)}</p>`:''}
+        </div>` : ''}
+        <h2>${resub ? 'Corrigir e reenviar promoção' : `Nova promoção em ${escapeHTML(store.name)}`}</h2>
         <div class="pnGrid2">
-          <label>Desconto (%)<input type="number" name="discount" min="1" max="90" value="20" required></label>
-          <label>Compra mínima (R$)<input type="number" name="min" min="0" step="0.01" value="0"></label>
+          <label>Desconto (%)<input type="number" name="discount" min="1" max="90" value="${Number(rp.discount||20)}" required></label>
+          <label>Compra mínima (R$)<input type="number" name="min" min="0" step="0.01" value="${Number(rp.min||0)}"></label>
         </div>
-        <label>Texto do benefício<input type="text" name="terms" placeholder="Ex.: no combo família" required></label>
-        <label>Produtos participantes<input type="text" name="products" placeholder="Ex.: Pizzas grandes e bebida"></label>
-        <label>Regras<textarea name="rule" rows="2" placeholder="Ex.: Válido de terça a quinta."></textarea></label>
+        <label>Texto do benefício<input type="text" name="terms" value="${escapeHTML(rp.terms||'')}" placeholder="Ex.: no combo família" required></label>
+        <label>Produtos participantes<input type="text" name="products" value="${escapeHTML(rp.products||'')}" placeholder="Ex.: Pizzas grandes e bebida"></label>
+        <label>Regras<textarea name="rule" rows="2" placeholder="Ex.: Válido de terça a quinta.">${escapeHTML(rp.rule||'')}</textarea></label>
         <div class="pnGrid2">
-          <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${k==='once'?'selected':''}>${lbl}</option>`).join('')}</select></label>
+          <label>Limite por cliente<select name="usageLimit">${limitOptions.map(([k,lbl]) => `<option value="${k}" ${(rp.usageLimit||'once')===k?'selected':''}>${lbl}</option>`).join('')}</select></label>
           <label>Horário do cupom (opcional)
             <div class="pnHourRange">
-              <input type="time" name="allowedStart">
+              <input type="time" name="allowedStart" value="${escapeHTML(rp.allowedStart||'')}">
               <span>até</span>
-              <input type="time" name="allowedEnd">
+              <input type="time" name="allowedEnd" value="${escapeHTML(rp.allowedEnd||'')}">
             </div>
           </label>
         </div>
@@ -2881,14 +3275,98 @@ const panelScreens = (() => {
         <div class="pnCatChips">
           ${weekDays.map(day => `<button type="button" class="pnCatChip" data-new-day="${day}" aria-pressed="${newOfferDays.includes(day)}">${day}</button>`).join('')}
         </div>
-        <label class="acCheck"><input type="checkbox" name="allowGroup" checked> Permitir em grupo na mesa (cada pessoa mostra seu próprio QR Code)</label>
+        <label class="acCheck"><input type="checkbox" name="allowGroup" ${rp.allowGroup===false?'':'checked'}> Permitir em grupo na mesa (cada pessoa mostra seu próprio QR Code)</label>
         <div class="pnImgRowInline">
-          <label>Imagem<select name="photo">${assetOptions(store.photo)}</select></label>
+          <label>Imagem<select name="photo">${assetOptions(rp.photo || store.photo)}</select></label>
           <label class="pnUploadBtn">Enviar foto<input type="file" accept="image/*" id="bizNewPhotoFile"></label>
         </div>
-        <label class="acCheck"><input type="checkbox" name="first"> Apenas na primeira compra</label>
-        <button class="pnBtn" type="submit">Publicar promoção</button>
+        <label class="acCheck"><input type="checkbox" name="first" ${rp.first?'checked':''}> Apenas na primeira compra</label>
+        <button class="pnBtn" type="submit">${bizStoreSetting?.auto_approve ? 'Publicar promoção agora' : (resub ? 'Reenviar para aprovação' : 'Enviar para aprovação')}</button>
       </form>`
+    } else if (bizTab === 'vipClients' && store) {
+      const vp = partnerVipPlans[0] || {
+        code: 'vip-30',
+        name: 'Plano Clientes VIP · Até 30 clientes',
+        price_cents: 7990,
+        included_seats: 30,
+        description: 'Presenteie seus melhores clientes com acesso ao clube Novaes Connect usando CPF validado e código único individual.',
+        features: [
+          'Até 30 clientes VIP ativos ao mesmo tempo',
+          'Cadastro nominal com validação real de CPF',
+          'Credencial individual de uso único (VIP-XXXXXX) por cliente',
+          'Troca e desligamento em 1 clique com liberação imediata da vaga'
+        ],
+        visible_to_merchants: true
+      }
+      if (!bizVipOn) {
+        const waMsg = encodeURIComponent(`Olá! Sou da loja *${store.name}* no Novaes Connect Business e gostaria de ativar o módulo *Meus Clientes VIP* (${vp.name}).`)
+        body = `<section class="pnVipLockedCard">
+          <div class="pnVipLockBadge">🔒 MÓDULO BLOQUEADO · SOB LIBERAÇÃO</div>
+          <h2>Ofereça o clube Novaes Connect aos seus melhores clientes!</h2>
+          <p>${escapeHTML(vp.description)}</p>
+          ${vp.visible_to_merchants !== false ? `<div class="pnVipPlanBox">
+            <div class="pnVipPlanHead">
+              <div>
+                <strong>${escapeHTML(vp.name)}</strong>
+                <small>Até ${Number(vp.included_seats||30)} clientes VIP simultâneos</small>
+              </div>
+              <div class="pnVipPrice">${money((vp.price_cents||0)/100)}<span>/mês</span></div>
+            </div>
+            <ul class="pnCorpPlanPerks">
+              ${(Array.isArray(vp.features)?vp.features:[]).map(f => `<li>${escapeHTML(f)}</li>`).join('')}
+            </ul>
+          </div>` : ''}
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">
+            <a class="pnBtn pnBtnGreen pnNoMargin" href="https://wa.me/?text=${waMsg}" target="_blank" rel="noopener noreferrer">Solicitar ativação com a NovaesWeb</a>
+            <button type="button" class="pnBtnGhost pnNoMargin" data-biz-refresh-subs>Verificar se já foi liberado</button>
+          </div>
+          <small class="pnHint" style="display:block;margin-top:14px;margin-bottom:0">Assim que a NovaesWeb liberar este módulo para <strong>${escapeHTML(store.name)}</strong>, você poderá cadastrar seus clientes com CPF e código individual aqui mesmo.</small>
+        </section>`
+      } else {
+        const used = bizVipClients.length
+        const pct = bizVipMax > 0 ? Math.min(100, Math.round((used / bizVipMax) * 100)) : 100
+        body = `<div class="pnStats">
+          <div class="pnCard pnStatCard"><small>Clientes VIP ativos/pendentes</small><strong class="pnGreen">${used} / ${bizVipMax}</strong></div>
+          <div class="pnCard pnStatCard"><small>Vagas livres</small><strong>${Math.max(0, bizVipMax - used)}</strong></div>
+          <div class="pnCard pnStatCard"><small>Ocupação</small><strong>${pct}%</strong></div>
+        </div>
+        <div class="pnSeatBar" style="margin-bottom:14px"><i style="width:${pct}%"></i></div>
+        <div class="pnSplit2">
+          <form class="pnCard pnForm pnNoMargin" id="bizAddVipForm">
+            <div class="pnCardHead"><h2>Cadastrar cliente VIP</h2><span class="pnPill pnActive">CPF validado</span></div>
+            <p class="pnHint">O cliente recebe uma credencial única (<code>VIP-XXXXXX</code>). Se o e-mail já tiver conta no app, a vaga ativa automaticamente.</p>
+            <label>Nome completo *<input type="text" name="full_name" required minlength="3" placeholder="Ex.: Maria Oliveira"></label>
+            <div class="pnGrid2">
+              <label>CPF *<input type="text" name="cpf" required maxlength="14" data-cpf-mask placeholder="000.000.000-00"></label>
+              <label>WhatsApp<input type="tel" name="phone" maxlength="20" placeholder="(51) 99999-9999"></label>
+            </div>
+            <label>E-mail do cliente *<input type="email" name="email" required placeholder="cliente@email.com"></label>
+            <label>Observação (opcional)<input type="text" name="note" maxlength="100" placeholder="Ex.: Cliente fiel desde 2024"></label>
+            <button type="submit" class="pnBtn pnBtnGreen" ${used>=bizVipMax?'disabled':''}>${used>=bizVipMax?'Limite de vagas atingido':'Gerar vaga VIP nominal'}</button>
+          </form>
+          <section class="pnCard pnNoMargin">
+            <div class="pnCardHead">
+              <h2>Lista de Clientes VIP (${used})</h2>
+              <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-biz-refresh-subs>Atualizar</button>
+            </div>
+            ${bizVipClients.length ? `<div class="pnVipList">${bizVipClients.map(c => {
+              const isAct = c.status === 'active'
+              const masked = String(c.cpf||'').length===11 ? `***.${c.cpf.slice(3,6)}.${c.cpf.slice(6,9)}-**` : ''
+              return `<div class="pnVipRow">
+                <div class="pnGrow">
+                  <strong>${escapeHTML(c.full_name)}</strong>
+                  <span class="pnPill ${isAct?'pnActive':'pnLeadContact'}" style="margin-left:6px">${isAct?'✓ Ativo':`⏳ ${escapeHTML(c.invite_code)}`}</span>
+                  <small>${masked ? `CPF: ${masked} · ` : ''}${escapeHTML(c.email)}${c.note?` · ${escapeHTML(c.note)}`:''}</small>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  ${!isAct ? `<button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-copy-text="${escapeHTML(c.invite_code)}">Copiar código</button>` : ''}
+                  <button type="button" class="pnBtnDanger pnBtnXs pnNoMargin" data-biz-rm-vip="${escapeHTML(c.id)}" data-vip-name="${escapeHTML(c.full_name)}">Remover</button>
+                </div>
+              </div>`
+            }).join('')}</div>` : `<p class="pnHint">Nenhum cliente VIP cadastrado ainda. Use o formulário ao lado para adicionar o primeiro!</p>`}
+          </section>
+        </div>`
+      }
     } else if (bizTab === 'metrics' && store) {
       if(metricsOwner!==bizStore+'|'+sess.email){bizMetricsLoaded=false;bizMetricsItems=[]}
       const since=Date.now()-metricsDays*86400000
@@ -3020,7 +3498,7 @@ const panelScreens = (() => {
         <div class="pnHead">
           <div>
             <span class="pnEyebrow">BUSINESS · LOJISTA</span>
-            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':'Validar Cupom'}</h1>
+            <h1>${bizTab==='offers'?'Minhas Promoções':bizTab==='new'?'Nova Promoção':bizTab==='vipClients'?'Meus Clientes VIP':bizTab==='metrics'?'Resultados':bizTab==='feedback'?'Sugestões':bizTab==='rules'?'Regras da Parceria':bizTab==='showcase'?'Vitrine':'Validar Cupom'}</h1>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
             ${bizCorpData ? `<button type="button" class="cpModeSwitch" data-switch-portal-mode="corporate">🏢 Painel Empresarial</button>` : ''}
@@ -3222,6 +3700,7 @@ const panelScreens = (() => {
       if (atab === adminTab && !adminSelectedStore) return
       const adminTitles = {
         stores: ['Abrindo Lojas', 'Carregando estabelecimentos parceiros…'],
+        approvals: ['Aprovações', 'Carregando fila de revisão das lojas…'],
         newStore: ['Nova Loja', 'Abrindo formulário de cadastro…'],
         leads: ['Leads de Empresas', 'Carregando solicitações comerciais…'],
         members: ['Associados', 'Carregando lista de clientes…'],
@@ -3246,6 +3725,7 @@ const panelScreens = (() => {
       const bizTitles = {
         offers: ['Minhas Promoções', 'Carregando ofertas da sua loja…'],
         new: ['Nova Promoção', 'Abrindo editor de oferta…'],
+        vipClients: ['Meus Clientes VIP', 'Verificando status e vagas do módulo…'],
         showcase: ['Vitrine da Loja', 'Carregando prévia pública…'],
         validate: ['Validar Cupom', 'Preparando leitor de código…'],
         metrics: ['Resultados', 'Carregando vendas validadas…'],
@@ -3356,8 +3836,106 @@ const panelScreens = (() => {
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
+    const apvFilter = e.target.closest('[data-apv-filter]')?.dataset.apvFilter
+    if (apvFilter) { adminApprovalFilter = apvFilter; render(); return }
+    if (e.target.closest('[data-refresh-approvals]')) { loadAdminApprovals(false); return }
+    const apvApprove = e.target.closest('[data-apv-approve]')?.dataset.apvApprove
+    if (apvApprove) {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Aprovando e publicando…')
+      supabaseAdapter.reviewOfferSubmission(apvApprove, {
+        status: 'approved',
+        admin_feedback: 'Aprovada e publicada no Novaes Connect!',
+        feedback_tags: []
+      }).then(row => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        const idx = adminApprovals.findIndex(s => s.id === apvApprove)
+        if (idx >= 0 && row) adminApprovals[idx] = row
+        if (row) applyApprovedSubmissionsToCatalog([row])
+        adminSuccessFx({ title: 'Promoção aprovada e publicada!', subtitle: `${row?.business_name || 'A loja'} já está no ar para os clientes.` })
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível aprovar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
+    const apvReq = e.target.closest('[data-apv-request-changes]')?.dataset.apvRequestChanges
+    const apvRej = e.target.closest('[data-apv-reject]')?.dataset.apvReject
+    if (apvReq || apvRej) {
+      const targetId = apvReq || apvRej
+      const sub = adminApprovals.find(s => s.id === targetId)
+      const isReq = !!apvReq
+      notice(isReq ? 'Pedir ajustes ao lojista' : 'Recusar publicação', `
+        <p style="margin-bottom:10px">Loja: <strong>${escapeHTML(sub?.business_name || '')}</strong> · ${Number(sub?.payload?.discount||0)}% OFF ${escapeHTML(sub?.payload?.terms||'')}</p>
+        <form id="apvReviewForm" class="pnForm" style="margin:0;text-align:left">
+          <input type="hidden" name="subId" value="${escapeHTML(targetId)}">
+          <input type="hidden" name="decision" value="${isReq?'changes_requested':'rejected'}">
+          ${isReq ? `<label style="margin-top:0">Marque o que o lojista deve ajustar:</label>
+            <div class="pnTagChecks">
+              ${approvalTagPresets.map(t => `<label class="pnTagCheck"><input type="checkbox" name="tags" value="${escapeHTML(t)}"> <span>${escapeHTML(t)}</span></label>`).join('')}
+            </div>` : ''}
+          <label>${isReq ? 'Mensagem para o lojista *' : 'Motivo da recusa *'}
+            <textarea name="feedback" rows="3" required minlength="5" placeholder="${isReq ? 'Ex.: A foto está escura e falta informar se vale no delivery.' : 'Ex.: Desconto fora da política do clube.'}"></textarea>
+          </label>
+          <button type="submit" class="pnBtn ${isReq?'':'pnBtnDanger'} pnBtnWide" style="margin-top:12px">${isReq ? 'Enviar pedido de ajuste' : 'Confirmar recusa'}</button>
+        </form>`)
+      return
+    }
+    if (e.target.closest('[data-biz-refresh-subs]')) {
+      if (bizStore) {
+        bizSubmissionsLoaded = false
+        bizSubmissionsLoading = false
+        loadBizModerationAndVip(bizStore, false)
+      }
+      return
+    }
+    const bizResub = e.target.closest('[data-biz-resubmit]')?.dataset.bizResubmit
+    if (bizResub) {
+      const sub = bizSubmissions.find(s => s.id === bizResub)
+      if (sub) {
+        bizResubmitSubId = sub.id
+        bizResubmitOfferId = sub.offer_id || ''
+        newOfferDays = Array.isArray(sub.payload?.allowedDays) && sub.payload.allowedDays.length ? [...sub.payload.allowedDays] : [...weekDays]
+        bizTab = 'new'
+        render()
+      }
+      return
+    }
+    if (e.target.closest('[data-biz-cancel-resubmit]')) {
+      bizResubmitSubId = ''
+      bizResubmitOfferId = ''
+      newOfferDays = [...weekDays]
+      render()
+      return
+    }
+    const rmVipBtn = e.target.closest('[data-biz-rm-vip]')
+    if (rmVipBtn) {
+      const vipId = rmVipBtn.dataset.bizRmVip
+      const vipName = rmVipBtn.dataset.vipName || 'este cliente'
+      if (!confirm(`Remover ${vipName} e liberar a vaga VIP?`)) return
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Liberando vaga VIP…')
+      supabaseAdapter.removePartnerVipClient(vipId).then(() => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        bizVipClients = bizVipClients.filter(c => c.id !== vipId)
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível remover', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
     const openStore = e.target.closest('[data-admin-open-store]')?.dataset.adminOpenStore
     if (openStore) { adminSelectedStore = openStore; render(); return }
+    const openStoreEl = e.target.closest('[data-admin-open-store]')
+    if (openStoreEl && !adminStoreSettingsLoaded) setTimeout(() => loadAdminApprovals(true), 40)
+    if (e.target.matches('#adminApprovalSearch')) {
+      adminApprovalSearch = e.target.value
+      const pos = e.target.selectionStart
+      render()
+      const el = document.getElementById('adminApprovalSearch')
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos) } catch {} }
+      return
+    }
     if (e.target.closest('[data-admin-close-store]')) { adminSelectedStore = ''; render(); return }
     const toggleOffer = e.target.closest('[data-toggle-offer]')?.dataset.toggleOffer
     if (toggleOffer) {
@@ -4766,10 +5344,114 @@ const panelScreens = (() => {
       } else {
         notice('Nome já cadastrado', '<p>Já existe uma loja com esse nome.</p>')
       }
-    } else if (form.dataset.bizEdit) {
+    } else if (form.id === 'adminStoreGovForm') {
       e.preventDefault()
+      const storeName = form.dataset.govStore
+      const payload = {
+        business_name: storeName,
+        auto_approve: !!form.elements.auto_approve?.checked,
+        client_club_enabled: !!form.elements.client_club_enabled?.checked,
+        client_club_seats: Number(form.elements.client_club_seats?.value ?? 30) || 0,
+        client_club_plan_code: form.elements.client_club_plan_code?.value || 'vip-30'
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando controles da loja…')
+      supabaseAdapter.saveStoreApprovalSetting(payload).then(row => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        adminStoreSettingsMap[String(storeName||'').trim().toLowerCase()] = row || payload
+        adminStoreSettingsLoaded = true
+        adminSuccessFx({ title: 'Controles salvos!', subtitle: payload.client_club_enabled ? `Meus Clientes VIP liberado (${payload.client_club_seats} vagas).` : 'Configurações de revisão atualizadas.' })
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível salvar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
+    if (form.id === 'adminPartnerVipPlanForm') {
+      e.preventDefault()
+      const payload = {
+        code: form.elements.code.value || 'vip-30',
+        name: form.elements.name.value.trim(),
+        price_cents: Math.round((Number(form.elements.price.value) || 0) * 100),
+        included_seats: Number(form.elements.included_seats.value) || 30,
+        description: form.elements.description.value.trim(),
+        features: String(form.elements.features.value || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean),
+        visible_to_merchants: !!form.elements.visible_to_merchants?.checked,
+        active: true
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando plano Meus Clientes VIP…')
+      supabaseAdapter.savePartnerClientPlan(payload).then(row => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        partnerVipPlans = [row || payload]
+        adminSuccessFx({ title: 'Plano Meus Clientes VIP salvo!', subtitle: 'Já aparece atualizado dentro do painel dos lojistas.' })
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível salvar o plano', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
+    if (form.id === 'apvReviewForm') {
+      e.preventDefault()
+      const subId = form.elements.subId.value
+      const decision = form.elements.decision.value
+      const feedback = form.elements.feedback.value.trim()
+      const tags = [...form.querySelectorAll('input[name="tags"]:checked')].map(el => el.value)
+      if (dialog.open) dialog.close()
+      if (typeof pageLoader !== 'undefined') pageLoader.show(decision==='rejected'?'Registrando recusa…':'Enviando pedido de ajustes…')
+      supabaseAdapter.reviewOfferSubmission(subId, { status: decision, admin_feedback: feedback, feedback_tags: tags })
+        .then(row => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          const idx = adminApprovals.findIndex(s => s.id === subId)
+          if (idx >= 0 && row) adminApprovals[idx] = row
+          adminSuccessFx({
+            title: decision === 'rejected' ? 'Publicação recusada' : 'Pedido de ajuste enviado!',
+            subtitle: 'O lojista já vê seu retorno dentro do portal Parceiros.'
+          })
+          render()
+        }).catch(err => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível enviar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+        })
+      return
+    }
+    if (form.id === 'bizAddVipForm') {
+      e.preventDefault()
+      if (!bizStore) return
+      const cpfVal = form.elements.cpf.value.trim()
+      if (!isValidCpfJs(cpfVal)) {
+        notice('CPF inválido', '<p>Confira os 11 dígitos do CPF do cliente.</p>')
+        return
+      }
+      const payload = {
+        store_name: bizStore,
+        full_name: form.elements.full_name.value.trim(),
+        cpf: cpfVal,
+        email: form.elements.email.value.trim().toLowerCase(),
+        phone: form.elements.phone.value.trim(),
+        note: form.elements.note.value.trim()
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Cadastrando cliente VIP…')
+      supabaseAdapter.addPartnerVipClient(payload).then(res => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        form.reset()
+        loadBizModerationAndVip(bizStore, false)
+        const isAct = res?.status === 'active'
+        notice(isAct ? 'Cliente VIP ativado! 🎉' : 'Vaga VIP criada! 🎟️', isAct
+          ? `<p><strong>${escapeHTML(payload.full_name)}</strong> já tinha conta no app e foi ativado automaticamente (${res.seats_used}/${res.max_seats} vagas).</p>`
+          : `<p>Envie este código individual para <strong>${escapeHTML(payload.full_name)}</strong>:</p><p style="font-size:20px;font-weight:900;letter-spacing:1px;text-align:center;margin:10px 0">${escapeHTML(res?.invite_code || '')}</p><p style="font-size:12.5px;color:#5f5470">Uso único vinculado ao CPF informado (${res.seats_used}/${res.max_seats} vagas ocupadas).</p>`)
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível cadastrar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
+      return
+    }
+    if (form.dataset.bizEdit) {
+      e.preventDefault()
+      const offerId = form.dataset.bizEdit
+      const curOffer = offers.find(o => o.id === offerId)
       const usageLimit = form.elements.usageLimit?.value || 'monthly'
-      platformConfig.updateOfferByOwner(form.dataset.bizEdit, {
+      const editPayload = {
         discount: Math.max(1, Math.min(90, Number(form.elements.discount.value) || 10)),
         min: Math.max(0, Number(form.elements.min.value) || 0),
         terms: form.elements.terms.value.trim(),
@@ -4777,22 +5459,60 @@ const panelScreens = (() => {
         rule: form.elements.rule.value.trim(),
         usageLimit,
         limit: limitLabelOf(usageLimit),
+        allowedDays: Array.isArray(curOffer?.allowedDays) && curOffer.allowedDays.length ? [...curOffer.allowedDays] : [...weekDays],
         allowedStart: form.elements.allowedStart?.value || '',
         allowedEnd: form.elements.allowedEnd?.value || '',
         allowGroup: form.elements.allowGroup ? form.elements.allowGroup.checked : true,
-        first: form.elements.first.checked
+        first: form.elements.first.checked,
+        photo: curOffer?.photo || ''
+      }
+      const prevPayload = curOffer ? {
+        discount: curOffer.discount,
+        min: curOffer.min || 0,
+        terms: curOffer.terms,
+        products: curOffer.products,
+        rule: curOffer.rule,
+        usageLimit: inferLimitCode(curOffer),
+        allowedDays: curOffer.allowedDays || [...weekDays],
+        allowedStart: curOffer.allowedStart || '',
+        allowedEnd: curOffer.allowedEnd || ''
+      } : null
+      if (bizStoreSetting?.auto_approve || !supabaseAdapter?.getAuthSession?.()) {
+        platformConfig.updateOfferByOwner(offerId, editPayload)
+        if (bizStoreSetting?.auto_approve && supabaseAdapter?.getAuthSession?.()) {
+          supabaseAdapter.submitOfferForApproval({
+            business_name: bizStore, offer_id: offerId, action_type: 'edit', payload: editPayload, previous_payload: prevPayload
+          }).then(r => { if (r) supabaseAdapter.reviewOfferSubmission(r.id, { status: 'approved', admin_feedback: 'Auto-aprovada (publicação direta)' }).catch(() => {}) }).catch(() => {})
+        }
+        notice('Alterações salvas!', '<p>Publicação direta ativa — as mudanças já estão atualizadas.</p>')
+        render()
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Enviando alteração para revisão…')
+      supabaseAdapter.submitOfferForApproval({
+        business_name: bizStore,
+        offer_id: offerId,
+        action_type: 'edit',
+        payload: editPayload,
+        previous_payload: prevPayload
+      }).then(row => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (row) bizSubmissions.unshift(row)
+        notice('Alteração enviada para aprovação! ⏳', `<p>Sua edição de <strong>${escapeHTML(bizStore)}</strong> foi enviada para análise da <strong>NovaesWeb</strong>. Assim que aprovada, ela entra no ar automaticamente.</p>`)
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível enviar', `<p>${escapeHTML(safeUiError(err))}</p>`)
       })
-      notice('Promoção atualizada', '<p>As alterações, limites, dias e horários já aparecem na prévia local.</p>')
-      render()
     } else if (form.id === 'bizNewOffer') {
       e.preventDefault()
       const usageLimit = form.elements.usageLimit?.value || 'once'
-      const created = platformConfig.addOfferByOwner(bizStore, {
-        discount: form.elements.discount.value,
-        min: form.elements.min.value,
-        terms: form.elements.terms.value,
-        products: form.elements.products.value,
-        rule: form.elements.rule.value,
+      const newPayload = {
+        discount: Math.max(1, Math.min(90, Number(form.elements.discount.value) || 20)),
+        min: Math.max(0, Number(form.elements.min.value) || 0),
+        terms: form.elements.terms.value.trim(),
+        products: form.elements.products.value.trim() || 'Itens selecionados',
+        rule: form.elements.rule.value.trim() || 'Apresente o QR Code antes do pagamento.',
         usageLimit,
         limit: limitLabelOf(usageLimit),
         allowedDays: [...newOfferDays],
@@ -4801,14 +5521,50 @@ const panelScreens = (() => {
         allowGroup: form.elements.allowGroup ? form.elements.allowGroup.checked : true,
         photo: pendingNewOfferPhoto || form.elements.photo.value,
         first: form.elements.first.checked
-      })
-      pendingNewOfferPhoto = ''
-      newOfferDays = [...weekDays]
-      if (created) {
-        bizTab = 'offers'
-        notice('Promoção salva na prévia', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} está ativa neste navegador.</p>`)
-        render()
       }
+      const isResub = !!bizResubmitSubId
+      const resubId = bizResubmitSubId
+      const autoOn = !!bizStoreSetting?.auto_approve
+      if (!supabaseAdapter?.getAuthSession?.() || autoOn) {
+        const created = platformConfig.addOfferByOwner(bizStore, newPayload)
+        if (autoOn && supabaseAdapter?.getAuthSession?.()) {
+          supabaseAdapter.submitOfferForApproval({
+            business_name: bizStore, action_type: 'new', payload: newPayload
+          }).then(r => { if (r) supabaseAdapter.reviewOfferSubmission(r.id, { status: 'approved', admin_feedback: 'Auto-aprovada (publicação direta)' }).catch(() => {}) }).catch(() => {})
+        }
+        pendingNewOfferPhoto = ''
+        newOfferDays = [...weekDays]
+        bizResubmitSubId = ''
+        bizResubmitOfferId = ''
+        if (created) {
+          bizTab = 'offers'
+          notice('Promoção publicada! 🎉', `<p><strong>${created.discount}% OFF</strong> — ${escapeHTML(created.terms)} já está ativa.</p>`)
+          render()
+        }
+        return
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show(isResub ? 'Reenviando para revisão…' : 'Enviando para aprovação…')
+      const req = isResub
+        ? supabaseAdapter.resubmitOfferForApproval(resubId, newPayload)
+        : supabaseAdapter.submitOfferForApproval({ business_name: bizStore, action_type: 'new', payload: newPayload })
+      req.then(row => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        pendingNewOfferPhoto = ''
+        newOfferDays = [...weekDays]
+        bizResubmitSubId = ''
+        bizResubmitOfferId = ''
+        if (row) {
+          const i = bizSubmissions.findIndex(s => s.id === row.id)
+          if (i >= 0) bizSubmissions[i] = row
+          else bizSubmissions.unshift(row)
+        }
+        bizTab = 'offers'
+        notice(isResub ? 'Reenviada para aprovação! ⏳' : 'Enviada para aprovação! ⏳', `<p>A equipe <strong>NovaesWeb</strong> recebeu <strong>${escapeHTML(bizStore)} · ${newPayload.discount}% OFF ${escapeHTML(newPayload.terms)}</strong> na fila de <strong>Aprovações</strong>. Você acompanha o status (e eventuais ajustes pedidos) na aba <strong>Promoções</strong>.</p>`)
+        render()
+      }).catch(err => {
+        if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        notice('Não foi possível enviar', `<p>${escapeHTML(safeUiError(err))}</p>`)
+      })
     } else if (form.id === 'bizValidateForm') {
       e.preventDefault()
       const cleanCode = String(form.elements.code.value || '').replace(/\D/g, '')
