@@ -1610,39 +1610,39 @@ const panelScreens = (() => {
       {
         label: 'Operação',
         items: [
-          ['stores', `Lojas (${companies.length})`, 'grid'],
-          ['newStore', 'Nova loja', 'tag'],
-          ['leads', newLeadsCount ? `Leads (${newLeadsCount})` : `Leads (${st.leads.length})`, 'bell']
+          ['stores', 'Lojas', 'grid', companies.length, ''],
+          ['newStore', 'Nova loja', 'tag', '', ''],
+          ['leads', 'Leads', 'bell', newLeadsCount || st.leads.length, newLeadsCount ? 'isAlert' : '']
         ]
       },
       {
         label: 'Pessoas & Empresas',
         items: [
-          ['members', adminMembersLoaded ? `Associados (${adminMembers.length})` : 'Associados', 'users'],
-          ['corporate', adminCorpLoaded ? `Empresarial (${adminCorpCompanies.length})` : 'Empresarial', 'users'],
-          ['bizAccounts', 'Acessos Business', 'users']
+          ['members', 'Associados', 'users', adminMembersLoaded ? adminMembers.length : '', ''],
+          ['corporate', 'Empresarial', 'users', adminCorpLoaded ? adminCorpCompanies.length : '', ''],
+          ['bizAccounts', 'Acessos Business', 'users', bizAccountsLoaded ? bizAccounts.length : '', '']
         ]
       },
       {
         label: 'Financeiro',
         isFinance: true,
         items: [
-          ['finance', 'Financeiro', 'wallet'],
-          ['referrals', `Indicações (${totalRefs})`, 'gift']
+          ['finance', 'Financeiro', 'wallet', '', 'isGreen'],
+          ['referrals', 'Indicações', 'gift', totalRefs || '', '']
         ]
       },
       {
         label: 'Comunicação & Segurança',
         items: [
-          ['push', 'Push / Avisos', 'bell'],
-          ['feedback', newFbCount ? `Feedbacks (${newFbCount})` : `Feedbacks (${st.feedbacks.length})`, 'heart'],
-          ['lgpd', 'LGPD & Auditoria', 'shield']
+          ['push', 'Push / Avisos', 'bell', pushStatus.vapid_configured ? 'ON' : '', pushStatus.vapid_configured ? 'isGreen' : ''],
+          ['feedback', 'Feedbacks', 'heart', newFbCount || st.feedbacks.length, newFbCount ? 'isAlert' : ''],
+          ['lgpd', 'LGPD & Auditoria', 'shield', '', '']
         ]
       },
       {
         label: 'Configurações',
         items: [
-          ['settings', 'Planos e banner', 'gift']
+          ['settings', 'Planos e banner', 'gift', '', '']
         ]
       }
     ]
@@ -1650,12 +1650,12 @@ const panelScreens = (() => {
     const groupedNavHtml = navGroups.map(g => `
       <div class="pnNavGroup${g.isFinance ? ' isFinance' : ''}">
         <span class="pnNavGroupLabel">${g.label}${g.label === 'Comunicação & Segurança' && pushStatus.vapid_configured ? '<i class="pnNavDotOk" title="Web Push / VAPID ativo"></i>' : ''}</span>
-        ${g.items.map(([id, label, sym]) =>
-          `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}</span></button>`
+        ${g.items.map(([id, label, sym, badge, badgeCls]) =>
+          `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span class="pnNavTxt">${label}</span>${badge!==''&&badge!==undefined?`<b class="pnNavCount ${badgeCls||''}">${badge}</b>`:''}</button>`
         ).join('')}
       </div>`).join('')
-    const tabsHtml = navItems.map(([id,label,sym]) =>
-      `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
+    const tabsHtml = navItems.map(([id, label, sym, badge]) =>
+      `<button type="button" data-admin-tab="${id}" aria-pressed="${adminTab===id}">${icon(sym)}<span>${label}${badge!==''&&badge!==undefined?` (${badge})`:''}</span></button>`).join('')
 
     let body = ''
     if (adminTab === 'stores') {
@@ -2481,13 +2481,31 @@ const panelScreens = (() => {
     const isExpired = comp.current_period_end ? new Date(comp.current_period_end) <= new Date() : false
     const isActive = comp.status === 'active' && !isExpired
 
-    const navItems = [['overview', 'Visão Geral', 'grid']]
-    if (canManageEmp) navItems.push(['employees', `Funcionários (${seatsUsed}/${maxSeats})`, 'users'])
-    if (canViewPlan) navItems.push(['plan', 'Meu Plano', 'wallet'])
+    const corpNavGroups = [
+      {
+        label: 'Gestão',
+        items: [
+          ['overview', 'Visão Geral', 'grid', ''],
+          ...(canManageEmp ? [['employees', 'Funcionários', 'users', `${seatsUsed}/${maxSeats}`]] : [])
+        ]
+      },
+      ...(canViewPlan ? [{
+        label: 'Conta',
+        items: [['plan', 'Meu Plano', 'wallet', '']]
+      }] : [])
+    ]
+    const navItems = corpNavGroups.flatMap(g => g.items)
     if (!navItems.some(([id]) => id === corpTab)) corpTab = 'overview'
 
-    const tabsHtml = navItems.map(([id, label, sym]) =>
-      `<button type="button" data-corp-tab="${id}" aria-pressed="${corpTab===id}">${icon(sym)}<span>${label}</span></button>`
+    const groupedCorpNavHtml = corpNavGroups.map(g => `
+      <div class="pnNavGroup">
+        <span class="pnNavGroupLabel">${g.label}</span>
+        ${g.items.map(([id, label, sym, badge]) =>
+          `<button type="button" data-corp-tab="${id}" aria-pressed="${corpTab===id}">${icon(sym)}<span class="pnNavTxt">${label}</span>${badge?`<b class="pnNavCount">${badge}</b>`:''}</button>`
+        ).join('')}
+      </div>`).join('')
+    const tabsHtml = navItems.map(([id, label, sym, badge]) =>
+      `<button type="button" data-corp-tab="${id}" aria-pressed="${corpTab===id}">${icon(sym)}<span>${label}${badge?` (${badge})`:''}</span></button>`
     ).join('')
 
     const heroHtml = `<section class="cpHero">
@@ -2662,7 +2680,7 @@ const panelScreens = (() => {
     return `<div class="pnShell">
       <aside class="pnSide pnSideBiz">
         <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Empresarial</strong><small>${escapeHTML(comp.company_name)}</small></div></div>
-        <div class="pnSideNav" role="navigation" aria-label="Menu Empresarial">${tabsHtml}</div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Empresarial">${groupedCorpNavHtml}</div>
         ${canSwitchToStore ? `<button type="button" class="cpModeSwitch" style="margin:8px 12px" data-switch-portal-mode="merchant">🏪 Ir para Minha Loja</button>` : ''}
         <button type="button" class="pnSideLogout" data-panel-logout="login-business">${icon('back')}<span>Sair</span></button>
       </aside>
@@ -2734,17 +2752,39 @@ const panelScreens = (() => {
       </ol>
       ${activeDeals.length?'':`<button type="button" class="pnBtn pnNoMargin" data-biz-tab="new">Criar primeira promoção</button>`}
     </section>`
-    const navItems = [
-      ['offers',`Promoções (${storeDeals.length})`,'tag'],
-      ['new','Nova promoção','gift'],
-      ['showcase','Vitrine','home'],
-      ['metrics','Resultados','wallet'],
-      ['validate','Validar cupom','qr'],
-      ['feedback','Sugestões','heart'],
-      ['rules','Regras','tag']
+    const bizNavGroups = [
+      {
+        label: 'Minha Loja',
+        items: [
+          ['offers', 'Promoções', 'tag', storeDeals.length],
+          ['new', 'Nova promoção', 'gift', ''],
+          ['showcase', 'Vitrine', 'home', '']
+        ]
+      },
+      {
+        label: 'Operação',
+        items: [
+          ['validate', 'Validar cupom', 'qr', ''],
+          ['metrics', 'Resultados', 'wallet', '']
+        ]
+      },
+      {
+        label: 'Suporte',
+        items: [
+          ['feedback', 'Sugestões', 'heart', ''],
+          ['rules', 'Regras', 'tag', '']
+        ]
+      }
     ]
-    const tabsHtml = navItems.map(([id,label,sym]) =>
-      `<button type="button" data-biz-tab="${id}" aria-pressed="${bizTab===id}">${icon(sym)}<span>${label}</span></button>`).join('')
+    const groupedBizNavHtml = bizNavGroups.map(g => `
+      <div class="pnNavGroup">
+        <span class="pnNavGroupLabel">${g.label}</span>
+        ${g.items.map(([id, label, sym, badge]) =>
+          `<button type="button" data-biz-tab="${id}" aria-pressed="${bizTab===id}">${icon(sym)}<span class="pnNavTxt">${label}</span>${badge!==''&&badge!==undefined?`<b class="pnNavCount">${badge}</b>`:''}</button>`
+        ).join('')}
+      </div>`).join('')
+    const tabsHtml = bizNavGroups.flatMap(g => g.items).map(([id, label, sym, badge]) =>
+      `<button type="button" data-biz-tab="${id}" aria-pressed="${bizTab===id}">${icon(sym)}<span>${label}${badge!==''&&badge!==undefined?` (${badge})`:''}</span></button>`).join('')
 
     let body = ''
     if (bizTab==='showcase' && store){
@@ -2973,7 +3013,7 @@ const panelScreens = (() => {
     return `<div class="pnShell">
       <aside class="pnSide pnSideBiz">
         <div class="pnSideBrand"><img src="assets/logo-pin.png" alt=""><div><strong>Business</strong><small>${escapeHTML(store?.name||'Loja')}${store?.name&&typeof getStoreCode==='function'?' · #'+getStoreCode(store.name):''}</small></div></div>
-        <div class="pnSideNav" role="navigation" aria-label="Menu Business">${tabsHtml}</div>
+        <div class="pnSideNav" role="navigation" aria-label="Menu Business">${groupedBizNavHtml}</div>
         <button type="button" class="pnSideLogout" data-panel-logout="login-business">${icon('back')}<span>Sair</span></button>
       </aside>
       <div class="pnMain">
@@ -3178,11 +3218,60 @@ const panelScreens = (() => {
     if (e.target.closest('[data-admin-view-toggle]')) { adminView = adminView === 'list' ? 'grid' : 'list'; render(); return }
     if (e.target.closest('[data-admin-more]')) { adminLimit += 20; render(); return }
     const atab = e.target.closest('[data-admin-tab]')?.dataset.adminTab
-    if (atab) { adminTab = atab; adminSelectedStore = ''; render(); return }
+    if (atab) {
+      if (atab === adminTab && !adminSelectedStore) return
+      const adminTitles = {
+        stores: ['Abrindo Lojas', 'Carregando estabelecimentos parceiros…'],
+        newStore: ['Nova Loja', 'Abrindo formulário de cadastro…'],
+        leads: ['Leads de Empresas', 'Carregando solicitações comerciais…'],
+        members: ['Associados', 'Carregando lista de clientes…'],
+        corporate: ['Módulo Empresarial', 'Sincronizando empresas e vagas…'],
+        bizAccounts: ['Acessos Business', 'Carregando logins do portal parceiros…'],
+        finance: ['Financeiro', 'Carregando resumo financeiro e pagamentos…'],
+        referrals: ['Indicações', 'Carregando regras e convites…'],
+        push: ['Push / Avisos', 'Verificando status VAPID e histórico…'],
+        feedback: ['Feedbacks Privados', 'Carregando mensagens dos lojistas…'],
+        lgpd: ['LGPD & Auditoria', 'Carregando protocolos e logs…'],
+        settings: ['Planos e Banner', 'Abrindo configurações da plataforma…']
+      }
+      const [ttl, sub] = adminTitles[atab] || ['Carregando página…', 'Aguarde um instante…']
+      adminTab = atab; adminSelectedStore = ''
+      if (typeof pageLoader !== 'undefined' && pageLoader.transition) pageLoader.transition(ttl, sub, render, 240)
+      else render()
+      return
+    }
     const btab = e.target.closest('[data-biz-tab]')?.dataset.bizTab
-    if (btab) { bizTab = btab; render(); return }
+    if (btab) {
+      if (btab === bizTab) return
+      const bizTitles = {
+        offers: ['Minhas Promoções', 'Carregando ofertas da sua loja…'],
+        new: ['Nova Promoção', 'Abrindo editor de oferta…'],
+        showcase: ['Vitrine da Loja', 'Carregando prévia pública…'],
+        validate: ['Validar Cupom', 'Preparando leitor de código…'],
+        metrics: ['Resultados', 'Carregando vendas validadas…'],
+        feedback: ['Sugestões', 'Abrindo canal privado NovaesWeb…'],
+        rules: ['Regras da Parceria', 'Carregando termos da parceria…']
+      }
+      const [ttl, sub] = bizTitles[btab] || ['Carregando…', 'Aguarde um instante…']
+      bizTab = btab
+      if (typeof pageLoader !== 'undefined' && pageLoader.transition) pageLoader.transition(ttl, sub, render, 220)
+      else render()
+      return
+    }
     const ctab = e.target.closest('[data-corp-tab]')?.dataset.corpTab
-    if (ctab) { corpTab = ctab; render(); return }
+    if (ctab) {
+      if (ctab === corpTab) return
+      const corpTitles = {
+        overview: ['Visão Geral', 'Carregando resumo das vagas…'],
+        employees: ['Funcionários por CPF', 'Carregando equipe e credenciais…'],
+        plan: ['Meu Plano Empresarial', 'Sincronizando dados do pacote…']
+      }
+      const [ttl, sub] = corpTitles[ctab] || ['Carregando…', 'Aguarde um instante…']
+      corpTab = ctab
+      if (typeof pageLoader !== 'undefined' && pageLoader.transition) pageLoader.transition(ttl, sub, render, 220)
+      else render()
+      return
+    }
     const switchMode = e.target.closest('[data-switch-portal-mode]')?.dataset.switchPortalMode
     if (switchMode) { bizPortalMode = switchMode; render(); return }
     const bizCreateType = e.target.closest('[data-biz-create-type]')?.dataset.bizCreateType
@@ -4555,18 +4644,19 @@ const panelScreens = (() => {
           return
         }
         authFx.play('submit')
-        if (typeof pageLoader !== 'undefined') pageLoader.show('Entrando…')
+        if (typeof pageLoader !== 'undefined') pageLoader.show(role === 'admin' ? 'Validando acesso Admin…' : 'Validando seu acesso…', 'Conectando com segurança ao servidor…')
         supabaseAdapter.signIn(email, password)
           .then(async auth => {
             const roles = await supabaseAdapter.getUserRoles(auth?.user?.id).catch(() => [])
-            if (typeof pageLoader !== 'undefined') pageLoader.hide()
             if (!roles.includes(role)) {
+              if (typeof pageLoader !== 'undefined') pageLoader.hide()
               await supabaseAdapter.signOut()
               authFx.play('error')
               authFx.flashCard(form, 'isShake')
               showPanelLoginError(form, 'Esta conta não tem permissão para este portal.')
               return
             }
+            if (typeof pageLoader !== 'undefined') pageLoader.show(role === 'admin' ? 'Abrindo Painel Admin…' : 'Abrindo seu painel…', 'Sincronizando seus dados…')
             let resolvedStore = store || auth?.user?.user_metadata?.store_name || ''
             let accountType = 'merchant'
             if (role === 'business' && auth?.user?.id) {
@@ -4592,7 +4682,10 @@ const panelScreens = (() => {
             authFx.play('success')
             authFx.flashCard(form, 'isSuccess')
             form.reset()
-            setTimeout(() => navigate(role === 'admin' ? '#admin' : '#business'), 260)
+            setTimeout(() => {
+              navigate(role === 'admin' ? '#admin' : '#business')
+              if (typeof pageLoader !== 'undefined') pageLoader.hide(280)
+            }, 220)
           })
           .catch(err => {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()

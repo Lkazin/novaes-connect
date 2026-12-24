@@ -216,18 +216,51 @@ function openWelcome(){
   dialog.querySelector('h2#title').hidden = true
   dialog.querySelector('form').hidden = true
 }
-const pageLoader = {
-  show(text='Carregando…'){
-    const el=document.getElementById('appLoader')
-    const txt=document.getElementById('appLoaderText')
-    if(txt) txt.textContent=text
-    if(el) el.hidden=false
-  },
-  hide(){
-    const el=document.getElementById('appLoader')
-    if(el) el.hidden=true
+const pageLoader = (() => {
+  let hideTimer = null
+  let seq = 0
+  function show(title = 'Carregando…', subtitle = '') {
+    clearTimeout(hideTimer)
+    const el = document.getElementById('appLoader')
+    if (!el) return
+    const portal = document.documentElement.dataset.portal || 'cliente'
+    const eye = document.getElementById('appLoaderEyebrow')
+    const ttl = document.getElementById('appLoaderTitle')
+    const sub = document.getElementById('appLoaderText')
+    if (eye) eye.textContent = portal === 'admin' ? 'NOVAESWEB · ADMIN' : portal === 'business' ? 'PORTAL PARCEIROS & EMPRESARIAL' : 'NOVAES CONNECT'
+    if (ttl) ttl.textContent = title
+    if (sub) {
+      sub.textContent = subtitle || (portal === 'admin' ? 'Preparando o painel administrativo…' : 'Preparando sua página…')
+    }
+    el.classList.remove('isHiding')
+    el.hidden = false
   }
-}
+  function hide(delay = 0) {
+    const el = document.getElementById('appLoader')
+    if (!el || el.hidden) return
+    clearTimeout(hideTimer)
+    const doHide = () => {
+      el.classList.add('isHiding')
+      hideTimer = setTimeout(() => {
+        el.hidden = true
+        el.classList.remove('isHiding')
+      }, 170)
+    }
+    if (delay > 0) hideTimer = setTimeout(doHide, delay)
+    else doHide()
+  }
+  function transition(title, subtitle, fn, minMs = 260) {
+    const mySeq = ++seq
+    show(title, subtitle)
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        if (typeof fn === 'function') fn()
+        setTimeout(() => { if (mySeq === seq) hide() }, minMs)
+      }, 45)
+    })
+  }
+  return { show, hide, transition }
+})()
 function cookieAccepted(){
   try { return localStorage.getItem('novaes.cookieOk')==='1' } catch { return false }
 }

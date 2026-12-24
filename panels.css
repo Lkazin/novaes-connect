@@ -968,8 +968,97 @@ main.admin .pnWarn{color:#b45309!important}
   50%{transform:translateX(6px)}
   75%{transform:translateX(-4px)}
 }
-@media(prefers-reduced-motion:reduce){
-  .admFxBanner,.admFxCheck,.admFxCheck path,.admFxSpark,.admJustCreated,.pushStatusDot::before{animation:none!important}
+/* =========================================================================
+   v91 — Página de Carregamento Completa (Logins + Troca de Páginas)
+   & Sidebars Organizadas (Admin, Business e Empresarial/RH)
+   ========================================================================= */
+.appLoader{
+  position:fixed;inset:0;z-index:9990;
+  display:grid;place-items:center;padding:24px;
+  background:radial-gradient(circle at 50% 25%,rgba(239,229,255,.94),rgba(255,255,255,.97) 62%);
+  backdrop-filter:blur(10px);
+  opacity:1;transition:opacity .18s ease
 }
+.appLoader.isHiding{opacity:0;pointer-events:none}
+.appLoader[hidden]{display:none}
+.appLoaderCard{
+  width:min(360px,100%);
+  background:#fff;border:1px solid #e6dff2;border-radius:24px;
+  padding:34px 28px 30px;display:grid;justify-items:center;gap:10px;text-align:center;
+  box-shadow:0 24px 60px rgba(34,12,68,.12);
+  animation:admLoadCardIn .22s cubic-bezier(.16,1,.3,1)
+}
+@keyframes admLoadCardIn{from{opacity:.5;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.appLoaderLogo{position:relative;width:72px;height:72px;display:grid;place-items:center;margin-bottom:4px}
+.appLoaderRing{
+  position:absolute;inset:0;border-radius:50%;
+  border:3px solid #ede5fa;border-top-color:#7900ff;border-right-color:#c6008e;
+  animation:admSpin .85s linear infinite
+}
+@keyframes admSpin{to{transform:rotate(360deg)}}
+.appLoaderLogo img{width:40px;height:40px;object-fit:contain;animation:pulseLogo 1.4s ease-in-out infinite}
+.appLoaderEyebrow{
+  font-size:10.5px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;
+  color:#7900ff;background:#f3ecff;padding:4px 10px;border-radius:999px
+}
+.appLoaderTitle{font-size:18px;font-weight:850;color:#191129;letter-spacing:-.02em;line-height:1.2}
+.appLoaderSub{font-size:13.5px;font-weight:500;color:#625575;line-height:1.4}
+.appLoaderBar{width:190px!important;height:5px!important;margin-top:8px}
+
+/* Tema executivo limpo para o carregador do Painel Admin */
+html[data-portal="admin"] .appLoader{
+  background:radial-gradient(circle at 50% 25%,#eef2f7 0%,#f8fafc 60%)
+}
+html[data-portal="admin"] .appLoaderCard{
+  border-color:#e2e8f0;box-shadow:0 20px 50px rgba(15,23,42,.08)
+}
+html[data-portal="admin"] .appLoaderRing{
+  border-color:#e2e8f0;border-top-color:#0f172a;border-right-color:#059669
+}
+html[data-portal="admin"] .appLoaderEyebrow{
+  background:#f0fdf4;color:#047857;border:1px solid #bbf7d0
+}
+html[data-portal="admin"] .appLoaderTitle{color:#0f172a}
+html[data-portal="admin"] .appLoaderSub{color:#475569}
+html[data-portal="admin"] .appLoaderBar{background:#e2e8f0}
+html[data-portal="admin"] .appLoaderBar i{background:linear-gradient(90deg,#0f172a,#059669)}
+
+/* Sidebar organizada com grupos e contadores alinhados à direita (todos os painéis) */
+.pnSide{
+  max-height:calc(100dvh - 40px);
+  overflow-y:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#cbd5e1 transparent
+}
+.pnSide::-webkit-scrollbar{width:5px}
+.pnSide::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px}
+.pnSideNav{display:flex;flex-direction:column;gap:12px}
+.pnSideNav button{
+  display:flex;align-items:center;justify-content:flex-start;gap:10px;
+  width:100%;padding:9px 10px;border-radius:10px;
+  text-align:left;white-space:nowrap
+}
+.pnNavTxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pnNavCount{
+  margin-left:auto;padding:2px 8px;border-radius:999px;
+  font-size:11px;font-weight:800;line-height:1.35;
+  background:#eef2f7;color:#475569;flex:none
+}
+.pnNavCount.isAlert{background:#fef3c7;color:#92400e}
+.pnNavCount.isGreen{background:#dcfce7;color:#166534}
+.pnSideNav button[aria-pressed=true] .pnNavCount{
+  background:rgba(255,255,255,.18);color:#fff
+}
+.pnSideBiz .pnNavGroup + .pnNavGroup{border-top-color:#efe7f9}
+.pnSideBiz .pnNavCount{background:#f3ecff;color:#5c0099}
+main.admin .pnSide{padding:16px 12px;gap:10px}
+main.admin .pnSideNav{gap:10px}
+main.admin .pnNavGroup{gap:3px}
+main.admin .pnNavGroup + .pnNavGroup{padding-top:10px}
+main.admin .pnNavGroup.isFinance{padding:9px 8px 8px;margin:2px 0}
+@media(prefers-reduced-motion:reduce){
+  .appLoader,.appLoaderCard,.appLoaderRing,.appLoaderLogo img{animation:none!important;transition:none!important}
+}
+
 
 
