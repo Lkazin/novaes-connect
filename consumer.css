@@ -212,10 +212,15 @@ nav a[href="#qr"] svg{
 .country{color:var(--purple);font-weight:700}
 button:active,.card:active{transform:scale(.98)}
 dialog::backdrop{background:rgba(25,17,41,.42);backdrop-filter:blur(4px)}
-dialog{max-height:90dvh;color:var(--ink);border-radius:22px;box-shadow:0 20px 50px rgba(25,17,41,.2)}
-dialog .places{max-height:28dvh}
+dialog{max-height:92dvh;overflow-y:auto;color:var(--ink);border-radius:22px;box-shadow:0 20px 50px rgba(25,17,41,.2)}
+dialog .places{max-height:22dvh}
 dialog .country{color:var(--purple)}
-dialog .citySearch input{border:1px solid #d9d0e8;box-shadow:none}
+dialog .citySearch input{border:1px solid #d9d0e8;box-shadow:none;min-width:0}
+@media(max-width:480px){
+  dialog{padding:18px 16px;border-radius:18px}
+  dialog h2{font-size:19px}
+  dialog form{margin-top:12px}
+}
 .avisos .panel h3{color:var(--ink)}
 .avisos .panel .cta{margin-top:8px;font-weight:700}
 @media(max-width:900px){
@@ -342,20 +347,28 @@ nav a[href="#qr"]:hover svg{transform:scale(1.07)}
 .sfLinks a:hover{color:var(--purple)}
 .sfBottom{margin-top:10px;padding-top:8px;border-top:1px solid #f0eaf7;font-size:11.5px;color:#857996;text-align:center}
 .cookieBar{
-  position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:30;
-  display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;
+  position:fixed;left:12px;right:12px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:30;
+  display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;
   background:#fff;border:1px solid #e4d8f5;box-shadow:0 12px 28px rgba(34,12,68,.16)
 }
-.cookieBar p{margin:0;font-size:13px;line-height:1.45;color:#4d4260;flex:1}
+.cookieBar p{margin:0;font-size:12.5px;line-height:1.4;color:#4d4260;flex:1;min-width:0}
 .cookieBar a{color:#7900ff;font-weight:700;text-decoration:underline}
-.cookieOk{flex:none;min-height:40px;padding:8px 14px;border-radius:12px;background:linear-gradient(110deg,#7900ff,#d4007a);color:#fff;font-weight:800}
+.cookieOk{flex:none;min-height:36px;padding:7px 14px;border-radius:10px;background:linear-gradient(110deg,#7900ff,#d4007a);color:#fff;font-weight:800;font-size:12.5px}
+html[data-portal="admin"] .cookieBar,
+html[data-portal="business"] .cookieBar{
+  left:auto;right:20px;bottom:18px;max-width:min(520px,calc(100vw - 290px));
+}
 .helpBody .helpItem{border:1px solid #ece5f6;border-radius:14px;padding:12px 14px;margin:10px 0;background:#faf8fd}
 .helpBody .helpItem summary{cursor:pointer;font-weight:800;color:#2b1f3f}
 .helpBody .helpItem p{margin:8px 0 0}
 .helpLinks{margin-top:16px}
 .helpLinks a{color:#7900ff;font-weight:700}
 @media (max-width:640px){
-  .cookieBar{flex-direction:column;align-items:stretch}
+  .cookieBar{gap:10px;padding:10px 12px;left:10px;right:10px;bottom:calc(70px + env(safe-area-inset-bottom))}
+  .cookieBar p{font-size:11.5px;line-height:1.35}
+  .cookieOk{min-height:34px;padding:6px 12px;font-size:12px}
+  html[data-portal="admin"] .cookieBar,
+  html[data-portal="business"] .cookieBar{left:10px;right:10px;bottom:14px;max-width:none}
 }
 /* Enhanced Loading Screen + Reusable App Loader */
 .splash{

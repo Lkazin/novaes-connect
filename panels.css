@@ -85,11 +85,13 @@
   border:1px solid #d9d0e8;border-radius:12px;color:#191129;font:inherit;font-size:15px;line-height:1.35
 }
 .pnForm select,.pnStoreSwitch select,.pnCompactImg select,.pnInlineSelect,.pnLeadSelect,.pnAuthForm select{
-  appearance:none!important;-webkit-appearance:none!important;-moz-appearance:none!important;padding-right:34px!important;
+  appearance:none!important;-webkit-appearance:none!important;-moz-appearance:none!important;padding-right:36px!important;
+  min-width:0;max-width:100%;overflow:hidden;
   overflow-wrap:normal;word-break:normal;white-space:nowrap;text-overflow:ellipsis;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c0099' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 11px center
 }
+.pnSplit2>*,.pnForm label{min-width:0}
 .pnForm textarea{min-height:84px;resize:vertical}
 .pnGrid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .pnBtn,.pnBtnGhost,.pnBtnDanger{
@@ -1051,11 +1053,13 @@ html[data-portal="admin"] .appLoaderBar i{background:linear-gradient(90deg,#0f17
 }
 .pnSideBiz .pnNavGroup + .pnNavGroup{border-top-color:#efe7f9}
 .pnSideBiz .pnNavCount{background:#f3ecff;color:#5c0099}
-main.admin .pnSide{padding:16px 12px;gap:10px}
-main.admin .pnSideNav{gap:10px}
-main.admin .pnNavGroup{gap:3px}
-main.admin .pnNavGroup + .pnNavGroup{padding-top:10px}
-main.admin .pnNavGroup.isFinance{padding:9px 8px 8px;margin:2px 0}
+main.admin .pnSide{padding:14px 12px 16px;gap:8px;max-height:calc(100dvh - 32px)}
+main.admin .pnSideNav{gap:8px}
+main.admin .pnNavGroup{gap:2px}
+main.admin .pnNavGroup + .pnNavGroup{padding-top:8px}
+main.admin .pnNavGroup.isFinance{padding:8px 8px 7px;margin:2px 0}
+main.admin .pnSideNav button{padding:7.5px 10px}
+main.admin .pnSide .pnSideLogout{margin-top:4px;padding:9px 10px;border-radius:10px}
 @media(prefers-reduced-motion:reduce){
   .appLoader,.appLoaderCard,.appLoaderRing,.appLoaderLogo img{animation:none!important;transition:none!important}
 }

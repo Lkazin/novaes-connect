@@ -2380,8 +2380,8 @@ const panelScreens = (() => {
           </label>
           <label>Cupons grátis antes de cobrar
             <select name="freeLimit">
-              <option value="0" ${st.freeCouponsLimit===0?'selected':''}>0 — Somente após pagamento confirmado</option>
-              <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — 1º cupom grátis (trava WhatsApp + e-mail + aparelho)</option>
+              <option value="0" ${st.freeCouponsLimit===0?'selected':''}>0 — Só após pagamento</option>
+              <option value="1" ${st.freeCouponsLimit===1?'selected':''}>1 — 1º cupom grátis (antifraude)</option>
             </select>
           </label>
           <div class="pnGrid2">

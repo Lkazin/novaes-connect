@@ -66,7 +66,7 @@ function chooseCity() {
   notice('Ative sua localização',`<p>Precisamos da sua localização para saber onde você está e puxar as lojas e os bairros da região. Você também pode buscar Canoas, Sapucaia, Porto Alegre ou qualquer outro lugar.</p>
     <button class="nearbyBtn locAskBtn" data-action="gps">${icon('pin')} Ativar localização</button>
     <small id="gpsStatus" role="status">A localização fica só no aparelho, para achar a cidade e os bairros perto de você.</small>
-    <div class="citySearch"><input autofocus aria-label="Cidade, bairro ou lugar" type="search" placeholder="Buscar cidade, bairro ou lugar">
+    <div class="citySearch"><input autofocus aria-label="Cidade, bairro ou lugar" type="search" placeholder="Buscar cidade ou bairro">
     <select aria-label="Estado"><option value="">UF</option>${states.map(uf=>`<option>${uf}</option>`).join('')}</select></div>
     <label class="district">Bairro ${districtSelect()}</label>
     <button class="country" data-place="-1">${icon('pin')} Todos os lugares</button>

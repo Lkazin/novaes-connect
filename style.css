@@ -42,7 +42,7 @@ input::placeholder{color:#393349;font-size:15px}
 .photo{position:relative;overflow:hidden;aspect-ratio:1.65;border-radius:12px;container-type:size}
 .photo img{width:100%;height:100%;object-fit:cover}
 /* Recorte visual do açaí na foto central da referência fornecida. */
-.acai{position:absolute;left:50%;top:50%;transform:translate(-41.34%,-65.58%);width:max(915cqw,1270cqh);aspect-ratio:1.5;background:url(assets/reference.png) center / 100% auto}
+.acai{position:absolute;left:50%;top:50%;transform:translate(-41.34%,-65.58%);width:max(915cqw,1270cqh);aspect-ratio:1.5;background:url(assets/reference.jpg) center / 100% auto}
 .photo strong{position:absolute;right:6px;bottom:7px;color:white;background:linear-gradient(115deg,#fd1437,#ae005f);border-radius:9px;padding:5px 9px;font-size:clamp(13px,3.7vw,18px);font-weight:800}
 .copy{padding:10px 11px;display:flex;flex-direction:column;align-items:flex-start;flex:1}
 h3{font-size:clamp(14px,3.75vw,19px)}
