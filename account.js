@@ -640,7 +640,7 @@ const accountScreens = (() => {
     if (signed) {
       return wrap('Ativar Benefício Empresarial', `<form class="acPanel acForm" id="activateEmpLoggedForm" autocomplete="off">
         ${logo(false)}
-        <span class="empInviteBadge">CREDENTIAL NOMINAL · USO ÚNICO</span>
+        <span class="empInviteBadge">CREDENCIAL NOMINAL · USO ÚNICO</span>
         <p>Você está conectado como <strong>${escapeHTML(memberEmail)}</strong>. Informe seu <strong>CPF</strong> e o <strong>Código Individual</strong> enviado pelo RH da sua empresa:</p>
         <p class="acAuthError" id="empActError" hidden role="alert"></p>
         <label>Seu CPF (cadastrado pelo RH) *

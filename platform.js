@@ -2436,7 +2436,7 @@ const panelScreens = (() => {
           </form>
 
           ${canBulkImport && !locked ? `<details class="pnCard pnBulkBox" style="margin-top:14px">
-            <summary style="cursor:pointer;font-weight:800;color:#4f00a8">📋 Importar vários funcionários em lista (${seatsLeft} vaga${seatsLeft===1?'':'s'} disponível${seatsLeft===1?'':'is'})</summary>
+            <summary style="cursor:pointer;font-weight:800;color:#4f00a8">📋 Importar vários funcionários em lista (${seatsLeft} vaga${seatsLeft===1?'':'s'} ${seatsLeft===1?'disponível':'disponíveis'})</summary>
             <form class="pnForm" id="corpPortalBulkEmpForm" style="margin-top:12px">
               <p class="pnHint" style="margin:0">Cole <strong>1 funcionário por linha</strong> no formato: <code>Nome Completo; CPF; E-mail; WhatsApp (opcional)</code>. Aceita ponto e vírgula, vírgula ou colunas copiadas do Excel.</p>
               <textarea name="bulkLines" rows="5" required placeholder="Maria Oliveira; 123.456.789-09; maria@empresa.com; 51999998888&#10;Pedro Santos; 987.654.321-00; pedro@empresa.com"></textarea>
