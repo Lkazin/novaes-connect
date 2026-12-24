@@ -785,6 +785,33 @@ const panelScreens = (() => {
     approved: { label: 'Aprovada', cls: 'pnApvApproved', icon: '✓' },
     rejected: { label: 'Recusada', cls: 'pnApvRejected', icon: '✕' }
   }[status] || { label: status || 'Em análise', cls: 'pnApvPending', icon: '⏳' })
+  const calcVipMonthly = (seats, plan = null) => {
+    const vp = plan || partnerVipPlans[0] || { price_cents: 7990, included_seats: 30 }
+    const baseSeats = Math.max(1, Number(vp.included_seats) || 30)
+    const unitCents = Math.max(0, Math.round((Number(vp.price_cents) || 0) / baseSeats))
+    const qty = Math.max(0, Number(seats) || 0)
+    return {
+      qty,
+      unitCents,
+      totalCents: qty * unitCents,
+      unitLabel: money(unitCents / 100),
+      totalLabel: money((qty * unitCents) / 100)
+    }
+  }
+  const calcCorpMonthly = (comp) => {
+    const maxSeats = Math.max(0, Number(comp?.max_seats) || 0)
+    const matchingPlan = adminCorpPlans.find(p => p.id === comp?.plan_id) || adminCorpPlans[0]
+    const monthlyBase = Number(comp?.monthly_price_cents) || Number(matchingPlan?.price_cents) || 0
+    const unitCents = Number(comp?.price_per_seat_cents) || (matchingPlan && Number(matchingPlan.seat_limit) > 0 ? Math.round(Number(matchingPlan.price_cents || 0) / Number(matchingPlan.seat_limit)) : (maxSeats > 0 && monthlyBase > 0 ? Math.round(monthlyBase / maxSeats) : 990))
+    const totalCents = monthlyBase > 0 ? monthlyBase : (maxSeats * unitCents)
+    return {
+      maxSeats,
+      unitCents,
+      totalCents,
+      unitLabel: money(unitCents / 100),
+      totalLabel: money(totalCents / 100)
+    }
+  }
   function getAdminStoreSetting(storeName) {
     const key = String(storeName || '').trim().toLowerCase()
     return adminStoreSettingsMap[key] || {
@@ -1351,6 +1378,7 @@ const panelScreens = (() => {
       if (adminStatusFilter === 'active' && paused) return false
       if (adminStatusFilter === 'paused' && !paused) return false
       if (adminStatusFilter === 'empty' && activeCount > 0) return false
+      if (adminStatusFilter === 'vip' && !getAdminStoreSetting(c.name).client_club_enabled) return false
       if (adminCatFilter !== 'Todos' && c.category !== adminCatFilter) return false
       return normalize(c.name + ' ' + c.category + ' ' + c.neighborhood).includes(term)
     })
@@ -1360,13 +1388,16 @@ const panelScreens = (() => {
       const paused = st.businessStatus[c.name] === 'paused'
       const deals = offers.filter(o => o.name === c.name)
       const activeCount = deals.filter(d => d.active !== false).length
+      const scfg = getAdminStoreSetting(c.name)
+      const vipBadge = scfg.client_club_enabled ? `<span class="pnPill pnVipPill">VIP ${Number(scfg.client_club_seats||30)}</span>` : ''
+      const directBadge = scfg.auto_approve ? `<span class="pnPill pnDirectPill">Direto</span>` : ''
       if (adminView === 'grid') {
         return `<button type="button" class="pnCard pnStoreTile" data-admin-open-store="${escapeHTML(c.name)}">
           <div class="pnTileImg">${thumb(c.photo)}<span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Pausada':'Ativa'}</span></div>
           <div class="pnTileBody">
             <strong>${escapeHTML(c.name)}</strong>
             <small>${escapeHTML(c.category)} · ${escapeHTML(c.neighborhood)}</small>
-            <span class="pnTileCount">${activeCount}/${deals.length} promoções ativas</span>
+            <span class="pnTileCount">${activeCount}/${deals.length} promoções ativas ${vipBadge}${directBadge}</span>
           </div>
         </button>`
       }
@@ -1376,6 +1407,7 @@ const panelScreens = (() => {
           <strong>${escapeHTML(c.name)} <span class="qrCodePill">#${typeof getStoreCode==='function'?getStoreCode(c.name):''}</span></strong>
           <small>${escapeHTML(c.category)} · ${escapeHTML(c.neighborhood)}</small>
         </div>
+        ${vipBadge}${directBadge}
         <span class="pnRowCount">${activeCount}/${deals.length} ${activeCount===1?'ativa':'ativas'}</span>
         <span class="pnPill ${paused?'pnPaused':'pnActive'}">${paused?'Pausada':'Ativa'}</span>
         <button type="button" class="pnBtnToggle pnRowToggle ${paused?'isOn':'isOff'}" data-toggle-store="${escapeHTML(c.name)}" aria-label="${paused?'Ativar':'Pausar'} ${escapeHTML(c.name)}">${paused?'Ativar':'Pausar'}</button>
@@ -1427,23 +1459,33 @@ const panelScreens = (() => {
         <span class="pnPill ${storeSetting.client_club_enabled?'pnActive':'pnPaused'}">${storeSetting.client_club_enabled?`Clientes liberado (${storeSetting.client_club_seats||30} vagas)`:'🔒 Meus Clientes travado'}</span>
       </div>
       <div class="pnGovChecks">
-        <label class="acCheck pnGovCheck">
-          <input type="checkbox" name="auto_approve" ${storeSetting.auto_approve?'checked':''}>
-          <span><strong>Publicação direta (sem fila de aprovação)</strong><small>Se desmarcado, toda nova promoção ou alteração desta loja cai primeiro em <b>Aprovações</b> para você revisar.</small></span>
+        <label class="pnSwitchRow">
+          <span><strong>Publicação direta (sem fila de aprovação)</strong><small>Se desligado, toda promoção ou alteração desta loja cai primeiro em <b>Aprovações</b> para você revisar.</small></span>
+          <span class="pnSwitch"><input type="checkbox" name="auto_approve" ${storeSetting.auto_approve?'checked':''}><i></i></span>
         </label>
-        <label class="acCheck pnGovCheck">
-          <input type="checkbox" name="client_club_enabled" ${storeSetting.client_club_enabled?'checked':''}>
-          <span><strong>Liberar "Meus Clientes" (Clube VIP da loja)</strong><small>Quando ativado, a loja poderá cadastrar os próprios clientes VIP com CPF validado e código único <code>VIP-XXXXXX</code>.</small></span>
+        <label class="pnSwitchRow isVip">
+          <span><strong>Liberar "Meus Clientes VIP" (Clube da loja)</strong><small>Quando ligado, a loja pode cadastrar os próprios clientes VIP com CPF validado e código único <code>VIP-XXXXXX</code>.</small></span>
+          <span class="pnSwitch"><input type="checkbox" name="client_club_enabled" ${storeSetting.client_club_enabled?'checked':''}><i></i></span>
         </label>
       </div>
-      <div class="pnGrid2" style="margin-top:8px">
-        <label>Limite de clientes VIP nesta loja<input type="number" name="client_club_seats" min="0" max="5000" value="${Number(storeSetting.client_club_seats??30)}"></label>
+      <div class="pnGrid2" style="margin-top:10px">
+        <label>Limite de clientes VIP nesta loja
+          <input type="number" name="client_club_seats" min="0" max="5000" value="${Number(storeSetting.client_club_seats??30)}">
+          <div class="pnSeatPresets" style="margin-top:6px"><span>Atalhos:</span>${[10,20,30,50,100].map(n => `<button type="button" data-gov-seat="${n}">${n}</button>`).join('')}</div>
+        </label>
         <label>Plano vinculado
           <select name="client_club_plan_code">
             ${(partnerVipPlans.length?partnerVipPlans:[{code:'vip-30',name:'Plano Clientes VIP · Até 30 clientes'}]).map(pl => `<option value="${escapeHTML(pl.code)}" ${(storeSetting.client_club_plan_code||'vip-30')===pl.code?'selected':''}>${escapeHTML(pl.name)}</option>`).join('')}
           </select>
         </label>
       </div>
+      ${(() => {
+        const calc = calcVipMonthly(storeSetting.client_club_seats ?? 30)
+        return `<div class="pnAutoCalcBox" data-vip-calc-preview>
+          <span>💳 <strong>Fatura mensal calculada automaticamente:</strong> ${calc.qty} vagas × ${calc.unitLabel}</span>
+          <strong>${calc.totalLabel}<small>/mês</small></strong>
+        </div>`
+      })()}
       <button type="submit" class="pnBtn pnBtnGreen">Salvar controles desta loja</button>
     </form>
     <section class="pnCard">
@@ -1877,7 +1919,8 @@ const panelScreens = (() => {
           ['all','Todas'],
           ['active','Ativas'],
           ['paused','Pausadas'],
-          ['empty','Sem ativa']
+          ['empty','Sem ativa'],
+          ['vip',`VIP liberado (${Object.values(adminStoreSettingsMap).filter(x=>x.client_club_enabled).length})`]
         ].map(([id,label]) => `<button type="button" data-admin-status="${id}" aria-pressed="${adminStatusFilter===id}">${label}</button>`).join('')
         body = `<div class="pnStats">
           <div class="pnCard pnStatCard"><small>Lojas conectadas</small><strong>${companies.length}</strong></div>
@@ -2181,17 +2224,21 @@ const panelScreens = (() => {
               const isCorp = acc.account_type === 'corporate' || (acc.company_id && !acc.store_name)
               const isBoth = acc.account_type === 'both' || (acc.company_id && acc.store_name)
               const accepted = ruleAcceptMap[acc.user_id]
+              const stCfg = acc.store_name ? getAdminStoreSetting(acc.store_name) : null
               return `<article class="pnFbMine${justCreatedId && justCreatedId===acc.user_id ? ' admJustCreated' : ''}">
               <div class="pnLeadTitleRow">
                 <strong>${escapeHTML(acc.full_name||acc.email)}</strong>
                 ${isCorp || isBoth ? `<span class="pnPill pnActive" style="background:#efe4ff;color:#4f00a8">🏢 ${escapeHTML(acc.company_name||'Empresarial')} · ${Number(acc.seats_used)||0}/${Number(acc.max_seats)||0} vagas</span>` : ''}
                 ${!isCorp ? `<span class="pnPill pnActive">🏪 ${escapeHTML(acc.store_name||'Business')}</span>` : ''}
+                ${!isCorp && stCfg ? `<span class="pnPill ${stCfg.client_club_enabled?'pnVipPill':'pnPaused'}">${stCfg.client_club_enabled?`✓ VIP ${Number(stCfg.client_club_seats||30)} vagas`:'🔒 VIP travado'}</span>` : ''}
+                ${!isCorp && stCfg?.auto_approve ? `<span class="pnPill pnDirectPill">Publicação direta</span>` : ''}
                 ${!isCorp ? `<span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)}`:'Aguardando aceite'}</span>` : ''}
               </div>
               <small>${escapeHTML(acc.email)}${isCorp || isBoth ? ' · Acesso nominal por CPF (código único por funcionário)' : ''}</small>
               <form class="pnFbReplyForm" data-biz-pass="${escapeHTML(acc.user_id)}">
                 <input type="text" name="newPassword" minlength="6" required placeholder="Nova senha (mín. 6)">
                 <button type="submit" class="pnBtnGhost pnNoMargin pnBtnXs">Trocar senha</button>
+                ${!isCorp && acc.store_name ? `<button type="button" class="pnBtn pnBtnGreen pnNoMargin pnBtnXs" data-open-gov-modal="${escapeHTML(acc.store_name)}">${stCfg?.client_club_enabled?'Gerenciar VIP':'Liberar VIP'}</button>` : ''}
                 ${acc.company_id ? `<button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-admin-corp-edit="${escapeHTML(acc.company_id)}">Vagas e menu</button>` : ''}
                 <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-biz-send-reset="${escapeHTML(acc.email)}">Enviar e-mail</button>
                 <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-biz-del="${escapeHTML(acc.user_id)}">Excluir</button>
@@ -2994,6 +3041,7 @@ const panelScreens = (() => {
         </section>
       </div>`
     } else if (corpTab === 'plan' && canViewPlan) {
+      const corpCalc = calcCorpMonthly(comp)
       const waUpgrade = encodeURIComponent(`Olá! Sou responsável pela empresa *${comp.company_name}* no Novaes Connect (atualmente com limite de ${maxSeats} funcionários) e gostaria de ampliar nosso limite de vagas.`)
       body = `${heroHtml}
       <section class="cpPlanShowcase">
@@ -3002,7 +3050,11 @@ const panelScreens = (() => {
           <span class="pnPill ${isActive?'pnActive':'pnPaused'}">${isActive?'Ativo':'Pausado'}</span>
         </div>
         <h2 style="margin:10px 0 4px;font-size:24px;color:#1b1030">${escapeHTML(comp.company_name)} · Até ${maxSeats} Funcionários</h2>
-        <p style="margin:0 0 14px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas ocupadas: <strong>${seatsUsed} de ${maxSeats}</strong> (${activeCount} ativos · ${pendingCount} pendentes)</p>
+        <p style="margin:0 0 12px;color:#5d5172">Validade do ciclo atual: <strong>${escapeHTML(endStr)}</strong> · Vagas ocupadas: <strong>${seatsUsed} de ${maxSeats}</strong> (${activeCount} ativos · ${pendingCount} pendentes)</p>
+        <div class="pnAutoCalcBox" style="margin-bottom:14px">
+          <span>📅 <strong>Fatura mensal automática:</strong> ${corpCalc.maxSeats} funcionário(s) × ${corpCalc.unitLabel}/mês</span>
+          <strong>${corpCalc.totalLabel}<small>/mês</small></strong>
+        </div>
         <ul class="pnCorpPlanPerks" style="font-size:14px;gap:9px;padding-top:14px">
           <li><strong>Proteção antifraude por CPF:</strong> cada vaga pertence nominalmente ao CPF cadastrado pelo RH</li>
           <li><strong>Credencial individual de uso único:</strong> nenhum código pode ser repassado a terceiros</li>
@@ -3325,10 +3377,15 @@ const panelScreens = (() => {
       } else {
         const used = bizVipClients.length
         const pct = bizVipMax > 0 ? Math.min(100, Math.round((used / bizVipMax) * 100)) : 100
+        const vipCalc = calcVipMonthly(bizVipMax, vp)
         body = `<div class="pnStats">
           <div class="pnCard pnStatCard"><small>Clientes VIP ativos/pendentes</small><strong class="pnGreen">${used} / ${bizVipMax}</strong></div>
           <div class="pnCard pnStatCard"><small>Vagas livres</small><strong>${Math.max(0, bizVipMax - used)}</strong></div>
-          <div class="pnCard pnStatCard"><small>Ocupação</small><strong>${pct}%</strong></div>
+          <div class="pnCard pnStatCard"><small>Mensalidade automática</small><strong class="pnGreen">${vipCalc.totalLabel}</strong><span>${bizVipMax} × ${vipCalc.unitLabel}/mês</span></div>
+        </div>
+        <div class="pnAutoCalcBox" style="margin-bottom:12px">
+          <span>📅 <strong>Ciclo mensal do plano:</strong> ${bizVipMax} vagas liberadas × ${vipCalc.unitLabel} por vaga</span>
+          <strong>${vipCalc.totalLabel}<small>/mês</small></strong>
         </div>
         <div class="pnSeatBar" style="margin-bottom:14px"><i style="width:${pct}%"></i></div>
         <div class="pnSplit2">
@@ -3836,6 +3893,49 @@ const panelScreens = (() => {
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
+    const govSeat = e.target.closest('[data-gov-seat]')?.dataset.govSeat
+    if (govSeat) {
+      const form = e.target.closest('form')
+      const inp = form?.elements?.client_club_seats
+      if (inp) {
+        inp.value = String(govSeat)
+        const box = form.querySelector('[data-vip-calc-preview]')
+        if (box) {
+          const c = calcVipMonthly(govSeat)
+          box.innerHTML = `<span>💳 <strong>Fatura mensal calculada automaticamente:</strong> ${c.qty} vagas × ${c.unitLabel}</span><strong>${c.totalLabel}<small>/mês</small></strong>`
+        }
+      }
+      return
+    }
+    const openGovModal = e.target.closest('[data-open-gov-modal]')?.dataset.openGovModal
+    if (openGovModal) {
+      const scfg = getAdminStoreSetting(openGovModal)
+      const c = calcVipMonthly(scfg.client_club_seats ?? 30)
+      notice(`Controles · ${escapeHTML(openGovModal)}`, `
+        <form class="pnForm" id="adminStoreGovForm" data-gov-store="${escapeHTML(openGovModal)}" style="margin:0;text-align:left">
+          <div class="pnGovChecks">
+            <label class="pnSwitchRow isVip">
+              <span><strong>Liberar "Meus Clientes VIP"</strong><small>Permite cadastrar clientes da loja com CPF + código único <code>VIP-XXXXXX</code>.</small></span>
+              <span class="pnSwitch"><input type="checkbox" name="client_club_enabled" ${scfg.client_club_enabled?'checked':''}><i></i></span>
+            </label>
+            <label class="pnSwitchRow">
+              <span><strong>Publicação direta</strong><small>Pula a fila de Aprovações para promoções desta loja.</small></span>
+              <span class="pnSwitch"><input type="checkbox" name="auto_approve" ${scfg.auto_approve?'checked':''}><i></i></span>
+            </label>
+          </div>
+          <label>Limite de clientes VIP
+            <input type="number" name="client_club_seats" min="0" max="5000" value="${Number(scfg.client_club_seats??30)}">
+            <div class="pnSeatPresets" style="margin-top:6px"><span>Atalhos:</span>${[10,20,30,50,100].map(n => `<button type="button" data-gov-seat="${n}">${n}</button>`).join('')}</div>
+          </label>
+          <div class="pnAutoCalcBox" data-vip-calc-preview style="margin-top:10px">
+            <span>💳 <strong>Fatura mensal calculada:</strong> ${c.qty} vagas × ${c.unitLabel}</span>
+            <strong>${c.totalLabel}<small>/mês</small></strong>
+          </div>
+          <input type="hidden" name="client_club_plan_code" value="${escapeHTML(scfg.client_club_plan_code||'vip-30')}">
+          <button type="submit" class="pnBtn pnBtnGreen pnBtnWide" style="margin-top:14px">Salvar controles agora</button>
+        </form>`)
+      return
+    }
     const apvFilter = e.target.closest('[data-apv-filter]')?.dataset.apvFilter
     if (apvFilter) { adminApprovalFilter = apvFilter; render(); return }
     if (e.target.closest('[data-refresh-approvals]')) { loadAdminApprovals(false); return }
@@ -3928,6 +4028,15 @@ const panelScreens = (() => {
     if (openStore) { adminSelectedStore = openStore; render(); return }
     const openStoreEl = e.target.closest('[data-admin-open-store]')
     if (openStoreEl && !adminStoreSettingsLoaded) setTimeout(() => loadAdminApprovals(true), 40)
+    if (e.target.matches('#adminStoreGovForm input[name="client_club_seats"]')) {
+      const form = e.target.closest('form')
+      const box = form?.querySelector('[data-vip-calc-preview]')
+      if (box) {
+        const c = calcVipMonthly(e.target.value)
+        box.innerHTML = `<span>💳 <strong>Fatura mensal calculada automaticamente:</strong> ${c.qty} vagas × ${c.unitLabel}</span><strong>${c.totalLabel}<small>/mês</small></strong>`
+      }
+      return
+    }
     if (e.target.matches('#adminApprovalSearch')) {
       adminApprovalSearch = e.target.value
       const pos = e.target.selectionStart
@@ -5357,6 +5466,7 @@ const panelScreens = (() => {
       if (typeof pageLoader !== 'undefined') pageLoader.show('Salvando controles da loja…')
       supabaseAdapter.saveStoreApprovalSetting(payload).then(row => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
+        if (dialog.open) dialog.close()
         adminStoreSettingsMap[String(storeName||'').trim().toLowerCase()] = row || payload
         adminStoreSettingsLoaded = true
         adminSuccessFx({ title: 'Controles salvos!', subtitle: payload.client_club_enabled ? `Meus Clientes VIP liberado (${payload.client_club_seats} vagas).` : 'Configurações de revisão atualizadas.' })
