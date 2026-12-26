@@ -396,6 +396,14 @@ if (splashEl) {
   setTimeout(dropSplash, 1200)
 }
 if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureRecoveryFromHash) supabaseAdapter.captureRecoveryFromHash()
+if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureOAuthFromHash){
+  supabaseAdapter.captureOAuthFromHash().then(user => {
+    if (user) {
+      document.dispatchEvent(new Event('novaes-auth'))
+      if (typeof render === 'function') render()
+    }
+  })
+}
 if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
 render()
 setTimeout(showCookieBar, 1300)

@@ -2350,7 +2350,7 @@ const panelScreens = (() => {
             <label>E-mail de acesso *<input type="email" name="email" required placeholder="rh@empresa.com.br"></label>
             <div class="pnFeatBox">
               <strong>Funções ativas no menu desta empresa</strong>
-              <label class="acCheck"><input type="checkbox" name="feat_employees" checked> Funcionários por CPF (cadastrar, gerar código individual único e desligar)</label>
+              <label class="acCheck"><input type="checkbox" name="feat_employees" checked> Funcionários por CPF (cadastrar Nome, CPF e E-mail — sem código — e desligar)</label>
               <label class="acCheck"><input type="checkbox" name="feat_bulk" checked> Importação em lista (colar planilha de funcionários com CPF)</label>
               <label class="acCheck"><input type="checkbox" name="feat_plan" checked> Meu Plano (visualizar pacote, validade e limite de vagas)</label>
             </div>
@@ -2963,12 +2963,13 @@ const panelScreens = (() => {
               <div>
                 <strong style="font-size:16px">${escapeHTML(c.company_name)}</strong>
                 <small style="display:block;color:#625575;margin-top:2px">Responsável: <b>${escapeHTML(c.owner_name)}</b> (${escapeHTML(c.owner_email)}) · Validade: <b>${endStr}</b></small>
-                <small style="display:block;color:#4a009e;margin-top:4px">Vagas ocupadas: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> (${activeCnt} ativo${activeCnt===1?'':'s'} · ${pendCnt} convite${pendCnt===1?'':'s'} pendente${pendCnt===1?'':'s'}) · ${c.billing_mode==='employee_discount'?'Convênio 20%':'Empresa paga'} · Menu: <b>${escapeHTML(activeMenus)}</b></small>
+                <small style="display:block;color:#4a009e;margin-top:4px">Vagas ocupadas: <strong>${c.seats_used} / ${c.max_seats} funcionários</strong> (${activeCnt} ativo${activeCnt===1?'':'s'} · ${pendCnt} aguardando 1º acesso) · ${c.billing_mode==='employee_discount'?'Convênio 20%':'Empresa paga'} · Menu: <b>${escapeHTML(activeMenus)}</b></small>
               </div>
               <span class="pnPill ${c.status==='active'?'pnActive':'pnPaused'}">${c.status==='active'?'Ativa':'Pausada'}</span>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-edit="${escapeHTML(c.id)}">Editar limite e menu</button>
+              <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-pass="${escapeHTML(c.id)}">Trocar senha</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="grant_days" data-corp-id="${escapeHTML(c.id)}">+30 dias</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="make_permanent" data-corp-id="${escapeHTML(c.id)}">Permanente</button>
               <button type="button" class="pnBtnGhost pnNoMargin" data-admin-corp-act="toggle_status" data-corp-id="${escapeHTML(c.id)}">${c.status==='active'?'Pausar':'Reativar'}</button>
@@ -4675,12 +4676,31 @@ const panelScreens = (() => {
         <small style="color:#5f5275;margin-top:-6px">Atualmente em uso: <strong>${Number(c.seats_used)||0} funcionário(s)</strong>. Para liberar mais vagas, aumente o número acima.</small>
         <div class="pnFeatBox">
           <strong>Funções liberadas no menu da empresa</strong>
-          <label class="acCheck"><input type="checkbox" name="feat_employees" ${feats.can_manage_employees!==false?'checked':''}> Funcionários por CPF (cadastrar, gerar código único e desligar)</label>
+          <label class="acCheck"><input type="checkbox" name="feat_employees" ${feats.can_manage_employees!==false?'checked':''}> Funcionários por CPF (cadastrar Nome, CPF e E-mail — sem código — e desligar)</label>
           <label class="acCheck"><input type="checkbox" name="feat_bulk" ${feats.can_bulk_import!==false?'checked':''}> Importação em lista (colar planilha de funcionários com CPF)</label>
           <label class="acCheck"><input type="checkbox" name="feat_plan" ${feats.can_view_plan!==false?'checked':''}> Meu Plano (visualizar vagas e validade)</label>
         </div>
         <button type="submit" class="pnBtn pnBtnWide">Salvar limite e funções</button>
       </form>`)
+      return
+    }
+    const corpPassId = e.target.closest('[data-admin-corp-pass]')?.dataset.adminCorpPass
+    if (corpPassId) {
+      const c = adminCorpCompanies.find(x => x.id === corpPassId)
+      if (!c) return
+      const uid = c.owner_user_id || bizAccounts.find(a => a.company_id === c.id || String(a.email||'').toLowerCase() === String(c.owner_email||'').toLowerCase())?.user_id || ''
+      if (!uid) {
+        notice('Carregando contas…', '<p>Abra a aba <strong>Acessos Business</strong> e clique em Atualizar primeiro, ou use o botão Trocar senha direto lá.</p>')
+        return
+      }
+      notice(`Trocar senha · ${escapeHTML(c.company_name)}`, `
+        <p style="margin-bottom:10px">Responsável: <strong>${escapeHTML(c.owner_email || '')}</strong></p>
+        <form class="pnForm" data-biz-pass="${escapeHTML(uid)}" style="margin:0;text-align:left">
+          <label>Nova senha (mín. 6 caracteres) *
+            <input type="text" name="newPassword" minlength="6" required placeholder="Digite a nova senha">
+          </label>
+          <button type="submit" class="pnBtn pnBtnWide" style="margin-top:12px">Salvar nova senha</button>
+        </form>`)
       return
     }
     const corpActBtn = e.target.closest('[data-admin-corp-act]')
@@ -5165,13 +5185,13 @@ const panelScreens = (() => {
         max_seats: Number(form.elements.max_seats.value) || 10,
         days: Number(form.elements.days.value)
       }
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Criando conta empresarial e código RH…')
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Criando conta empresarial…')
       supabaseAdapter.manageSubscription(payload).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok && res.company) {
           form.reset()
           loadAdminCorporate(true)
-          notice('Conta Empresarial criada! 🏢', `<p>Empresa: <strong>${escapeHTML(res.company.company_name)}</strong><br>Código exclusivo gerado: <strong>${escapeHTML(res.company.access_code)}</strong><br>Vagas liberadas: <strong>${res.company.max_seats} funcionários</strong></p><p><small>Quando o responsável entrar no site com este e-mail, o <strong>Painel Empresarial (RH)</strong> já estará disponível no Perfil dele.</small></p>`)
+          notice('Conta Empresarial criada! 🏢', `<p>Empresa: <strong>${escapeHTML(res.company.company_name)}</strong><br>Vagas liberadas: <strong>${res.company.max_seats} funcionários</strong><br>Acesso dos colaboradores: <strong>Empresa + CPF + E-mail (sem código!)</strong></p><p><small>Quando o responsável entrar em <code>novaes-parceiros.vercel.app</code>, o <strong>Painel Empresarial (RH)</strong> já estará liberado para cadastrar os funcionários.</small></p>`)
         } else {
           notice('Não foi possível criar', `<p>${escapeHTML(res?.error || 'Verifique os dados informados.')}</p>`)
         }

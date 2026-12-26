@@ -180,14 +180,18 @@ const accountScreens = (() => {
       signed = true
       memberUid = auth.user.id || ''
       memberEmail = auth.user.email || ''
-      member = auth.user.user_metadata?.full_name || memberEmail.split('@')[0] || 'Associado'
+      member = auth.user.user_metadata?.full_name || auth.user.user_metadata?.name || memberEmail.split('@')[0] || 'Associado'
       memberCity = auth.user.user_metadata?.city || ''
       memberNeighborhood = auth.user.user_metadata?.neighborhood || ''
       memberPhone = auth.user.user_metadata?.phone || ''
-      memberAvatar = loadLocalAvatar()
+      memberAvatar = loadLocalAvatar() || auth.user.user_metadata?.avatar_url || auth.user.user_metadata?.picture || ''
     }
   }
   syncAuthFromStorage()
+  document.addEventListener('novaes-auth', () => {
+    syncAuthFromStorage()
+    if (signed) { syncRealBilling(true); syncRealEconomy(true); syncMyCorporate(true) }
+  })
   const go = page => {
     history.pushState({}, '', '#'+page)
     render()
@@ -707,7 +711,17 @@ const accountScreens = (() => {
           ${!recovery ? `<div class="nvAuthSwitch" role="tablist" aria-label="Entrar ou criar conta">
             <a href="#login" class="${!signup?'isOn':''}">Entrar</a>
             <a href="#cadastro" class="${signup?'isOn':''}">Criar conta</a>
-          </div>` : ''}
+          </div>
+          <button type="button" class="nvGoogleBtn" data-google-login>
+            <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/>
+              <path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10 0 12s.4 3.8 1.2 5.4l4-3.1z"/>
+              <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c.9-2.9 3.6-4.9 6.8-4.9z"/>
+            </svg>
+            <span>Continuar com o Google</span>
+          </button>
+          <div class="nvDivider" style="margin:12px 0 6px"><span>ou com e-mail</span></div>` : ''}
           <p class="acAuthError" id="acAuthError" hidden role="alert"></p>
           ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
           ${input('E-mail','email','name="email" placeholder="voce@email.com" autocomplete="email"')}
@@ -2289,6 +2303,14 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-google-login]')) {
+      if (typeof supabaseAdapter === 'undefined' || !supabaseAdapter.signInWithGoogle) {
+        return notice('Google indisponível', '<p>O login com Google ainda está sendo configurado.</p>')
+      }
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Conectando ao Google…', 'Redirecionando com segurança…')
+      supabaseAdapter.signInWithGoogle(`${location.origin}/#perfil`)
+      return
+    }
     const pickCompBtn = e.target.closest('[data-emp-pick-comp]')
     if (pickCompBtn) {
       empSelectedCompanyId = pickCompBtn.dataset.empPickComp

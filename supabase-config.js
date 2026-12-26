@@ -387,6 +387,37 @@ const supabaseAdapter = (() => {
     return false
   }
 
+  function signInWithGoogle(redirectTo) {
+    if (!isConfigured()) throw new Error('Supabase não configurado.')
+    const target = redirectTo || `${location.origin}/#perfil`
+    const url = `${baseUrl()}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(target)}`
+    location.href = url
+  }
+
+  async function captureOAuthFromHash() {
+    const hash = location.hash || ''
+    if (!hash.includes('access_token=')) return false
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const access_token = params.get('access_token')
+    const refresh_token = params.get('refresh_token') || ''
+    const expires_in = Number(params.get('expires_in') || 3600)
+    const type = (params.get('type') || '').toLowerCase()
+    if (!access_token || ['recovery', 'invite', 'magiclink'].includes(type)) return false
+    try {
+      const res = await fetch(`${baseUrl()}/auth/v1/user`, {
+        headers: { apikey: cfg.anonKey, Authorization: `Bearer ${access_token}` }
+      })
+      if (!res.ok) return false
+      const user = await res.json()
+      const expires_at = Math.floor(Date.now() / 1000) + expires_in
+      setAuthSession({ access_token, refresh_token, expires_in, expires_at, user })
+      history.replaceState(null, '', '#perfil')
+      return user
+    } catch {
+      return false
+    }
+  }
+
   async function sendPasswordReset(email, redirectTo) {
     const target = redirectTo || `${location.origin}/#nova-senha`
     return request(`/auth/v1/recover?redirect_to=${encodeURIComponent(target)}`, {
@@ -1335,6 +1366,8 @@ const supabaseAdapter = (() => {
     getRecoveryType,
     clearRecoveryToken,
     captureRecoveryFromHash,
+    captureOAuthFromHash,
+    signInWithGoogle,
     getDeviceId,
     checkFreeCouponEligibility,
     recordTermsAcceptance,
