@@ -667,11 +667,9 @@ const novaesNotify = (() => {
             ${deniedSteps}
           </div>
         </div>
-        <div class="nfActions">
-          ${perm === 'default' ? `<button type="button" class="nfBtnPrimary" data-nf="enable">Ativar notificações</button>` : ''}
-          <button type="button" class="${perm === 'granted' ? 'nfBtnPrimary' : 'nfBtnSoft'}" data-nf="test">Testar som + alerta</button>
-          <button type="button" class="nfBtnSoft" data-nf="soundTest">Tocar som</button>
-        </div>
+        ${perm === 'default' ? `<div class="nfActions">
+          <button type="button" class="nfBtnPrimary" data-nf="enable">Ativar notificações</button>
+        </div>` : ''}
       </section>
 
       ${installCard}
