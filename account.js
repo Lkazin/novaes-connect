@@ -727,7 +727,7 @@ const accountScreens = (() => {
           ${!recovery?`<div class="nvDivider"><span>ou</span></div>
           <a class="nvCorpBannerCta" href="#ativar-empresa">
             <span class="nvCorpIco" aria-hidden="true">🏢</span>
-            <span class="nvCorpTxt"><strong>Trabalho em empresa parceira</strong><small>Escolher empresa + CPF (sem código)</small></span>
+            <span class="nvCorpTxt"><strong>Trabalho em empresa parceira</strong><small>Acesso do colaborador</small></span>
             <span class="nvCorpArr" aria-hidden="true">${icon('right')}</span>
           </a>`:''}
           <div class="nvAuthLinks">
