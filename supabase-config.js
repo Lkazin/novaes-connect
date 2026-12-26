@@ -389,15 +389,35 @@ const supabaseAdapter = (() => {
 
   function signInWithGoogle(redirectTo) {
     if (!isConfigured()) throw new Error('Supabase não configurado.')
-    const target = redirectTo || `${location.origin}/#perfil`
+    // NUNCA colocar #hash no redirect_to: senão o Supabase devolve #perfil#access_token=... e quebra a leitura!
+    const target = redirectTo || `${location.origin}/`
     const url = `${baseUrl()}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(target)}`
     location.href = url
   }
 
+  function extractOAuthParams() {
+    const rawHash = location.hash || ''
+    const rawSearch = location.search || ''
+    const out = new URLSearchParams()
+    // Junta querystring e todos os segmentos separados por '#' (tolera #perfil#access_token=...)
+    const sources = [rawSearch.replace(/^\?/, '')]
+    rawHash.split('#').forEach(part => { if (part && part.includes('=')) sources.push(part) })
+    for (const s of sources) {
+      const p = new URLSearchParams(s)
+      for (const [k, v] of p.entries()) {
+        if (!out.has(k)) out.set(k, v)
+      }
+    }
+    return out
+  }
+
   async function captureOAuthFromHash() {
-    const hash = location.hash || ''
-    if (!hash.includes('access_token=')) return false
-    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const params = extractOAuthParams()
+    const oauthErr = params.get('error_description') || params.get('error')
+    if (oauthErr) {
+      history.replaceState(null, '', '#login')
+      return { error: decodeURIComponent(String(oauthErr).replace(/\+/g, ' ')) }
+    }
     const access_token = params.get('access_token')
     const refresh_token = params.get('refresh_token') || ''
     const expires_in = Number(params.get('expires_in') || 3600)
@@ -407,14 +427,14 @@ const supabaseAdapter = (() => {
       const res = await fetch(`${baseUrl()}/auth/v1/user`, {
         headers: { apikey: cfg.anonKey, Authorization: `Bearer ${access_token}` }
       })
-      if (!res.ok) return false
+      if (!res.ok) return { error: 'Não foi possível validar sua conta Google. Tente novamente.' }
       const user = await res.json()
       const expires_at = Math.floor(Date.now() / 1000) + expires_in
       setAuthSession({ access_token, refresh_token, expires_in, expires_at, user })
       history.replaceState(null, '', '#perfil')
-      return user
+      return { user }
     } catch {
-      return false
+      return { error: 'Falha de conexão ao finalizar login com Google.' }
     }
   }
 

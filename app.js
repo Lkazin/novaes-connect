@@ -1,8 +1,20 @@
 const nationwide = 'Todo o Brasil'
-const savedCity = readList('city')[0]
+function getCookieVal(name){
+  try {
+    const m = (document.cookie || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]*)'))
+    return m ? decodeURIComponent(m[1]) : ''
+  } catch { return '' }
+}
+function setCookieVal(name, val, maxAgeSec = 31536000){
+  try {
+    const secure = location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${name}=${encodeURIComponent(val)}; Max-Age=${maxAgeSec}; Path=/; SameSite=Lax${secure}`
+  } catch {}
+}
+const savedCity = readList('city')[0] || getCookieVal('novaes_city') || ''
 let city = cities.includes(savedCity)||savedCity===nationwide ? savedCity : nationwide
 let expanded = false
-let locReady = readList('locReady')[0]==='1'
+let locReady = readList('locReady')[0]==='1' || getCookieVal('novaes_loc_ok')==='1' || Boolean(savedCity) || (()=>{ try { return sessionStorage.getItem('novaes.locOk')==='1' } catch { return false } })()
 enableNearby()
 const tabs = {
   inicio:['Início','home'], explorar:['Explorar','search'],qr:['Meu QR Code','qr'],
@@ -10,7 +22,8 @@ const tabs = {
 }
 const escapeHTML = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const neighborhoods=[...new Set(offers.map(o=>o.neighborhood))]
-let district=readList('district')[0] || ''
+let district=readList('district')[0] || getCookieVal('novaes_district') || ''
+if (district) locReady = true
 const km=o=>Number(String(o.km).replace(',','.'))
 function isOpen(o) {
   const hour=new Date().getHours()
@@ -48,12 +61,16 @@ const cityButton = () => {
 function markLocReady(){
   locReady=true
   saveList('locReady',['1'])
+  try { sessionStorage.setItem('novaes.locOk','1') } catch {}
+  setCookieVal('novaes_loc_ok','1')
 }
 function applyPlace(nextCity, nextDistrict=''){
   city=nextCity||nationwide
   district=nextDistrict||''
   saveList('city',[city])
   saveList('district',[district])
+  setCookieVal('novaes_city', city)
+  setCookieVal('novaes_district', district)
   markLocReady()
   enableNearby()
   resetFilters()
@@ -73,11 +90,13 @@ function chooseCity() {
     <button class="country" data-place="-1">${icon('pin')} Todos os lugares</button>
     <div class="places"></div>`)
   dialog.querySelector('form button').textContent='Fechar'
+  dialog.querySelector('form').onsubmit = () => { markLocReady() }
   const input=dialog.querySelector('.citySearch input')
   const state=dialog.querySelector('.citySearch select')
   dialog.querySelector('.district select').onchange=e=>{
     district=e.target.value
     saveList('district',[district])
+    setCookieVal('novaes_district', district)
     markLocReady()
     enableNearby()
     if(typeof novaesNotify!=='undefined' && novaesNotify.syncLocationSubscription) novaesNotify.syncLocationSubscription()
@@ -348,6 +367,7 @@ document.addEventListener('click',e=>{
   if(button.dataset.districtPick){
     district=button.dataset.districtPick
     saveList('district',[district])
+    setCookieVal('novaes_district', district)
     markLocReady()
     enableNearby()
     if(typeof novaesNotify!=='undefined' && novaesNotify.syncLocationSubscription) novaesNotify.syncLocationSubscription()
@@ -396,18 +416,26 @@ if (splashEl) {
   setTimeout(dropSplash, 1200)
 }
 if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureRecoveryFromHash) supabaseAdapter.captureRecoveryFromHash()
-if(typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureOAuthFromHash){
-  supabaseAdapter.captureOAuthFromHash().then(user => {
-    if (user) {
+const hasOAuthReturn = /access_token=|error_description=/.test((location.hash||'') + (location.search||''))
+if(hasOAuthReturn && typeof supabaseAdapter!=='undefined' && supabaseAdapter.captureOAuthFromHash){
+  if (typeof pageLoader !== 'undefined') pageLoader.show('Entrando com o Google…', 'Sincronizando sua conta…')
+  supabaseAdapter.captureOAuthFromHash().then(res => {
+    if (typeof pageLoader !== 'undefined') pageLoader.hide(180)
+    if (res?.user) {
       document.dispatchEvent(new Event('novaes-auth'))
-      if (typeof render === 'function') render()
+      render()
+    } else if (res?.error) {
+      render()
+      notice('Não foi possível entrar com o Google', `<p>${escapeHTML(res.error)}</p>`)
+    } else {
+      render()
     }
   })
 }
 if(typeof platformConfig!=='undefined')platformConfig.applyToCatalog()
-render()
+if(!hasOAuthReturn) render()
 setTimeout(showCookieBar, 1300)
-if(portalMode==='cliente' && !locReady) setTimeout(()=>{ if(!dialog.open) chooseCity() }, 1400)
+if(portalMode==='cliente' && !locReady && !hasOAuthReturn) setTimeout(()=>{ if(!dialog.open) chooseCity() }, 1400)
 novaesMember.syncFavorites?.()
 document.addEventListener('novaes-auth', () => { novaesMember.syncFavorites?.() })
 if(typeof platformConfig!=='undefined' && platformConfig.syncPublicFromSupabase){

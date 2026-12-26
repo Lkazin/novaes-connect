@@ -2308,7 +2308,7 @@ const accountScreens = (() => {
         return notice('Google indisponível', '<p>O login com Google ainda está sendo configurado.</p>')
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Conectando ao Google…', 'Redirecionando com segurança…')
-      supabaseAdapter.signInWithGoogle(`${location.origin}/#perfil`)
+      supabaseAdapter.signInWithGoogle(`${location.origin}/`)
       return
     }
     const pickCompBtn = e.target.closest('[data-emp-pick-comp]')
