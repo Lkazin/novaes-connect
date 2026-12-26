@@ -502,7 +502,7 @@ const novaesNotify = (() => {
   function suggestScreen() {
     const list = drafts()
     return `<div class="nfPage nfSuggest">
-      <div class="nfHead"><h1>Sugira uma empresa</h1><a class="nfMarkBtn" href="#explorar">Explorar</a></div>
+      <div class="nfHead"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="nvBackBtn" data-action="back" aria-label="Voltar">${typeof icon==='function'?icon('back'):'←'}<span>Voltar</span></button><h1 style="margin:0">Sugira uma empresa</h1></div><a class="nfMarkBtn" href="#explorar">Explorar</a></div>
       <p>Qual estabelecimento da sua cidade você gostaria de ver com desconto no <strong>Novaes Connect</strong>? Envie sua sugestão para nossa equipe convidar a loja.</p>
       <form class="nfCard" id="nfSuggestion">
         <label>Nome da empresa<input name="company" required maxlength="90" placeholder="Ex.: Pizzaria da Praça"></label>
@@ -650,9 +650,12 @@ const novaesNotify = (() => {
     return `<div class="nfPage">
       ${typeof logo === 'function' ? logo() : ''}
       <div class="nfHead">
-        <div>
-          <h1>Notificações</h1>
-          <p>${unread ? `${unread} aviso${unread > 1 ? 's' : ''} não lido${unread > 1 ? 's' : ''}` : 'Tudo em dia por aqui'}</p>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <button type="button" class="nvBackBtn" data-action="back" aria-label="Voltar">${typeof icon==='function'?icon('back'):'←'}<span>Voltar</span></button>
+          <div>
+            <h1 style="margin:0">Notificações</h1>
+            <p>${unread ? `${unread} aviso${unread > 1 ? 's' : ''} não lido${unread > 1 ? 's' : ''}` : 'Tudo em dia por aqui'}</p>
+          </div>
         </div>
         ${unread ? `<button type="button" class="nfMarkBtn" data-nf="markAll">Marcar todas como lidas</button>` : ''}
       </div>

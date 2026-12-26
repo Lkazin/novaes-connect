@@ -779,7 +779,8 @@ const panelScreens = (() => {
   let corpPartnerInvoicesLoaded = false
   let partnerPayTimer = null
   let partnerCountdownTimer = null
-  let finFilter = 'all' // all | corporate | store_vip | consumer
+  let finFilter = 'all' // all | corporate | store_vip | consumer | overdue
+  let finHideOverdue = true
   let finSearch = ''
   function stopPartnerPayPolling() {
     if (partnerPayTimer) { clearInterval(partnerPayTimer); partnerPayTimer = null }
@@ -1862,8 +1863,6 @@ const panelScreens = (() => {
       </div>`
     }
 
-    const kitIg = 'Novaes Connect chegou! Mostre o QR da loja no caixa e ofereça o desconto exclusivo do clube. Cliente novo, divulgação local e adesão 100% grátis. #NovaesConnect'
-    const kitWa = 'Oi! Somos parceiros do Novaes Connect. Mostre o QR no caixa e use o desconto do clube. A loja não paga mensalidade para participar.'
     return `<div class="pnPartnerPage">
       <div class="pnHead">
         <div>
@@ -1873,23 +1872,23 @@ const panelScreens = (() => {
         <a class="pnBack" href="#perfil">Voltar</a>
       </div>
       <div class="pnDoorGrid">
-        <a class="pnDoor isOn" href="#seja-parceiro"><strong>Sou loja</strong><span>Entrar grátis e oferecer desconto</span></a>
-        <a class="pnDoor" href="#beneficio-empresa"><strong>Sou empresa</strong><span>Dar o clube como benefício</span></a>
+        <a class="pnDoor isOn" href="#seja-parceiro"><strong>🏪 Sou loja</strong><span>Quero colocar minha loja no clube</span></a>
+        <a class="pnDoor" href="#beneficio-empresa"><strong>🏢 Sou empresa</strong><span>Quero dar benefício aos meus funcionários</span></a>
       </div>
       <section class="pnCard pnOnboardCard">
         <h2>Como a loja entra no clube</h2>
         <ol class="pnOnboardList">
-          <li><strong>Envie o cadastro</strong> com nome, endereço e WhatsApp.</li>
+          <li><strong>Envie o cadastro abaixo</strong> com nome da loja, cidade e WhatsApp.</li>
           <li><strong>Aguarde a análise</strong> da NovaesWeb.</li>
-          <li><strong>Ative o acesso</strong> pelo convite e aceite as regras.</li>
-          <li><strong>Publique a oferta</strong> e valide o QR no caixa.</li>
+          <li><strong>Ative o acesso</strong> e publique sua oferta.</li>
+          <li><strong>Valide o QR</strong> direto no caixa.</li>
         </ol>
       </section>
       <section class="pnPartnerHero">
         <div>
-          <span class="pnHeroFreePill">100% GRATUITO PARA PARCEIROS</span>
+          <span class="pnHeroFreePill">100% GRATUITO PARA LOJAS</span>
           <h2>Coloque sua loja no ar sem pagar nada e atraia mais clientes!</h2>
-          <p>Aqui você <strong>não paga mensalidade nem taxa para participar</strong>. Sua empresa ganha divulgação e marketing dentro do Novaes Connect, alcançando pessoas da sua cidade que estão procurando onde comprar e economizar — você só oferece o benefício que escolher e sai ganhando em novas vendas.</p>
+          <p>Você <strong>não paga mensalidade nem taxa para participar</strong>. Sua loja ganha divulgação local no Novaes Connect e só oferece o benefício que escolher.</p>
         </div>
         <div class="pnPartnerPerks">
           <span>✓ Zero custo para entrar</span>
@@ -1898,49 +1897,52 @@ const panelScreens = (() => {
           <span>✓ Controle total das promoções</span>
         </div>
       </section>
+      <form class="pnCard pnForm" id="storeSignupForm">
+        <div class="pnCardHead">
+          <h2>Quero colocar minha loja no clube</h2>
+          <span class="pnPill pnActive">Grátis · Cadastro de Loja</span>
+        </div>
+        <p>Preencha abaixo que a equipe NovaesWeb entra em contato pelo WhatsApp para ativar sua loja.</p>
+        <div class="pnGrid2">
+          <label>Nome da loja *<input name="businessName" required minlength="2" placeholder="Ex.: Pizzaria da Praça"></label>
+          <label>Categoria<select name="category">${Object.keys(categories).map(cat => `<option>${escapeHTML(cat)}</option>`).join('')}</select></label>
+        </div>
+        <div class="pnGrid2">
+          <label>Nome do responsável *<input name="ownerName" required minlength="2" placeholder="Ex.: Carlos Souza"></label>
+          <label>WhatsApp *<input name="whatsapp" required minlength="8" placeholder="(51) 99999-9999"></label>
+        </div>
+        <div class="pnGrid2">
+          <label>Cidade *<input name="city" required value="Nova Santa Rita, RS"></label>
+          <label>Bairro *<input name="neighborhood" required placeholder="Ex.: Centro"></label>
+        </div>
+        <label>Ideia de desconto / benefício (opcional)<input name="benefitIdea" placeholder="Ex.: 20% OFF no combo família"></label>
+        <label>Observação (opcional)<textarea name="notes" rows="2" placeholder="Instagram, horário de atendimento ou dúvida"></textarea></label>
+        <button class="pnBtn pnBtnWide" type="submit">Enviar cadastro da minha loja</button>
+      </form>
       <section class="pnCard">
-        <h2>Selo Parceiro Fundador e oferta do clube</h2>
-        <p>As primeiras lojas da cidade ganham o selo Parceiro Fundador por 90 dias em troca de uma oferta forte. Restaurante e comércio podem criar um prato ou serviço exclusivo só para o Novaes Connect.</p>
-      </section>
-      <section class="pnCard">
-        <h2>Kit Instagram e WhatsApp</h2>
-        <p>Copie o texto, publique e coloque o QR da loja no caixa.</p>
-        <label>Instagram<textarea readonly rows="3">${kitIg}</textarea></label>
-        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(kitIg)}">Copiar texto do Instagram</button>
-        <label>WhatsApp<textarea readonly rows="3">${kitWa}</textarea></label>
-        <button type="button" class="pnBtnGhost" data-copy-kit="${escapeHTML(kitWa)}">Copiar texto do WhatsApp</button>
-      </section>
-      <section class="pnCard">
-        <h2>Indique uma empresa</h2>
-        <p>Indique outra loja ou uma empresa que queira dar o clube aos funcionários. Quem indicar pode ganhar destaque ou um mês extra, combinado com a NovaesWeb.</p>
+        <div class="pnCardHead">
+          <h2>Indique uma empresa e ganhe desconto</h2>
+          <span class="pnPill" style="background:#faf5ff;color:#6d00f5;border:1px solid #d8b4fe">Recompensa mensal</span>
+        </div>
+        <p>Não é dono da loja? Indique a empresa onde você trabalha ou uma loja da sua cidade — <strong>se ela aceitar entrar, você ganha desconto todo mês!</strong></p>
         <form class="pnForm" id="companyReferForm">
-          <label>Seu nome<input name="ownerName" required minlength="2"></label>
-          <label>WhatsApp<input name="whatsapp" required minlength="8"></label>
-          <label>Empresa indicada<input name="businessName" required minlength="2"></label>
-          <label>Tipo
-            <select name="kind"><option value="loja">Loja ou restaurante</option><option value="empresa">Empresa para benefício</option></select>
+          <label>Seu nome completo *<input name="ownerName" required minlength="2" value="${escapeHTML(typeof supabaseAdapter!=='undefined'?(supabaseAdapter.getAuthSession?.()?.user?.user_metadata?.full_name||''):'')}" placeholder="Ex.: João Silva"></label>
+          <div class="pnGrid2">
+            <label>Seu WhatsApp *<input name="whatsapp" required minlength="8" placeholder="(51) 99999-9999"></label>
+            <label>Seu e-mail (para o desconto)<input type="email" name="email" value="${escapeHTML(typeof supabaseAdapter!=='undefined'?(supabaseAdapter.getAuthSession?.()?.user?.email||''):'')}" placeholder="voce@email.com"></label>
+          </div>
+          <label>Nome da empresa indicada *<input name="businessName" required minlength="2" placeholder="Ex.: Empresa onde você trabalha ou loja"></label>
+          <label>Cidade (opcional)<input name="city" placeholder="Ex.: Nova Santa Rita, RS"></label>
+          <label>Tipo de indicação
+            <select name="kind">
+              <option value="empresa">Empresa onde eu trabalho (benefício RH)</option>
+              <option value="loja">Loja ou restaurante da minha cidade</option>
+            </select>
           </label>
-          <button class="pnBtn" type="submit">Enviar indicação</button>
+          <label>Observação (opcional)<textarea name="notes" rows="2" placeholder="Ex.: Contato do RH, endereço ou por que recomenda essa empresa"></textarea></label>
+          <button class="pnBtn pnBtnGhost pnBtnWide" type="submit">Enviar indicação</button>
         </form>
       </section>
-      <div class="pnWizLayout">
-        <form class="pnCard pnForm pnNoMargin" id="partnerLeadForm">
-          ${stepper}
-          ${stepBody}
-        </form>
-        <aside class="pnCard pnPreviewBox pnNoMargin">
-          <span class="pnEyebrow">PRÉVIA NO APP</span>
-          <div class="pnMiniStore">
-            <div class="pnMiniImg"><img src="assets/service.jpg" alt=""><span class="pnPill pnActive">${escapeHTML(leadDraft.category||'Categoria')}</span></div>
-            <div class="pnMiniBody">
-              <strong id="wizPrevName">${escapeHTML(leadDraft.businessName||'Sua empresa')}</strong>
-              <small id="wizPrevLoc">${escapeHTML(leadDraft.neighborhood||'Seu bairro')} · ${escapeHTML(leadDraft.city)}</small>
-              <span class="pnTileCount" id="wizPrevDeal">${escapeHTML(leadDraft.benefitIdea||'Sua promoção aparecerá aqui')}</span>
-            </div>
-          </div>
-          <p class="pnMiniNote" id="wizPrevAddr">${leadDraft.street?`📍 ${escapeHTML(leadDraft.street)}${leadDraft.number?', '+escapeHTML(leadDraft.number):''}`:'Preencha o endereço no passo 2 para ver aqui.'}</p>
-        </aside>
-      </div>
     </div>`
   }
 
@@ -1956,14 +1958,14 @@ const panelScreens = (() => {
         <a class="pnBack" href="#perfil">Voltar</a>
       </div>
       <div class="pnDoorGrid">
-        <a class="pnDoor" href="#seja-parceiro"><strong>Sou loja</strong><span>Entrar grátis e oferecer desconto</span></a>
-        <a class="pnDoor isOn" href="#beneficio-empresa"><strong>Sou empresa</strong><span>Dar o clube como benefício</span></a>
+        <a class="pnDoor" href="#seja-parceiro"><strong>🏪 Sou loja</strong><span>Quero colocar minha loja no clube</span></a>
+        <a class="pnDoor isOn" href="#beneficio-empresa"><strong>🏢 Sou empresa</strong><span>Quero dar benefício aos meus funcionários</span></a>
       </div>
       <section class="pnPartnerHero">
         <div>
-          <span class="pnHeroFreePill">DOIS JEITOS DE OFERECER O CLUBE</span>
-          <h2>A empresa escolhe pagar as vagas ou só liberar 20% na mensalidade.</h2>
-          <p>No primeiro modelo, a empresa contrata um pacote e o funcionário usa sem pagar. No segundo, a empresa adere ao convênio e cada colaborador assina por R$ 11,12.</p>
+          <span class="pnHeroFreePill">BENEFÍCIO CORPORATIVO PARA FUNCIONÁRIOS</span>
+          <h2>Ofereça o Novaes Connect para toda sua equipe sem código!</h2>
+          <p>Você cadastra Nome, CPF e E-mail no painel da empresa — o funcionário só escolhe sua empresa, confirma CPF e e-mail e já usa!</p>
         </div>
       </section>
       <div class="pnSplit2">
@@ -1976,23 +1978,30 @@ const panelScreens = (() => {
         </section>
         <section class="pnCard">
           <h2>Convênio com 20% para o funcionário</h2>
-          <p>A empresa não assume a mensalidade de todo mundo. O RH cadastra o CPF do colaborador, gera a credencial individual única e ele assina com 20% de desconto.</p>
+          <p>A empresa não assume a mensalidade de todo mundo. O RH cadastra Nome, CPF e E-mail do colaborador e ele assina com 20% de desconto.</p>
         </section>
       </div>
       <form class="pnCard pnForm" id="companyBenefitForm">
-        <h2>Quero oferecer o Novaes Connect</h2>
-        <label>Nome da empresa<input name="businessName" required minlength="2"></label>
-        <label>Responsável<input name="ownerName" required minlength="2"></label>
-        <label>WhatsApp<input name="whatsapp" required minlength="8"></label>
-        <label>Cidade<input name="city" required value="Nova Santa Rita, RS"></label>
+        <div class="pnCardHead">
+          <h2>Quero dar benefício aos meus funcionários</h2>
+          <span class="pnPill" style="background:#e0f2fe;color:#075985">Benefício Empresarial (RH)</span>
+        </div>
+        <label>Nome da empresa *<input name="businessName" required minlength="2" placeholder="Ex.: Metalúrgica Sul"></label>
+        <div class="pnGrid2">
+          <label>Responsável (RH / Gestor) *<input name="ownerName" required minlength="2" placeholder="Ex.: Mariana Costa"></label>
+          <label>WhatsApp *<input name="whatsapp" required minlength="8" placeholder="(51) 99999-9999"></label>
+        </div>
+        <div class="pnGrid2">
+          <label>Cidade *<input name="city" required value="Nova Santa Rita, RS"></label>
+          <label>Quantos funcionários?<input name="notes" placeholder="Ex.: 25 pessoas"></label>
+        </div>
         <label>Modelo
           <select name="kind">
             <option value="vagas">A empresa paga as vagas</option>
-            <option value="convenio">Convênio: funcionário paga com 20%</option>
+            <option value="convenio">Convênio: funcionário paga com 20% OFF</option>
           </select>
         </label>
-        <label>Quantos funcionários?<input name="notes" placeholder="Ex.: 25 pessoas"></label>
-        <button class="pnBtn" type="submit">Enviar pedido</button>
+        <button class="pnBtn pnBtnWide" type="submit">Solicitar plano para minha empresa</button>
       </form>
     </div>`
   }
@@ -2417,9 +2426,6 @@ const panelScreens = (() => {
         <div class="pnCard pnStatCard"><small>Implementados</small><strong class="pnGreen">${cntDone}</strong></div>
       </div>
       <p class="pnHint">🔒 Canal 100% privado entre os lojistas e a NovaesWeb. Estes comentários <strong>nunca aparecem no site público</strong>.</p>
-      <details class="pnCard"><summary>Sugestões locais de empresas · Demonstração</summary>
-        ${readList('companySuggestions').filter(item=>typeof item?.text==='string').map(item=>`<p>${escapeHTML(item.text)} · ${new Date(item.createdAt).toLocaleDateString('pt-BR')}</p>`).join('')||'<p>Nenhuma sugestão neste navegador.</p>'}
-      </details>
       <div class="pnFilterBar">${chips}</div>
       <div class="pnLeadList">
         ${list.map(f => {
@@ -2450,22 +2456,47 @@ const panelScreens = (() => {
     } else if (adminTab === 'leads') {
       const statusLabels = { new:'Novo', contacted:'Em contato', approved:'Aprovado', rejected:'Recusado' }
       const statusClasses = { new:'pnLeadNew', contacted:'pnLeadContact', approved:'pnActive', rejected:'pnPaused' }
+      const leadKindOf = l => {
+        const txt = `${l.category||''} ${l.notes||''} ${l.benefitIdea||''}`.toLowerCase()
+        if (/indica[cç][aã]o|sugest[aã]o/.test(txt)) return 'referral'
+        if (/benef[ií]cio empresarial|rh|funcion[aá]rio|conv[eê]nio/.test(txt)) return 'corporate'
+        return 'store'
+      }
+      const kindBadge = {
+        store: '<span class="pnPill" style="background:#f3ecff;color:#5c0099;border:1px solid #d8b4fe">🏪 Quer colocar a loja</span>',
+        corporate: '<span class="pnPill" style="background:#e0f2fe;color:#075985;border:1px solid #bae6fd">🏢 Benefício funcionários</span>',
+        referral: '<span class="pnPill" style="background:#dcfce7;color:#166534;border:1px solid #86efac">🎁 Indicação de cliente</span>'
+      }
       const total = st.leads.length
-      const cntNew = st.leads.filter(l => l.status === 'new').length
-      const cntContact = st.leads.filter(l => l.status === 'contacted').length
-      const cntApproved = st.leads.filter(l => l.status === 'approved').length
-      const filtered = leadFilter === 'all' ? st.leads : st.leads.filter(l => l.status === leadFilter)
-      const chips = [['all','Todos'],['new','Novos'],['contacted','Em contato'],['approved','Aprovados'],['rejected','Recusados']]
-        .map(([id,label]) => `<button type="button" data-lead-filter="${id}" aria-pressed="${leadFilter===id}">${label}</button>`).join('')
+      const cntStore = st.leads.filter(l => leadKindOf(l) === 'store').length
+      const cntCorp = st.leads.filter(l => leadKindOf(l) === 'corporate').length
+      const cntRef = st.leads.filter(l => leadKindOf(l) === 'referral').length
+      const filtered = leadFilter === 'all'
+        ? st.leads
+        : ['store','corporate','referral'].includes(leadFilter)
+          ? st.leads.filter(l => leadKindOf(l) === leadFilter)
+          : st.leads.filter(l => l.status === leadFilter)
+      const chips = [
+        ['all', `Todos (${total})`],
+        ['store', `🏪 Lojas (${cntStore})`],
+        ['corporate', `🏢 Empresas RH (${cntCorp})`],
+        ['referral', `🎁 Indicações (${cntRef})`],
+        ['new', 'Novos'],
+        ['approved', 'Aprovados']
+      ].map(([id,label]) => `<button type="button" data-lead-filter="${id}" aria-pressed="${leadFilter===id}">${label}</button>`).join('')
       body = `<div class="pnStats">
         <div class="pnCard pnStatCard"><small>Total recebidos</small><strong>${total}</strong></div>
-        <div class="pnCard pnStatCard pnStatAccent"><small>Novos leads</small><strong class="pnLeadNewTxt">${cntNew}</strong></div>
-        <div class="pnCard pnStatCard"><small>Em contato</small><strong>${cntContact}</strong></div>
-        <div class="pnCard pnStatCard"><small>Aprovados</small><strong class="pnGreen">${cntApproved}</strong></div>
+        <div class="pnCard pnStatCard"><small>Lojas (entrar no clube)</small><strong style="color:#6d00f5">${cntStore}</strong></div>
+        <div class="pnCard pnStatCard"><small>Empresas (funcionários)</small><strong style="color:#0369a1">${cntCorp}</strong></div>
+        <div class="pnCard pnStatCard pnStatAccent"><small>Indicações de clientes</small><strong class="pnGreen">${cntRef}</strong></div>
       </div>
-      <div class="pnFilterBar">${chips}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div class="pnFilterBar" style="margin:0">${chips}</div>
+        <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-refresh-leads>Atualizar leads</button>
+      </div>
       <div class="pnLeadList">
         ${filtered.map(l => {
+          const lKind = leadKindOf(l)
           const digits = String(l.whatsapp || '').replace(/\D/g, '')
           const waNum = digits.startsWith('55') ? digits : '55' + digits
           const waText = encodeURIComponent(`Olá ${l.ownerName || ''}! Recebemos o cadastro da empresa ${l.businessName} no Novaes Connect e gostaríamos de conversar sobre a parceria.`)
@@ -2479,6 +2510,7 @@ const panelScreens = (() => {
                 <div class="pnLeadTitleRow">
                   <h3>${escapeHTML(l.businessName)}</h3>
                   <span class="pnPill ${statusClasses[l.status]||'pnActive'}">${statusLabels[l.status]||l.status}</span>
+                  ${kindBadge[lKind]}
                 </div>
                 <small>${escapeHTML(l.category)} · ${escapeHTML(l.neighborhood)} · ${escapeHTML(l.city)}${when?' · '+when:''}</small>
               </div>
@@ -2499,7 +2531,8 @@ const panelScreens = (() => {
             <div class="pnLeadActions">
               ${digits?`<a class="pnWaBtn" href="${waUrl}" target="_blank" rel="noopener noreferrer">Chamar no WhatsApp</a>`:''}
               ${mapsUrl?`<a class="pnBtnGhost pnNoMargin" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">Ver no Maps</a>`:''}
-              ${l.status!=='approved'?`<button type="button" class="pnBtnGhost pnNoMargin" data-lead-approve="${escapeHTML(l.id)}">Aprovar e adicionar às lojas</button>`:'<span class="pnGreen" style="font-size:13px;font-weight:700">✓ Já adicionada</span>'}
+              ${l.status!=='approved'?`<button type="button" class="pnBtn pnBtnGreen pnNoMargin pnBtnXs" data-lead-reward="${escapeHTML(l.id)}">✓ Aceitar e dar desconto</button>`:'<span class="pnGreen" style="font-size:13px;font-weight:700">✓ Aceita / Desconto liberado</span>'}
+              ${l.status!=='approved'?`<button type="button" class="pnBtnGhost pnNoMargin" data-lead-approve="${escapeHTML(l.id)}">Aprovar e adicionar às lojas</button>`:''}
               <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-lead-delete="${escapeHTML(l.id)}">Excluir</button>
             </div>
           </article>`
@@ -2613,7 +2646,9 @@ const panelScreens = (() => {
       // Agrupa por pagador (quantos pagamentos pagos + total pago + histórico mês a mês)
       const q = normalize(finSearch.trim())
       const filteredRecs = allRecords.filter(r => {
-        if (finFilter !== 'all' && r.source !== finFilter) return false
+        if (finHideOverdue && r.status === 'overdue' && finFilter !== 'overdue') return false
+        if (finFilter === 'overdue' && r.status !== 'overdue') return false
+        if (!['all','overdue'].includes(finFilter) && r.source !== finFilter) return false
         if (!q) return true
         return normalize(`${r.payer_name} ${r.payer_email} ${r.kind_label} ${r.billing_month} ${r.asaas_payment_id}`).includes(q)
       })
@@ -2640,11 +2675,13 @@ const panelScreens = (() => {
       const groups = [...groupsMap.values()].sort((a, b2) => b2.paid_total_cents - a.paid_total_cents || b2.items.length - a.items.length)
       const partnerPaidCents = adminPartnerInvoices.filter(i => i.status === 'paid').reduce((s, i) => s + Number(i.amount_cents || 0), 0)
       const partnerPendingCents = adminPartnerInvoices.filter(isFreshPending).reduce((s, i) => s + Number(i.amount_cents || 0), 0)
+      const cntOverdue = allRecords.filter(r => r.status === 'overdue').length
       const finChips = [
-        ['all', `Todos (${allRecords.length})`],
+        ['all', `Todos ativos (${allRecords.filter(r=>!finHideOverdue||r.status!=='overdue').length})`],
         ['corporate', `Empresas (${allRecords.filter(r=>r.source==='corporate').length})`],
         ['store_vip', `Lojas VIP (${allRecords.filter(r=>r.source==='store_vip').length})`],
-        ['consumer', `Clientes (${allRecords.filter(r=>r.source==='consumer').length})`]
+        ['consumer', `Clientes (${allRecords.filter(r=>r.source==='consumer'&&(!finHideOverdue||r.status!=='overdue')).length})`],
+        ...(cntOverdue ? [['overdue', `Vencidas (${cntOverdue})`]] : [])
       ].map(([id, lbl]) => `<button type="button" data-fin-filter="${id}" aria-pressed="${finFilter===id}">${lbl}</button>`).join('')
       body = `<div class="pnStats">
         <div class="pnCard pnStatCard pnStatAccent"><small>Receita NovaesWeb (Asaas)</small><strong class="pnGreen">${money(((b.confirmed_cents||0)+partnerPaidCents)/100)}</strong><span>${b.active_subscriptions||0} assinantes ativos</span></div>
@@ -4183,6 +4220,19 @@ const panelScreens = (() => {
       }).catch(err => { if (typeof pageLoader !== 'undefined') pageLoader.hide(); notice('Erro', `<p>${escapeHTML(safeUiError(err))}</p>`) })
       return
     }
+    if (e.target.closest('[data-refresh-leads]')) {
+      if (typeof platformConfig !== 'undefined' && platformConfig.syncAdminDataFromSupabase) {
+        if (typeof pageLoader !== 'undefined') pageLoader.show('Atualizando leads…')
+        platformConfig.syncAdminDataFromSupabase().then(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          render()
+        }).catch(() => {
+          if (typeof pageLoader !== 'undefined') pageLoader.hide()
+          notice('Não foi possível atualizar', '<p>Verifique sua conexão e tente novamente.</p>')
+        })
+      }
+      return
+    }
     const finFilterBtn = e.target.closest('[data-fin-filter]')?.dataset.finFilter
     if (finFilterBtn) { finFilter = finFilterBtn; render(); return }
     const openRecBtn = e.target.closest('[data-open-receipt]')
@@ -5040,6 +5090,34 @@ const panelScreens = (() => {
     }
     const lFilter = e.target.closest('[data-lead-filter]')?.dataset.leadFilter
     if (lFilter) { leadFilter = lFilter; render(); return }
+    const lReward = e.target.closest('[data-lead-reward]')?.dataset.leadReward
+    if (lReward) {
+      const lead = st.leads.find(x => x.id === lReward)
+      if (!lead) return
+      notice('Aceitar indicação e dar desconto', `
+        <p style="margin-bottom:10px">Empresa indicada: <strong>${escapeHTML(lead.businessName)}</strong><br>Cliente que indicou: <strong>${escapeHTML(lead.ownerName || 'Cliente')}</strong>${lead.email?` (${escapeHTML(lead.email)})`:''}</p>
+        <form class="pnForm" id="adminLeadRewardForm" style="margin:0;text-align:left">
+          <input type="hidden" name="leadId" value="${escapeHTML(lead.id)}">
+          <label>Quanto de desconto mensal você quer dar? *
+            <input type="text" name="rewardText" required placeholder="Ex.: R$ 5,00/mês de desconto, 50% OFF ou 1 mês grátis">
+          </label>
+          <div class="pnSeatPresets" style="margin-top:6px">
+            <span>Atalhos:</span>
+            ${['R$ 3,00/mês','R$ 5,00/mês','R$ 10,00/mês','50% OFF','1 mês grátis'].map(p=>`<button type="button" data-reward-preset="${p}">${p}</button>`).join('')}
+          </div>
+          <label>Mensagem para o cliente (opcional)
+            <textarea name="rewardNote" rows="2" placeholder="Ex.: Parabéns! A empresa aceitou e seu desconto já está liberado."></textarea>
+          </label>
+          <button type="submit" class="pnBtn pnBtnGreen pnBtnWide" style="margin-top:12px">Aceitar indicação e avisar cliente</button>
+        </form>`)
+      return
+    }
+    const rwPreset = e.target.closest('[data-reward-preset]')?.dataset.rewardPreset
+    if (rwPreset) {
+      const form = e.target.closest('form')
+      if (form?.elements?.rewardText) form.elements.rewardText.value = `${rwPreset} de desconto`
+      return
+    }
     const lApprove = e.target.closest('[data-lead-approve]')?.dataset.leadApprove
     if (lApprove) {
       const created = platformConfig.convertLeadToStore(lApprove)
@@ -5581,7 +5659,7 @@ const panelScreens = (() => {
             highlightId: res.user_id
           })
           notice(isCorp ? 'Conta Empresarial criada!' : 'Login do Lojista criado!', isCorp
-            ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong><br>Modo de acesso: <strong>Nominal por CPF (código individual único por funcionário)</strong></p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada funcionário com Nome, CPF e E-mail.</p>`
+            ? `<p>Empresa: <strong>${escapeHTML(payload.company_name)}</strong><br>Limite travado em: <strong>${payload.max_seats} funcionários</strong><br>Modo de acesso: <strong>Empresa + CPF + E-mail (sem código!)</strong></p><p>${sendInvite ? `Enviamos convite para <strong>${escapeHTML(payload.email)}</strong> criar a senha.` : `Acesso liberado para <strong>${escapeHTML(payload.email)}</strong> com a senha definida.`} A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada funcionário com Nome, CPF e E-mail.</p>`
             : (sendInvite
               ? `<p>Enviamos um convite para <strong>${escapeHTML(payload.email)}</strong> criar a própria senha e entrar em <code>https://novaes-parceiros.vercel.app/</code>.</p>`
               : `<p><strong>${escapeHTML(payload.email)}</strong> já pode entrar em <code>https://novaes-parceiros.vercel.app/</code> com a senha definida.</p>`))
@@ -5663,25 +5741,85 @@ const panelScreens = (() => {
       render()
       return
     }
+    if (form.id === 'adminLeadRewardForm') {
+      e.preventDefault()
+      const leadId = form.elements.leadId.value
+      const rewardText = form.elements.rewardText.value.trim()
+      const rewardNote = form.elements.rewardNote.value.trim()
+      const lead = platformConfig.state.leads.find(x => x.id === leadId)
+      if (!lead) return
+      platformConfig.updateLeadStatus(leadId, 'approved')
+      const digits = String(lead.whatsapp || '').replace(/\D/g, '')
+      const waNum = digits.startsWith('55') ? digits : '55' + digits
+      const msg = `Olá ${lead.ownerName || ''}! 🎉 Indicação aceita no Novaes Connect! A empresa *${lead.businessName}* entrou para o clube e você ganhou *${rewardText}* ao mês!${rewardNote ? ' ' + rewardNote : ''}`
+      const waUrl = digits ? `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}` : ''
+      if (dialog.open) dialog.close()
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.updateLeadStatus && !String(leadId).startsWith('lead-')) {
+        supabaseAdapter.updateLeadStatus(leadId, 'approved').catch(() => {})
+      }
+      adminSuccessFx({ title: 'Indicação aceita!', subtitle: `Desconto de ${rewardText} registrado para ${lead.ownerName || 'o cliente'}.` })
+      notice('Indicação aceita! 🎉', `
+        <p>A indicação de <strong>${escapeHTML(lead.ownerName || 'cliente')}</strong> para <strong>${escapeHTML(lead.businessName)}</strong> foi marcada como <strong>Aprovada</strong>.</p>
+        <p class="pnHint" style="margin:10px 0"><strong>Prêmio / desconto definido:</strong> ${escapeHTML(rewardText)}</p>
+        <div style="display:grid;gap:8px;margin-top:12px">
+          ${waUrl ? `<a class="pnWaBtn" style="justify-content:center;padding:11px 14px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Enviar aviso no WhatsApp do cliente</a>` : ''}
+          <button type="button" class="pnBtnGhost pnBtnWide pnNoMargin" data-copy-text="${escapeHTML(msg)}">Copiar mensagem de desconto</button>
+        </div>`)
+      render()
+      return
+    }
+    if (form.id === 'storeSignupForm') {
+      e.preventDefault()
+      const lead = {
+        businessName: form.elements.businessName.value.trim(),
+        category: form.elements.category?.value || 'Cadastro de Loja',
+        city: form.elements.city.value.trim(),
+        neighborhood: form.elements.neighborhood.value.trim(),
+        street: 'A combinar',
+        number: 's/n',
+        ownerName: form.elements.ownerName.value.trim(),
+        whatsapp: form.elements.whatsapp.value.trim(),
+        benefitIdea: form.elements.benefitIdea?.value.trim() || 'A definir com a loja',
+        notes: `[LOJA - QUER ENTRAR NO CLUBE] ${form.elements.notes?.value.trim() || ''}`.trim(),
+        occasions: []
+      }
+      if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
+        supabaseAdapter.insertLead(lead).then(() => notice('Cadastro da loja enviado! 🏪', `<p>Recebemos o pedido de <strong>${escapeHTML(lead.businessName)}</strong> para entrar grátis no clube! A equipe NovaesWeb vai falar com você pelo WhatsApp.</p>`)).catch(() => notice('Não foi possível enviar', '<p>Tente de novo em instantes.</p>'))
+      } else {
+        platformConfig.addLead(lead)
+        notice('Cadastro registrado! 🏪', `<p>Recebemos o pedido de <strong>${escapeHTML(lead.businessName)}</strong>!</p>`)
+      }
+      form.reset()
+      return
+    }
     if (form.id === 'companyBenefitForm' || form.id === 'companyReferForm') {
       e.preventDefault()
       const kind = form.elements.kind?.value || 'empresa'
+      const isRef = form.id === 'companyReferForm'
       const lead = {
         businessName: form.elements.businessName.value.trim(),
-        category: form.id === 'companyReferForm' ? 'Indicação de empresa' : 'Benefício empresarial',
+        category: isRef ? 'Indicação de empresa' : 'Benefício empresarial',
         city: form.elements.city?.value.trim() || 'Nova Santa Rita, RS',
         neighborhood: 'Centro',
         street: 'A combinar',
         number: 's/n',
         ownerName: form.elements.ownerName.value.trim(),
         whatsapp: form.elements.whatsapp.value.trim(),
-        benefitIdea: kind === 'convenio' ? 'Convênio 20% para funcionários' : kind === 'loja' ? 'Indicação de loja parceira' : 'Empresa paga as vagas',
-        notes: form.elements.notes?.value.trim() || (form.id === 'companyReferForm' ? 'Indicação enviada pelo site' : ''),
+        email: form.elements.email?.value.trim() || '',
+        benefitIdea: isRef
+          ? (kind === 'loja' ? 'Indicação de loja parceira' : 'Indicação de empresa (benefício RH)')
+          : (kind === 'convenio' ? 'Convênio 20% para funcionários' : 'Empresa paga as vagas'),
+        notes: isRef
+          ? `[INDICAÇÃO DE CLIENTE] ${form.elements.notes?.value.trim() || 'Enviada pelo perfil do cliente'}`
+          : `[EMPRESA - BENEFÍCIO FUNCIONÁRIOS] ${form.elements.notes?.value.trim() || ''}`.trim(),
         occasions: []
       }
       if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.isConfigured()) {
-        supabaseAdapter.insertLead(lead).then(() => notice('Pedido enviado', '<p>A NovaesWeb vai falar com você pelo WhatsApp.</p>')).catch(() => notice('Não foi possível enviar', '<p>Tente de novo em instantes.</p>'))
-      } else notice('Pedido registrado', '<p>A NovaesWeb vai falar com você pelo WhatsApp.</p>')
+        supabaseAdapter.insertLead(lead).then(() => notice('Indicação enviada! 🎉', `<p>Recebemos sua indicação de <strong>${escapeHTML(lead.businessName)}</strong>! Se a empresa aceitar entrar no Novaes Connect, nossa equipe vai liberar seu desconto mensal e te avisar pelo WhatsApp.</p>`)).catch(() => notice('Não foi possível enviar', '<p>Tente de novo em instantes.</p>'))
+      } else {
+        platformConfig.addLead(lead)
+        notice('Indicação registrada! 🎉', `<p>Se <strong>${escapeHTML(lead.businessName)}</strong> aceitar entrar no clube, você ganha desconto mensal!</p>`)
+      }
       form.reset()
       return
     }

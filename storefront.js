@@ -225,15 +225,15 @@ document.addEventListener('click', async event => {
       break
     case 'share': {
       const url = location.href
-      const title = o.name + ' · Novaes Connect (demonstração)'
+      const title = o.name + ' · Novaes Connect'
       try {
         if (navigator.share) await navigator.share({title, text:title, url})
         else {
           await navigator.clipboard.writeText(url)
-          notice('Link copiado', 'O link da prévia local funciona apenas neste dispositivo.')
+          notice('Link copiado', 'O link desta loja foi copiado para a área de transferência.')
         }
       } catch (error) {
-        if (error.name !== 'AbortError') notice('Copie o link local', `<input aria-label="Link local" readonly value="${escapeHTML(url)}">`)
+        if (error.name !== 'AbortError') notice('Copie o link', `<input aria-label="Link da loja" readonly value="${escapeHTML(url)}">`)
       }
       break
     }

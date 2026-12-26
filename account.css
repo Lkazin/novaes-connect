@@ -676,4 +676,14 @@ a.acMain.nvAuthSubmit.isCorpBtn{
 }
 .nvGoogleBtn:hover{border-color:#94a3b8!important;background:#f8fafc!important;transform:translateY(-1px)}
 .nvGoogleBtn:active{transform:scale(.99)}
+.nvBackBtn{
+  display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;
+  background:#fff;border:1.5px solid #e2e8f0;color:#334155;
+  font-size:13px;font-weight:750;cursor:pointer;text-decoration:none;flex:none;
+  box-shadow:0 2px 6px rgba(15,23,42,.04);transition:border-color .15s,background .15s,color .15s
+}
+.nvBackBtn svg{width:16px;height:16px}
+.nvBackBtn:hover{border-color:#c084fc;background:#faf5ff;color:#6d00f5}
+.accountPage .acHead:has(.nvBackBtn){justify-content:flex-start!important;gap:12px!important}
+.accountPage .acHead:has(.nvBackBtn) h1{margin:0!important}
 

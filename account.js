@@ -198,12 +198,16 @@ const accountScreens = (() => {
   }
   const link = (to,label,primary=false) => `<a class="${primary?'acMain':'acLink'}" href="#${to}">${label}</a>`
   const action = (key,label,primary=false) => `<button type="button" class="${primary?'acMain':'acLink'}" data-account="${key}">${label}</button>`
+  const noBackTitles = new Set(['Entrar', 'Criar conta', 'Recuperar senha', 'Acesso do Colaborador', 'Ativar Benefício Empresarial', 'Benefício Empresarial'])
   const wrap = (title,content) => {
     clearInterval(timer)
     clearInterval(pollTimer)
     clearInterval(billPollTimer)
     clearInterval(perkTimer)
-    return `<div class="accountPage"><div class="acHead"><h1>${title}</h1></div>${content}</div>`
+    const backBtn = noBackTitles.has(title)
+      ? ''
+      : `<button type="button" class="nvBackBtn" data-action="back" aria-label="Voltar">${icon('back')}<span>Voltar</span></button>`
+    return `<div class="accountPage"><div class="acHead">${backBtn}<h1>${title}</h1></div>${content}</div>`
   }
   async function syncPublicCorporate(force = false) {
     if (publicCorpLoaded && !force) return
@@ -517,15 +521,14 @@ const accountScreens = (() => {
         ${hasActivePaidPlan() && !cancelAtEnd && !isCorpOnly ? row('cancelMySub','Cancelar minha assinatura','tag') : ''}
       </div>
       ${typeof novaesMember!=='undefined'?novaesMember.usagePanel():''}
-      ${signed && hasActivePaidPlan() ? familyBoxHtml() : ''}
       <h2 class="acGroup">Parceiros</h2>
       <div class="acPanel acPartnerCta">
         <div>
           <strong>Duas portas para empresas</strong>
           <p>A loja entra de graça para oferecer desconto. A empresa pode pagar as vagas da equipe ou só liberar 20% na mensalidade do funcionário.</p>
         </div>
-        <a class="acMain" href="#seja-parceiro">Sou loja · entrar grátis</a>
-        <a class="acLink" href="#beneficio-empresa">Sou empresa · benefício para funcionários</a>
+        <a class="acMain" href="#seja-parceiro">🏪 Sou loja · colocar minha loja</a>
+        <a class="acLink" href="#beneficio-empresa">🏢 Sou empresa · benefício aos funcionários</a>
         <a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Já sou parceiro · Acessar portal</a>
         ${ownsCorporate ? '<a class="acLink" href="https://novaes-parceiros.vercel.app/" target="_blank" rel="noopener noreferrer">Abrir painel RH da empresa</a>' : ''}
       </div>
@@ -897,32 +900,14 @@ const accountScreens = (() => {
       ${link('cadastro','Criar conta',true)}${link('login','Já tenho conta')}${link('explorar','Continuar explorando')}
       <section class="acPanel acGuestSteps"><h2>Como usar</h2><ol><li><b>Escolha uma oferta</b> no Explorar</li><li><b>Gere o QR Code</b> desta tela</li><li><b>Mostre no caixa</b> para receber o desconto</li></ol></section>`
   }
-  function familyBoxHtml() {
-    if (signed && hasActivePaidPlan() && !familyInviteCode) {
-      setTimeout(() => {
-        supabaseAdapter.getOrCreateFamilyInvite?.().then(res => {
-          if (res?.ok && res.invite_code) { familyInviteCode = res.invite_code; if (main.matches('.perfil,.carteira')) render() }
-        }).catch(() => {})
-      }, 40)
-    }
-    return `<section class="acPanel">
-      <strong>Combo família</strong>
-      <p>Quem já assina pode liberar 10% na mensalidade de um familiar. O familiar cria a conta, informa o código e assina com desconto.</p>
-      ${familyInviteCode ? `<p>Seu código: <strong class="nc-code">${escapeHTML(familyInviteCode)}</strong></p>
-        <button type="button" class="acLink" data-account="copyFamily">Copiar código da família</button>` : `<p><small>O código aparece assim que a assinatura estiver ativa.</small></p>`}
-      <form class="acForm" id="joinFamilyForm" style="display:grid;gap:8px;margin-top:10px">
-        <input type="text" name="code" maxlength="16" placeholder="Código da família (FAM-XXXXXX)" style="text-transform:uppercase">
-        <button type="submit" class="acMain">Ativar combo família</button>
-      </form>
-    </section>`
-  }
+  function familyBoxHtml() { return '' }
   function plans() {
     if (signed && !billingLoaded) setTimeout(() => syncRealBilling(false), 100)
     if (!commercialLoaded) setTimeout(() => syncCommercialOffer(false), 80)
     const usedAll = freeCouponsUsed >= planConfig.freeCouponsLimit
     const employeeOn = !!(commercialOffer?.employee_discount || corpDiscount)
-    const familyOn = !!commercialOffer?.family_eligible
-    const monthlyCentsNow = employeeOn ? (commercialOffer?.employee_cents || 1112) : familyOn ? (commercialOffer?.family_cents || 1251) : planConfig.monthlyCents
+    const familyOn = false
+    const monthlyCentsNow = employeeOn ? (commercialOffer?.employee_cents || 1112) : planConfig.monthlyCents
     const monthlyVal = money(monthlyCentsNow / 100)
     const publicMonthlyVal = money(planConfig.monthlyCents / 100)
     const annualVal = money(planConfig.annualCents / 100)
@@ -983,10 +968,10 @@ const accountScreens = (() => {
       const isTest = selectedPlanCode === 'test_pix_5'
       const isTrial = selectedPlanCode === 'trial_15'
       const isEmployee = selectedPlanCode === 'employee_monthly'
-      const isFamily = selectedPlanCode === 'family_monthly' || selectedPlanCode === 'family_employee_monthly'
+      const isFamily = false
       const amountTxt = corpPlan ? money((corpPlan.price_cents || 8990) / 100) : isTest ? 'R$ 5,00' : isTrial ? trialVal : isAnnual ? annualVal : monthlyVal
       const cycleTxt = isTest || isTrial ? 'único' : isAnnual ? '/ano' : '/mês'
-      const badgeTxt = corpPlan ? `PLANO EMPRESARIAL · ATÉ ${corpPlan.max_seats || 10} FUNCIONÁRIOS` : isTest ? 'TESTE PIX · SANDBOX/REAL' : isTrial ? `OFERTA DE ENTRADA · ${trialDays} DIAS` : isAnnual ? 'PLANO ANUAL · 1 MÊS GRÁTIS' : isEmployee ? 'FUNCIONÁRIO CONVENIADO · 20% OFF' : isFamily ? 'COMBO FAMÍLIA · 10% OFF' : 'PLANO MENSAL · MAIS POPULAR'
+      const badgeTxt = corpPlan ? `PLANO EMPRESARIAL · ATÉ ${corpPlan.max_seats || 10} FUNCIONÁRIOS` : isTest ? 'TESTE PIX · SANDBOX/REAL' : isTrial ? `OFERTA DE ENTRADA · ${trialDays} DIAS` : isAnnual ? 'PLANO ANUAL · 1 MÊS GRÁTIS' : isEmployee ? 'FUNCIONÁRIO CONVENIADO · 20% OFF' : 'PLANO MENSAL · MAIS POPULAR'
       const defaultPay = isTest ? 'PIX' : 'CREDIT_CARD'
       const payOpt = (val, iconTxt, title, desc, tag = '') => `
         <label class="ckPayOpt${defaultPay === val ? ' isSel' : ''}">
@@ -1076,10 +1061,10 @@ const accountScreens = (() => {
         </div>`
       : ''
     const corpJoinBoxHtml = (publicCorp.allow_employee_signup || getPendingEmpCode())
-      ? `<section class="acPanel" style="border-color:#d8c4f8;background:linear-gradient(180deg,#fff,#faf6ff)">
-          <strong>🏢 Recebeu credencial individual da sua empresa?</strong>
-          <p style="margin:4px 0 10px;font-size:13px">Valide seu <strong>CPF + Código Individual de uso único</strong> enviado pelo RH para liberar seu benefício corporativo:</p>
-          <a class="acMain" href="#ativar-empresa">Validar meu CPF e código individual</a>
+      ? `<section class="acPanel" style="border-color:#e4d4f8;background:linear-gradient(180deg,#fff,#faf5ff)">
+          <strong>🏢 Trabalha em uma empresa parceira?</strong>
+          <p style="margin:4px 0 10px;font-size:13px">Escolha sua empresa, confirme seu <strong>CPF + E-mail</strong> cadastrado pelo RH e libere seu acesso (sem precisar de código!):</p>
+          <a class="acMain" href="#ativar-empresa">Ativar meu acesso empresarial</a>
         </section>`
       : ''
 
@@ -1101,10 +1086,9 @@ const accountScreens = (() => {
         ${action('Trial15', `Começar ${trialDays} dias por ${trialVal}`, true)}
       </section>` : ''}
       ${employeeOn ? `<section class="acPanel"><strong>Convênio ${escapeHTML(commercialOffer?.employee_company || corpDiscount?.company_name || 'da sua empresa')}</strong><p>Sua mensalidade sai por ${monthlyVal}, com 20% de desconto.</p></section>` : ''}
-      ${familyOn ? `<section class="acPanel"><strong>Combo família ativo</strong><p>Sua mensalidade sai por ${monthlyVal}, com 10% de desconto.</p></section>` : ''}
       <div class="planGrid">
         <section class="acPanel planCard${showTrial ? '' : ' isFeatured'}">
-          <div class="planTop"><span class="planBadge">${employeeOn ? 'CONVENIADO' : familyOn ? 'FAMÍLIA' : 'MAIS POPULAR'}</span><span class="planCycle">Mensal</span></div>
+          <div class="planTop"><span class="planBadge">${employeeOn ? 'CONVENIADO' : 'MAIS POPULAR'}</span><span class="planCycle">Mensal</span></div>
           <h3 class="planName">Plano mensal</h3>
           <div class="planPrice"><b>${monthlyVal}</b><span>/mês</span></div>
           <ul class="planPerks">
@@ -1112,7 +1096,7 @@ const accountScreens = (() => {
             <li>Cartão automático ou Pix mensal</li>
             <li>Cancele quando quiser (sem multa)</li>
           </ul>
-          ${action('Mensal', employeeOn || familyOn ? `Assinar por ${monthlyVal}` : 'Assinar Mensal', !showTrial)}
+          ${action('Mensal', employeeOn ? `Assinar por ${monthlyVal}` : 'Assinar Mensal', !showTrial)}
         </section>
         <section class="acPanel planCard planCardAnnual">
           <div class="planTop"><span class="planBadge isSave">1 MÊS GRÁTIS</span><span class="planCycle">Anual</span></div>
@@ -1142,7 +1126,6 @@ const accountScreens = (() => {
         <button type="button" class="planTestBtn" data-account="useFree">Usar grátis</button>
       </section>`:''}
       ${corpJoinBoxHtml}
-      ${signed ? familyBoxHtml() : ''}
       ${corpPlansHtml}
       <section class="acPanel acPartnerCta">
         <strong>Empresa ou loja?</strong>
@@ -2175,7 +2158,7 @@ const accountScreens = (() => {
         break
       }
       case 'change': case 'cancelPending': selectedPlanCode='';activeCheckout=null;if(paymentStatus!=='active')paymentStatus='none';render();break
-      case 'Mensal': selectedPlanCode = (commercialOffer?.employee_discount || corpDiscount) ? 'employee_monthly' : commercialOffer?.family_eligible ? (commercialOffer.family_plan_code || 'family_monthly') : 'individual_monthly'; render(); break
+      case 'Mensal': selectedPlanCode = (commercialOffer?.employee_discount || corpDiscount) ? 'employee_monthly' : 'individual_monthly'; render(); break
       case 'Anual': selectedPlanCode='individual_annual';render();break
       case 'Trial15': selectedPlanCode='trial_15';render();break
       case 'Teste5': selectedPlanCode='test_pix_5';render();break

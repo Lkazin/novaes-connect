@@ -139,7 +139,7 @@ const legalDocs = (() => {
       </details>
       <details class="helpItem">
         <summary>Sou empresa e quero dar o clube aos funcionários</summary>
-        <p>A NovaesWeb cria a conta da empresa com o limite de vagas contratado. O RH entra no portal, cadastra cada colaborador com Nome, CPF e E-mail e envia o código individual de uso único para ativação.</p>
+        <p>A NovaesWeb cria a conta da empresa com o limite de vagas contratado. O RH entra no portal, cadastra cada colaborador com Nome, CPF e E-mail, e o funcionário já ativa escolhendo a empresa + CPF + e-mail (sem precisar de código!).</p>
       </details>
       <p class="helpLinks"><a href="#termos">Termos</a> · <a href="#privacidade">Privacidade</a> · <a href="#regras-parceria">Regras da parceria</a></p>
     </div>`
