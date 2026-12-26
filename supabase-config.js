@@ -529,14 +529,16 @@ const supabaseAdapter = (() => {
     return res.ok
   }
 
-  async function registerPushSubscription({ endpoint, p256dh, auth, userAgent }) {
+  async function registerPushSubscription({ endpoint, p256dh, auth, userAgent, city = '', neighborhood = '' }) {
     return request('/rest/v1/rpc/register_push_subscription', {
       method: 'POST',
       body: JSON.stringify({
         p_endpoint: endpoint,
         p_p256dh: p256dh,
         p_auth: auth,
-        p_user_agent: String(userAgent || '').slice(0, 240)
+        p_user_agent: String(userAgent || '').slice(0, 240),
+        p_city: String(city || '').slice(0, 100),
+        p_neighborhood: String(neighborhood || '').slice(0, 80)
       })
     })
   }
@@ -557,7 +559,7 @@ const supabaseAdapter = (() => {
     return res.ok ? data : null
   }
 
-  async function sendAdminPush({ title, body, target_url = '#avisos', kind = 'offers' }) {
+  async function sendAdminPush({ title, body, target_url = '#avisos', kind = 'offers', city = '', neighborhood = '', event_type = 'manual' }) {
     const auth = getAuthSession()
     if (!isConfigured() || !auth?.access_token) throw new Error('Faça login no Admin para enviar avisos.')
     const res = await fetch(`${baseUrl()}/functions/v1/send-push`, {
@@ -567,7 +569,7 @@ const supabaseAdapter = (() => {
         Authorization: `Bearer ${auth.access_token}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ title, body, target_url, kind })
+      body: JSON.stringify({ title, body, target_url, kind, city, neighborhood, event_type })
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.error || 'Falha ao enviar aviso.')

@@ -2801,9 +2801,14 @@ const panelScreens = (() => {
             <span class="pushStatusDot">${vapidOk ? 'Web Push (VAPID) conectado e pronto!' : pushStatus.checked ? 'Chaves VAPID pendentes no servidor' : 'Verificando status das chaves VAPID…'}</span>
             <span>${pushStatus.checked ? `${subsCnt} aparelho${subsCnt===1?'':'s'} inscrito${subsCnt===1?'':'s'}` : ''}</span>
           </div>
-          <p>Envie promoções relâmpago ou avisos para clientes no celular ou computador — mesmo com o app minimizado ou fechado (quando inscrito).</p>
+          <p class="pnHint" style="margin-bottom:12px;background:#ecfdf5;border-color:#a7f3d0;color:#065f46"><strong>Regra automática ativa:</strong> clientes no site público recebem push automaticamente apenas para <strong>novas lojas cadastradas</strong> e <strong>novas promoções ativas aprovadas</strong> do bairro deles. Edições/atualizações em lojas já existentes <strong>não</strong> enviam notificação.</p>
+          <p>Ou envie um aviso manual abaixo (deixe Cidade e Bairro em branco para todos, ou filtre por bairro):</p>
           <label>Título<input type="text" name="title" required maxlength="120" placeholder="Ex.: Hoje tem 40% OFF no Açaí Tropical!"></label>
           <label>Mensagem<textarea name="body" rows="3" required maxlength="320" placeholder="Ex.: Gere seu QR Code antes das 21h e aproveite o desconto."></textarea></label>
+          <div class="pnGrid2">
+            <label>Cidade (opcional)<input type="text" name="city" maxlength="100" placeholder="Ex.: Nova Santa Rita, RS"></label>
+            <label>Bairro (opcional)<input type="text" name="neighborhood" maxlength="80" placeholder="Ex.: Centro"></label>
+          </div>
           <div class="pnGrid2">
             <label>Ao tocar, abrir<select name="target_url">
               <option value="#explorar">Explorar ofertas</option>
@@ -4303,7 +4308,28 @@ const panelScreens = (() => {
         const idx = adminApprovals.findIndex(s => s.id === apvApprove)
         if (idx >= 0 && row) adminApprovals[idx] = row
         if (row) applyApprovedSubmissionsToCatalog([row])
-        adminSuccessFx({ title: 'Promoção aprovada e publicada!', subtitle: `${row?.business_name || 'A loja'} já está no ar para os clientes.` })
+        // v98: Dispara push automático SOMENTE para NOVA promoção ativa aprovada (NUNCA edições/atualizações!)
+        if (row && row.action_type === 'new' && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.sendAdminPush) {
+          const storeObj = offers.find(o => o.name.toLowerCase() === String(row.business_name || '').toLowerCase())
+          const p = row.payload || {}
+          const nb = storeObj?.neighborhood || ''
+          const ct = storeObj?.city || ''
+          supabaseAdapter.sendAdminPush({
+            title: `Nova promoção${nb ? ` em ${nb}` : ''} · ${row.business_name}!`,
+            body: `${Number(p.discount||0)}% OFF — ${String(p.terms || 'Confira no Novaes Connect!')}`,
+            target_url: `#oferta/apv-${row.id}`,
+            kind: 'offers',
+            city: ct,
+            neighborhood: nb,
+            event_type: 'new_offer'
+          }).catch(() => {})
+        }
+        adminSuccessFx({
+          title: 'Promoção aprovada e publicada!',
+          subtitle: row?.action_type === 'new'
+            ? `${row?.business_name || 'A loja'} está no ar e clientes do bairro foram notificados.`
+            : `${row?.business_name || 'A loja'} atualizada silenciosamente no site (sem notificar clientes).`
+        })
         render()
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
@@ -5346,7 +5372,10 @@ const panelScreens = (() => {
         title: form.elements.title.value.trim(),
         body: form.elements.body.value.trim(),
         target_url: form.elements.target_url.value,
-        kind: form.elements.kind.value
+        kind: form.elements.kind.value,
+        city: form.elements.city?.value?.trim() || '',
+        neighborhood: form.elements.neighborhood?.value?.trim() || '',
+        event_type: 'manual'
       }
       if (typeof pageLoader !== 'undefined') pageLoader.show('Enviando aviso…')
       supabaseAdapter.sendAdminPush(payload).then(res => {
@@ -5807,7 +5836,19 @@ const panelScreens = (() => {
       if (created) {
         adminTab = 'stores'
         adminSelectedStore = created.name
-        notice('Loja adicionada', `<p><strong>${escapeHTML(created.name)}</strong> foi cadastrada e já aparece na lista de lojas.</p>`)
+        // v98: Notifica automaticamente clientes do bairro sobre NOVA loja cadastrada
+        if (typeof supabaseAdapter !== 'undefined' && supabaseAdapter.sendAdminPush) {
+          supabaseAdapter.sendAdminPush({
+            title: `Nova loja${created.neighborhood ? ` em ${created.neighborhood}` : ''}!`,
+            body: `${created.name} (${created.category}) acabou de entrar no Novaes Connect!`,
+            target_url: '#explorar',
+            kind: 'offers',
+            city: created.city || '',
+            neighborhood: created.neighborhood || '',
+            event_type: 'new_store'
+          }).catch(() => {})
+        }
+        notice('Loja adicionada', `<p><strong>${escapeHTML(created.name)}</strong> foi cadastrada e clientes do bairro ${escapeHTML(created.neighborhood||'')} serão notificados da novidade.</p>`)
         adminSuccessFx({ title: 'Loja cadastrada!', subtitle: `${created.name} já aparece na sua lista.` })
         render()
       } else {

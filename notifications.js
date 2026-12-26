@@ -219,9 +219,10 @@ const novaesNotify = (() => {
     })
   }
 
-  async function push({ title, body, url = '#avisos', kind = 'account', tag, silentToast = false, id }) {
+  async function push({ title, body, url = '#avisos', kind = 'account', tag, silentToast = false, id, event_type }) {
     if (!isClientPortal()) return
     if (isRouletteAlert({ title, body, url })) return
+    if (isUpdateNoiseAlert({ title, body, event_type })) return
     const items = ensureInbox()
     if (id && items.some(i => i.id === id)) return
     if (kind === 'offers' && !prefs.offers) return
@@ -306,6 +307,37 @@ const novaesNotify = (() => {
     return outputArray
   }
 
+  function isUpdateNoiseAlert(item) {
+    if (!item) return true
+    const et = String(item.event_type || '').toLowerCase()
+    if (['store_update', 'offer_edit', 'showcase', 'edit', 'update'].includes(et)) return true
+    const txt = `${item.title || ''} ${item.body || ''}`.toLowerCase()
+    return /dados da loja atualizados|promo[cç][aã]o atualizada|alterou regra|alterou hor[aá]rio|vitrine atualizada/.test(txt)
+  }
+
+  function normGeoClient(v) {
+    return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  }
+
+  function getClientGeo() {
+    const rawCity = typeof city !== 'undefined' && city && city !== (typeof nationwide !== 'undefined' ? nationwide : 'Todo o Brasil') ? String(city) : ''
+    const rawDistrict = typeof district !== 'undefined' && district ? String(district) : ''
+    return { city: rawCity.trim(), neighborhood: rawDistrict.trim() }
+  }
+
+  function matchesClientGeo(row) {
+    const geo = getClientGeo()
+    const rc = normGeoClient(row?.city || '')
+    const rn = normGeoClient(row?.neighborhood || '')
+    if (!rc && !rn) return true
+    const cc = normGeoClient(geo.city)
+    const cn = normGeoClient(geo.neighborhood)
+    if (!cc && !cn) return true
+    if (rc && cc && rc !== cc) return false
+    if (rn && cn && rn !== cn) return false
+    return true
+  }
+
   async function ensurePushSubscribed() {
     if (!isClientPortal() || !supported() || Notification.permission !== 'granted') return false
     const vapidKey = window.NOVAES_SUPABASE_CONFIG?.vapidPublicKey || ''
@@ -323,15 +355,24 @@ const novaesNotify = (() => {
       }
       const json = sub.toJSON ? sub.toJSON() : null
       if (!json?.endpoint || !json?.keys?.p256dh || !json?.keys?.auth) return false
+      const geo = getClientGeo()
       await supabaseAdapter.registerPushSubscription({
         endpoint: json.endpoint,
         p256dh: json.keys.p256dh,
         auth: json.keys.auth,
-        userAgent: navigator.userAgent || ''
+        userAgent: navigator.userAgent || '',
+        city: geo.city,
+        neighborhood: geo.neighborhood
       })
       return true
     } catch {
       return false
+    }
+  }
+
+  function syncLocationSubscription() {
+    if (isClientPortal() && supported() && Notification.permission === 'granted') {
+      ensurePushSubscribed().catch(() => {})
     }
   }
 
@@ -348,7 +389,7 @@ const novaesNotify = (() => {
         playChime()
         await showNativeNotification(
           'Notificações ativadas!',
-          'Você vai receber avisos de cupons, ofertas e confirmações de pagamento aqui.',
+          'Você vai receber somente novas lojas cadastradas e novas promoções ativas do seu bairro.',
           '/#avisos',
           'novaes-enabled'
         )
@@ -561,11 +602,15 @@ const novaesNotify = (() => {
           ? 'Use Chrome ou Android para alertas'
           : 'Ative as notificações do Google / navegador'
 
+    const geoNow = getClientGeo()
+    const geoTag = geoNow.neighborhood
+      ? ` · Bairro: <strong>${esc(geoNow.neighborhood)}</strong>${geoNow.city ? ` (${esc(geoNow.city)})` : ''}`
+      : (geoNow.city ? ` · Cidade: <strong>${esc(geoNow.city)}</strong>` : '')
     const heroDesc = perm === 'granted'
-      ? 'Sempre que chegar um aviso importante ou confirmação de pagamento, seu dispositivo toca e exibe o alerta.'
+      ? `Você recebe somente novidades do site público: <strong>novas lojas cadastradas</strong> e <strong>novas promoções ativas</strong>${geoTag}. Edições ou alterações nas lojas aparecem só quando você entra no site.`
       : perm === 'denied'
         ? 'O navegador bloqueou os alertas deste site. Siga os passos abaixo para liberar novamente:'
-        : 'Permita receber avisos de cupons, ofertas em destaque e confirmações de pagamento no celular ou computador.'
+        : 'Ative para receber somente novidades de <strong>novas lojas</strong> e <strong>novas promoções ativas</strong> no seu bairro — sem avisos de edições ou atualizações internas.'
 
     const deniedSteps = perm === 'denied'
       ? `<ol class="nfHelpSteps">
@@ -628,10 +673,11 @@ const novaesNotify = (() => {
         <h3>Preferências de alerta</h3>
         ${prefRow('sound', 'Som ao receber aviso', 'Toca um toque suave quando chega uma notificação.')}
         ${prefRow('vibrate', 'Vibração no celular', 'Vibra rapidamente no Android junto com o alerta.')}
-        ${prefRow('offers', 'Ofertas e descontos', 'Avisos de novas promoções e grandes descontos.')}
-        ${prefRow('favorites', 'Favoritos inteligentes', 'Ligado de fábrica. Ao abrir o app, a central mostra novas ofertas das empresas que você favoritou.')}
-        ${prefRow('account', 'Assinatura e QR Code', 'Confirmação de pagamento, cupons e segurança.')}
+        ${prefRow('offers', 'Novas lojas e promoções do bairro', 'Receba automaticamente quando uma loja nova ou nova promoção ativa chegar no seu bairro.')}
+        ${prefRow('favorites', 'Favoritos inteligentes', 'Ligado de fábrica. Ao abrir o app, a central mostra somente novas ofertas das empresas que você favoritou.')}
+        ${prefRow('account', 'Minha assinatura e QR Code', 'Confirmação dos seus pagamentos, cupons e segurança.')}
       </section>
+      <p class="nfNote">Alterações ou atualizações em lojas já cadastradas não enviam notificação — você confere tudo direto no site quando entrar.</p>
 
       <a href="#sugerir" class="nfBtnSoft">Sugira uma empresa</a>
       <div class="nfListHead"><h2>Central de avisos (${items.length})</h2></div>
@@ -741,12 +787,15 @@ const novaesNotify = (() => {
             if (!seenSet.has(bid)) {
               seenSet.add(bid)
               changed = true
+              if (isUpdateNoiseAlert(r)) return
+              if (!matchesClientGeo(r)) return
               push({
                 id: bid,
                 title: r.title,
                 body: r.body,
                 url: r.target_url || '#avisos',
                 kind: r.kind || 'offers',
+                event_type: r.event_type || 'manual',
                 silentToast: seen.length === 0
               })
             }
@@ -776,6 +825,7 @@ const novaesNotify = (() => {
     unreadCount,
     updateBellBadges,
     syncAccountInbox,
+    syncLocationSubscription,
     optInBarHtml,
     renderScreen,
     permission,

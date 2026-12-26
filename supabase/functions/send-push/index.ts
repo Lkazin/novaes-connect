@@ -165,6 +165,28 @@ async function sendSinglePush(
   return { ok: res.ok, status: res.status, gone: res.status === 404 || res.status === 410 }
 }
 
+function normGeo(v: string): string {
+  return String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+}
+
+function matchesLocation(sub: { city?: string; neighborhood?: string }, targetCity: string, targetNb: string): boolean {
+  const tc = normGeo(targetCity)
+  const tn = normGeo(targetNb)
+  if (!tc && !tn) return true // aviso geral sem filtro de cidade/bairro
+  const sc = normGeo(sub.city || '')
+  const sn = normGeo(sub.neighborhood || '')
+  // Se o cliente não definiu cidade/bairro ainda, ele recebe novidades gerais
+  if (!sc && !sn) return true
+  if (tc && sc && tc !== sc) return false
+  // Se o cliente escolheu um bairro específico e o aviso é de um bairro específico, compara o bairro
+  if (tn && sn && tn !== sn) return false
+  return true
+}
+
 Deno.serve(async (req: Request) => {
   const headers = corsHeaders(req)
   if (req.method === 'OPTIONS') return new Response('ok', { headers })
@@ -194,7 +216,7 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers })
   }
 
-  let body: { action?: string; title?: string; body?: string; target_url?: string; kind?: string } = {}
+  let body: { action?: string; title?: string; body?: string; target_url?: string; kind?: string; city?: string; neighborhood?: string; event_type?: string } = {}
   try { body = await req.json() } catch { return new Response(JSON.stringify({ error: 'JSON inválido' }), { status: 400, headers }) }
 
   const vapidPub = (Deno.env.get('VAPID_PUBLIC_KEY') || '').trim()
@@ -219,6 +241,21 @@ Deno.serve(async (req: Request) => {
   const rawUrl = String(body.target_url || '#avisos').trim()
   const targetUrl = rawUrl.startsWith('#') ? rawUrl : '#avisos'
   const kind = body.kind === 'account' ? 'account' : 'offers'
+  const rawCity = String(body.city || '').trim()
+  const targetCity = rawCity === 'Todo o Brasil' ? '' : rawCity.slice(0, 100)
+  const targetNeighborhood = String(body.neighborhood || '').trim().slice(0, 80)
+  const eventType = String(body.event_type || 'manual').trim().toLowerCase()
+
+  // Regra do site público: NUNCA notificar clientes sobre edições/atualizações internas de lojas!
+  if (['store_update', 'offer_edit', 'showcase', 'edit', 'update'].includes(eventType)) {
+    return new Response(JSON.stringify({
+      ok: true,
+      ignored: true,
+      note: 'Atualizações/edições de lojas não disparam notificação pública para clientes.'
+    }), { status: 200, headers })
+  }
+
+  const allowedEvent = ['new_store', 'new_offer', 'manual'].includes(eventType) ? eventType : 'manual'
 
   if (title.length < 2 || message.length < 2) {
     return new Response(JSON.stringify({ error: 'Informe título e mensagem.' }), { status: 400, headers })
@@ -226,7 +263,16 @@ Deno.serve(async (req: Request) => {
 
   const { data: saved, error: insErr } = await sb
     .from('push_broadcasts')
-    .insert({ title, body: message, target_url: targetUrl, kind, created_by: userData.user.id })
+    .insert({
+      title,
+      body: message,
+      target_url: targetUrl,
+      kind,
+      city: targetCity,
+      neighborhood: targetNeighborhood,
+      event_type: allowedEvent,
+      created_by: userData.user.id
+    })
     .select()
     .single()
 
@@ -236,9 +282,14 @@ Deno.serve(async (req: Request) => {
 
   const { data: subs } = await sb
     .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth')
+    .select('id, endpoint, p256dh, auth, city, neighborhood, notify_new_stores, notify_new_offers')
 
-  const subList = Array.isArray(subs) ? subs : []
+  const allSubs = Array.isArray(subs) ? subs : []
+  const subList = allSubs.filter(s => {
+    if (allowedEvent === 'new_store' && s.notify_new_stores === false) return false
+    if (allowedEvent === 'new_offer' && s.notify_new_offers === false) return false
+    return matchesLocation(s, targetCity, targetNeighborhood)
+  })
   let sentCount = 0
   let failedCount = 0
   const goneIds: string[] = []
@@ -270,18 +321,23 @@ Deno.serve(async (req: Request) => {
     await sb.from('push_broadcasts').update({ sent_count: sentCount, failed_count: failedCount }).eq('id', saved.id)
   }
 
+  const whereLabel = targetNeighborhood
+    ? `${targetNeighborhood}${targetCity ? ` (${targetCity})` : ''}`
+    : (targetCity || 'todas as cidades')
+
   return new Response(JSON.stringify({
     ok: true,
     vapid_configured: vapidReady,
     broadcast: { ...saved, sent_count: sentCount, failed_count: failedCount },
-    subscriptions_count: subList.length,
+    subscriptions_count: allSubs.length,
+    targeted_count: subList.length,
     sent_count: sentCount,
     failed_count: failedCount,
     removed_count: goneIds.length,
     note: vapidReady
       ? (subList.length > 0
-          ? `Push VAPID enviado para ${sentCount} de ${subList.length} aparelho(s) inscrito(s)!`
-          : 'Aviso publicado com VAPID ativo! Assim que clientes aceitarem as notificações, receberão mesmo com o app fechado.')
+          ? `Push enviado para ${sentCount} de ${subList.length} aparelho(s) em ${whereLabel}!`
+          : `Aviso publicado para ${whereLabel}! Nenhum aparelho inscrito nesse bairro no momento.`)
       : 'Aviso salvo! Configure as chaves VAPID nos Secrets do Supabase para acordar celulares fechados.'
   }), { status: 200, headers })
 })

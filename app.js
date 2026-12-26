@@ -59,6 +59,7 @@ function applyPlace(nextCity, nextDistrict=''){
   resetFilters()
   order=city===nationwide?'discount':'distance'
   if(dialog.open) dialog.close()
+  if(typeof novaesNotify!=='undefined' && novaesNotify.syncLocationSubscription) novaesNotify.syncLocationSubscription()
   render()
 }
 function chooseCity() {
@@ -79,6 +80,7 @@ function chooseCity() {
     saveList('district',[district])
     markLocReady()
     enableNearby()
+    if(typeof novaesNotify!=='undefined' && novaesNotify.syncLocationSubscription) novaesNotify.syncLocationSubscription()
     dialog.close()
     render()
   }
@@ -261,8 +263,27 @@ const pageLoader = (() => {
   }
   return { show, hide, transition }
 })()
+function hasCookieFlag(){
+  try { return /(?:^|;\s*)novaes_cookie_ok=1(?:;|$)/.test(document.cookie || '') } catch { return false }
+}
+function persistCookieAccepted(){
+  try { localStorage.setItem('novaes.cookieOk','1') } catch {}
+  try { sessionStorage.setItem('novaes.cookieOk','1') } catch {}
+  try {
+    const secure = location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `novaes_cookie_ok=1; Max-Age=31536000; Path=/; SameSite=Lax${secure}`
+  } catch {}
+}
 function cookieAccepted(){
-  try { return localStorage.getItem('novaes.cookieOk')==='1' } catch { return false }
+  try { if(localStorage.getItem('novaes.cookieOk')==='1') return true } catch {}
+  try { if(sessionStorage.getItem('novaes.cookieOk')==='1') return true } catch {}
+  if(hasCookieFlag()) return true
+  return false
+}
+function dismissCookieBar(e){
+  if(e && e.stopPropagation) e.stopPropagation()
+  persistCookieAccepted()
+  document.querySelectorAll('#cookieBar, .cookieBar').forEach(el => el.remove())
 }
 function showCookieBar(){
   if(cookieAccepted() || document.getElementById('cookieBar')) return
@@ -273,6 +294,7 @@ function showCookieBar(){
   bar.setAttribute('aria-label','Aviso de cookies')
   bar.innerHTML=`<p>Usamos armazenamento local para manter seu login, cidade, favoritos e este aviso. Não vendemos esses dados. <a href="#privacidade">Ver privacidade</a></p>
     <button type="button" class="cookieOk" data-cookie-ok>Entendi</button>`
+  bar.querySelector('[data-cookie-ok]')?.addEventListener('click', dismissCookieBar)
   document.body.appendChild(bar)
 }
 function notice(title,html){
@@ -309,8 +331,7 @@ function locate(){
 }
 document.addEventListener('click',e=>{
   if(e.target.closest('[data-cookie-ok]')){
-    try { localStorage.setItem('novaes.cookieOk','1') } catch {}
-    document.getElementById('cookieBar')?.remove()
+    dismissCookieBar(e)
     return
   }
   const link=e.target.closest('a[href^="#"]')
@@ -329,6 +350,7 @@ document.addEventListener('click',e=>{
     saveList('district',[district])
     markLocReady()
     enableNearby()
+    if(typeof novaesNotify!=='undefined' && novaesNotify.syncLocationSubscription) novaesNotify.syncLocationSubscription()
     if(dialog.open) dialog.close()
     render()
     return
