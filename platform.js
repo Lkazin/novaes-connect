@@ -2386,7 +2386,7 @@ const panelScreens = (() => {
                 ${!isCorp && stCfg?.auto_approve ? `<span class="pnPill pnDirectPill">Publicação direta</span>` : ''}
                 ${!isCorp ? `<span class="pnPill ${accepted?'pnActive':'pnLeadContact'}">${accepted?`✓ Regras v${escapeHTML(accepted)}`:'Aguardando aceite'}</span>` : ''}
               </div>
-              <small>${escapeHTML(acc.email)}${isCorp || isBoth ? ' · Acesso nominal por CPF (código único por funcionário)' : ''}</small>
+              <small>${escapeHTML(acc.email)}${isCorp || isBoth ? ' · Acesso sem código: Empresa + CPF + E-mail' : ''}</small>
               <form class="pnFbReplyForm" data-biz-pass="${escapeHTML(acc.user_id)}">
                 <input type="text" name="newPassword" minlength="6" required placeholder="Nova senha (mín. 6)">
                 <button type="submit" class="pnBtnGhost pnNoMargin pnBtnXs">Trocar senha</button>
@@ -2875,7 +2875,7 @@ const panelScreens = (() => {
             <input type="checkbox" name="allow_employee_signup" ${adminCorpSettings.allow_employee_signup?'checked':''}>
             <span>
               <strong>Destaque de ativação de funcionário na Carteirinha</strong>
-              <small>Mostra atalho para colaborador pré-cadastrado validar CPF + código individual de uso único.</small>
+              <small>Mostra atalho para colaborador pré-cadastrado escolher a empresa + CPF + e-mail (sem código).</small>
             </span>
           </label>
           <button type="submit" class="pnBtn pnBtnWide">Salvar visibilidade no site</button>
@@ -2891,7 +2891,7 @@ const panelScreens = (() => {
             <p style="margin:6px 0 10px">Sem código geral compartilhado! A empresa entra em <code>https://novaes-parceiros.vercel.app/</code> e cadastra cada colaborador nominalmente:</p>
             <ul class="pnCorpPlanPerks" style="border-top:0;padding-top:0">
               <li>RH cadastra <strong>Nome + CPF válido + E-mail</strong> dentro do limite contratado</li>
-              <li>Gera <strong>código individual de uso único (NV-XXXXXX)</strong> exclusivo daquele CPF</li>
+              <li>Colaborador escolhe a <strong>empresa + CPF + e-mail</strong> e cria a senha (sem precisar de código!)</li>
               <li>Se o código vazar, ninguém de fora consegue usar sem o CPF exato e ele queima no 1º uso</li>
             </ul>
           </div>
@@ -2981,7 +2981,7 @@ const panelScreens = (() => {
                 <div>
                   <strong>${escapeHTML(emp.full_name)}</strong>
                   ${emp.department ? `<span class="pnChip" style="font-size:11px;padding:2px 7px;margin-left:4px">${escapeHTML(emp.department)}</span>` : ''}
-                  <span class="pnPill ${emp.status==='active'?'pnActive':'pnLeadContact'}" style="margin-left:4px">${emp.status==='active'?'✓ Ativo':`⏳ Convite ${escapeHTML(emp.invite_code||'')}`}</span>
+                  <span class="pnPill ${emp.status==='active'?'pnActive':'pnLeadContact'}" style="margin-left:4px">${emp.status==='active'?'✓ Ativo':'⏳ Aguardando 1º acesso'}</span>
                   <small style="display:block;color:#6a5f7a;margin-top:2px">${emp.cpf ? `CPF: <b>${escapeHTML(emp.cpf)}</b> · ` : ''}${escapeHTML(emp.email)}</small>
                 </div>
                 <button type="button" class="pnBtnDanger pnNoMargin" style="padding:5px 10px;font-size:12px" data-admin-corp-rm-emp="${escapeHTML(emp.member_id)}">Desligar</button>
@@ -3198,11 +3198,11 @@ const panelScreens = (() => {
       ${seatsLeft === 0 ? `<div class="cpLimitAlert">⚠️ Sua empresa atingiu o limite contratado de <strong>${maxSeats} funcionários</strong>. Para cadastrar novos colaboradores, desligue um colaborador inativo ou solicite à NovaesWeb o aumento do seu limite de vagas.</div>` : ''}
       <div class="pnSplit2" style="margin-top:16px">
         <section class="pnCard pnNoMargin">
-          <div class="pnCardHead"><h2>Segurança Antifraude por CPF</h2><span class="pnPill pnActive">Código individual único</span></div>
+          <div class="pnCardHead"><h2>Acesso Simples &amp; Antifraude por CPF</h2><span class="pnPill pnActive">Sem código · Empresa + CPF + E-mail</span></div>
           <ol class="pnOnboardList">
             <li>Cadastre cada colaborador com <strong>Nome completo, CPF e E-mail</strong>.</li>
-            <li>O sistema gera uma <strong>credencial individual de uso único (NV-XXXXXX)</strong> amarrada àquele CPF.</li>
-            <li>Envie em 1 clique pelo WhatsApp: só o dono do CPF consegue ativar, e o código queima após o 1º uso!</li>
+            <li>O colaborador acessa <strong>novaes-connect.vercel.app/#ativar-empresa</strong>, escolhe sua empresa, informa CPF e e-mail e cria a senha — <strong>sem precisar de código!</strong></li>
+            <li>Nos próximos acessos ele entra normal com e-mail e senha. Se você clicar em <strong>Desligar</strong>, o benefício é desconectado na hora e a vaga volta a ficar livre!</li>
           </ol>
           ${canManageEmp ? `<button type="button" class="pnBtn pnNoMargin" data-corp-tab="employees">+ Cadastrar funcionário por CPF (${seatsUsed}/${maxSeats})</button>` : ''}
         </section>
@@ -3281,13 +3281,13 @@ const panelScreens = (() => {
             <button type="button" class="pnBtnGhost pnBtnXs pnNoMargin" data-corp-refresh>Atualizar</button>
           </div>
           ${emps.length ? `<div class="pnFilterBar" style="margin:4px 0 10px">${filterChips}</div>` : ''}
-          ${emps.length > 2 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar por nome, CPF, e-mail ou código…" style="margin-bottom:10px">` : ''}
+          ${emps.length > 2 ? `<input type="search" id="corpEmpSearchInput" value="${escapeHTML(corpEmpSearch)}" placeholder="Buscar por nome, CPF ou e-mail…" style="margin-bottom:10px">` : ''}
           ${filteredEmps.length ? `<div class="pnRefList">${filteredEmps.map(emp => {
             const isPend = emp.status === 'pending'
             const rawSince = isPend ? emp.created_at : (emp.activated_at || emp.created_at)
             const since = rawSince ? new Date(rawSince).toLocaleDateString('pt-BR') : ''
-            const invMsg = isPend && emp.invite_code ? buildEmpInviteMessage(comp.company_name, emp.full_name, emp.invite_code) : ''
-            const waUrl = isPend && emp.invite_code ? buildEmpWaUrl(emp.phone, invMsg) : ''
+            const directMsg = `Olá ${emp.full_name || ''}! Seu benefício Novaes Connect pela empresa ${comp.company_name} já está liberado! Acesse https://novaes-connect.vercel.app/#ativar-empresa, escolha "${comp.company_name}", digite seu CPF e o e-mail ${emp.email} e crie sua senha (não precisa de código!).`
+            const waUrl = isPend ? buildEmpWaUrl(emp.phone, directMsg) : ''
             return `<div class="pnRefRow cpEmpCard" style="flex-direction:column;align-items:stretch;gap:8px">
               <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap">
                 <div>
@@ -3295,13 +3295,12 @@ const panelScreens = (() => {
                   ${emp.department ? `<span class="pnChip" style="font-size:11px;padding:2px 8px;margin-left:5px">${escapeHTML(emp.department)}</span>` : ''}
                   <small style="display:block;margin-top:2px;color:#5d5172">${emp.cpf ? `CPF: <b>${escapeHTML(emp.cpf)}</b> · ` : ''}${escapeHTML(emp.email)}${since ? ` · ${isPend?'cadastrado':'ativo'} em ${since}` : ''}</small>
                 </div>
-                <span class="pnPill ${isPend?'pnLeadContact':'pnActive'}">${isPend ? `⏳ Pendente · ${escapeHTML(emp.invite_code || '')}` : '✓ Ativo no app'}</span>
+                <span class="pnPill ${isPend?'pnLeadContact':'pnActive'}">${isPend ? '⏳ Aguardando 1º acesso' : '✓ Ativo no app'}</span>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-                ${isPend && emp.invite_code ? `
-                  <a class="pnWaBtn" style="padding:5px 11px;font-size:12px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Enviar no WhatsApp</a>
-                  <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-corp-copy-emp-invite="${escapeHTML(invMsg)}" data-corp-emp-code="${escapeHTML(emp.invite_code)}">Copiar convite</button>
-                  <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-corp-rot-emp="${escapeHTML(emp.member_id)}" data-corp-emp-name="${escapeHTML(emp.full_name||emp.email)}">Trocar código</button>
+                ${isPend ? `
+                  <a class="pnWaBtn" style="padding:5px 11px;font-size:12px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Avisar no WhatsApp</a>
+                  <button type="button" class="pnBtnGhost pnNoMargin pnBtnXs" data-copy-text="${escapeHTML(directMsg)}">Copiar aviso</button>
                 ` : ''}
                 <button type="button" class="pnBtnDanger pnNoMargin pnBtnXs" data-corp-rm-emp="${escapeHTML(emp.member_id)}" data-corp-rm-name="${escapeHTML(emp.full_name||emp.email)}" data-corp-rm-cpf="${escapeHTML(emp.cpf||'')}">${isPend ? 'Cancelar vaga' : 'Desligar'}</button>
               </div>
@@ -5262,19 +5261,14 @@ const panelScreens = (() => {
         if (res.auto_activated) {
           notice('Funcionário ativado imediatamente! ✅', `<p><strong>${escapeHTML(full_name)}</strong> (CPF <strong>${escapeHTML(res.employee?.cpf || formatCpfInput(cpfRaw))}</strong>) já possuía conta com o e-mail <strong>${escapeHTML(email)}</strong> e recebeu o benefício de <strong>${escapeHTML(bizCorpData.company_name)}</strong> na hora (${res.seats_used}/${res.max_seats} vagas).</p>`)
         } else {
-          const code = res.invite_code || res.employee?.invite_code || ''
-          const invMsg = buildEmpInviteMessage(bizCorpData.company_name, full_name, code)
-          const waUrl = buildEmpWaUrl(phone, invMsg)
-          notice('Credencial Individual Gerada! 🔑', `
-            <p>Colaborador: <strong>${escapeHTML(full_name)}</strong> · CPF: <strong>${escapeHTML(res.employee?.cpf || formatCpfInput(cpfRaw))}</strong></p>
-            <div class="cpCodeBanner" style="padding:16px;margin:10px 0">
-              <small style="font-weight:800;color:#5d3d8a">CÓDIGO INDIVIDUAL DE USO ÚNICO</small>
-              <div class="cpCodeValue" style="font-size:26px;padding:8px 18px">${escapeHTML(code)}</div>
-              <small style="color:#63557a">Funciona <strong>somente com o CPF deste colaborador</strong> e queima após o 1º uso.</small>
-            </div>
+          const directMsg = `Olá ${full_name}! Seu benefício Novaes Connect pela empresa ${bizCorpData.company_name} já está liberado! Acesse https://novaes-connect.vercel.app/#ativar-empresa, escolha "${bizCorpData.company_name}", digite seu CPF e o e-mail ${email} e crie sua senha (não precisa de código!).`
+          const waUrl = buildEmpWaUrl(phone, directMsg)
+          notice('Funcionário cadastrado! ✅', `
+            <p><strong>${escapeHTML(full_name)}</strong> · CPF: <strong>${escapeHTML(res.employee?.cpf || formatCpfInput(cpfRaw))}</strong> · E-mail: <strong>${escapeHTML(email)}</strong></p>
+            <p class="pnHint" style="margin:10px 0"><strong>Sem código!</strong> Basta o colaborador acessar <code>#ativar-empresa</code>, escolher <strong>${escapeHTML(bizCorpData.company_name)}</strong>, informar o CPF e este e-mail e criar a senha. Nos próximos acessos ele entra normal com e-mail e senha.</p>
             <div style="display:grid;gap:8px;margin-top:12px">
-              <a class="pnWaBtn" style="justify-content:center;padding:11px 14px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Enviar credencial no WhatsApp do funcionário</a>
-              <button type="button" class="pnBtnGhost pnBtnWide pnNoMargin" data-corp-copy-emp-invite="${escapeHTML(invMsg)}" data-corp-emp-code="${escapeHTML(code)}">Copiar convite completo</button>
+              <a class="pnWaBtn" style="justify-content:center;padding:11px 14px" href="${waUrl}" target="_blank" rel="noopener noreferrer">Avisar no WhatsApp do funcionário</a>
+              <button type="button" class="pnBtnGhost pnBtnWide pnNoMargin" data-copy-text="${escapeHTML(directMsg)}">Copiar mensagem de boas-vindas</button>
             </div>`)
         }
       }).catch(err => {

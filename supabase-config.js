@@ -1039,6 +1039,38 @@ const supabaseAdapter = (() => {
     return data
   }
 
+  // v103: Acesso Empresarial SEM Código (Empresa + CPF + E-mail)
+  async function listActiveCompanyNames() {
+    try {
+      const rows = await request('/rest/v1/rpc/list_active_company_names', { method: 'POST', body: '{}' })
+      return Array.isArray(rows) ? rows : []
+    } catch { return [] }
+  }
+
+  async function checkEmployeeByCompanyCpf(companyId, cpf) {
+    return request('/rest/v1/rpc/check_employee_by_company_cpf', {
+      method: 'POST',
+      body: JSON.stringify({ p_company_id: companyId, p_cpf: String(cpf || '').replace(/\D/g, '') })
+    })
+  }
+
+  async function activateEmployeeByCompanyCpf(companyId, cpf, email) {
+    return request('/rest/v1/rpc/activate_employee_by_company_cpf', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_company_id: companyId,
+        p_cpf: String(cpf || '').replace(/\D/g, ''),
+        p_email: String(email || '').trim().toLowerCase()
+      })
+    })
+  }
+
+  async function checkMyCorporateStatus() {
+    try {
+      return await request('/rest/v1/rpc/check_my_corporate_status', { method: 'POST', body: '{}' })
+    } catch { return { active: false } }
+  }
+
   // =========================================================================
   // v93: Aprovações de Promoções + Clube VIP "Meus Clientes" + Editar Perfil
   // =========================================================================
@@ -1292,6 +1324,10 @@ const supabaseAdapter = (() => {
 
   return {
     updateMyProfile,
+    listActiveCompanyNames,
+    checkEmployeeByCompanyCpf,
+    activateEmployeeByCompanyCpf,
+    checkMyCorporateStatus,
     isConfigured,
     getAuthSession,
     refreshSession,

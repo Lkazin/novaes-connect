@@ -641,4 +641,29 @@ a.acMain.nvAuthSubmit.isCorpBtn{
   .nvRow2{grid-template-columns:1fr}
   .nvEmpStep span{font-size:10.5px}
 }
+/* v103: Seletor pesquisável de empresa (sem código!) */
+.nvCompList{
+  display:grid;gap:5px;max-height:170px;overflow-y:auto;margin-top:6px;
+  padding:5px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0
+}
+.nvCompOption{
+  display:flex;align-items:center;gap:8px;width:100%;padding:9px 11px;
+  border-radius:9px;border:1px solid transparent;background:#fff;
+  color:#0f172a;font-size:13.5px;font-weight:700;cursor:pointer;text-align:left
+}
+.nvCompOption:hover{border-color:#6ee7b7;background:#ecfdf5;color:#065f46}
+.nvCompSelected{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:11px 13px;border-radius:13px;background:#ecfdf5;border:1.5px solid #6ee7b7;color:#065f46;
+  font-size:14px
+}
+.nvCompSelected button{
+  border:0;background:#fff;color:#047857;font-size:12px;font-weight:800;
+  padding:5px 10px;border-radius:8px;cursor:pointer
+}
+.nvCompEmpty{display:block;padding:10px;text-align:center;color:#64748b;font-size:12.5px}
+.nvEmpFoundBox{
+  margin-top:10px;padding:10px 12px;border-radius:12px;
+  background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;font-size:12.5px;font-weight:700
+}
 

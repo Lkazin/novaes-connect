@@ -727,7 +727,7 @@ const accountScreens = (() => {
           ${!recovery?`<div class="nvDivider"><span>ou</span></div>
           <a class="nvCorpBannerCta" href="#ativar-empresa">
             <span class="nvCorpIco" aria-hidden="true">🏢</span>
-            <span class="nvCorpTxt"><strong>Recebi convite da minha empresa</strong><small>Acesso empresarial nominal · CPF + código</small></span>
+            <span class="nvCorpTxt"><strong>Trabalho em empresa parceira</strong><small>Escolher empresa + CPF (sem código)</small></span>
             <span class="nvCorpArr" aria-hidden="true">${icon('right')}</span>
           </a>`:''}
           <div class="nvAuthLinks">
@@ -738,12 +738,38 @@ const accountScreens = (() => {
     </div>`
   }
 
+  let empCompanies = [], empCompaniesLoaded = false, empSelectedCompanyId = '', empSelectedCompanyName = '', empCompanyQuery = '', empCpfVerified = false
+  function ensureEmpCompaniesLoaded() {
+    if (empCompaniesLoaded || typeof supabaseAdapter === 'undefined' || !supabaseAdapter.listActiveCompanyNames) return
+    empCompaniesLoaded = true
+    supabaseAdapter.listActiveCompanyNames().then(rows => {
+      empCompanies = Array.isArray(rows) ? rows : []
+      if (location.hash.startsWith('#ativar-empresa')) render()
+    }).catch(() => {})
+  }
+  function companyPickerHtml() {
+    ensureEmpCompaniesLoaded()
+    const q = String(empCompanyQuery || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+    const matches = empCompanies.filter(c => !q || String(c.company_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q)).slice(0, 12)
+    return `<div class="nvField nvCompPicker">
+      <span>Sua empresa *</span>
+      <input type="hidden" name="companyId" id="empCompanyIdInput" value="${escapeHTML(empSelectedCompanyId)}">
+      ${empSelectedCompanyId
+        ? `<div class="nvCompSelected"><span>🏢 <strong>${escapeHTML(empSelectedCompanyName)}</strong></span><button type="button" data-emp-clear-comp>Trocar</button></div>`
+        : `<input type="search" id="empCompanySearchInput" placeholder="${empCompanies.length ? `Pesquisar entre ${empCompanies.length} empresa(s)…` : 'Digite o nome da sua empresa…'}" value="${escapeHTML(empCompanyQuery)}" autocomplete="off">
+          <div class="nvCompList" id="empCompanyList">
+            ${matches.length
+              ? matches.map(c => `<button type="button" class="nvCompOption" data-emp-pick-comp="${escapeHTML(c.id)}" data-emp-pick-name="${escapeHTML(c.company_name)}">🏢 <span>${escapeHTML(c.company_name)}</span></button>`).join('')
+              : `<small class="nvCompEmpty">${empCompanies.length ? 'Nenhuma empresa encontrada com esse nome.' : 'Carregando empresas parceiras…'}</small>`}
+          </div>`}
+    </div>`
+  }
+
   function activateCorpScreen() {
-    const savedCode = getPendingEmpCode()
     const stepsHtml = `<div class="nvEmpSteps" aria-hidden="true">
-      <div class="nvEmpStep"><b>1</b><span>CPF do RH</span></div>
+      <div class="nvEmpStep"><b>1</b><span>Empresa</span></div>
       <i></i>
-      <div class="nvEmpStep"><b>2</b><span>Código único</span></div>
+      <div class="nvEmpStep"><b>2</b><span>CPF + E-mail</span></div>
       <i></i>
       <div class="nvEmpStep isDone"><b>3</b><span>Liberado!</span></div>
     </div>`
@@ -773,25 +799,21 @@ const accountScreens = (() => {
           <div class="nvAuthHero isCorpHero">
             <div class="nvAuthTopBar">
               <a class="nvAuthBackPill" href="#carteira">${icon('back')}<span>Voltar</span></a>
-              <span class="nvAuthSecure">🛡️ Antifraude</span>
+              <span class="nvAuthSecure">🛡️ Sem código</span>
             </div>
             <div class="nvAuthLogoBox">${logo(false)}</div>
-            <span class="nvAuthEyebrow isCorpEyebrow">CREDENCIAL NOMINAL · USO ÚNICO</span>
+            <span class="nvAuthEyebrow isCorpEyebrow">ACESSO EMPRESARIAL · CPF</span>
             <h2>Ativar Benefício Empresarial</h2>
-            <p>Conectado como <strong>${escapeHTML(memberEmail)}</strong>. Informe seu CPF e o código enviado pelo RH.</p>
+            <p>Conectado como <strong>${escapeHTML(memberEmail)}</strong>. Escolha sua empresa e confirme o CPF cadastrado pelo RH — sem precisar de código!</p>
           </div>
           <form class="acForm nvAuthBody" id="activateEmpLoggedForm" autocomplete="off">
             ${stepsHtml}
             <p class="acAuthError" id="empActError" hidden role="alert"></p>
-            <div class="nvRow2">
-              <label class="nvField"><span>Seu CPF (do RH) *</span>
-                <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
-              </label>
-              <label class="nvField"><span>Código individual *</span>
-                <input type="text" name="inviteCode" class="nvCodeInput" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="NV-482910">
-              </label>
-            </div>
-            <button type="submit" class="acMain nvAuthSubmit isCorpBtn">Validar CPF e liberar meu acesso</button>
+            ${companyPickerHtml()}
+            <label class="nvField"><span>Seu CPF (cadastrado pelo RH) *</span>
+              <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
+            </label>
+            <button type="submit" class="acMain nvAuthSubmit isCorpBtn">Validar empresa e CPF</button>
             <div class="nvAuthLinks"><a href="#carteira">Voltar para Carteirinha</a></div>
           </form>
         </div>
@@ -802,12 +824,12 @@ const accountScreens = (() => {
         <div class="nvAuthHero isCorpHero">
           <div class="nvAuthTopBar">
             <a class="nvAuthBackPill" href="#login">${icon('back')}<span>Login</span></a>
-            <span class="nvAuthSecure">🛡️ Antifraude</span>
+            <span class="nvAuthSecure">🛡️ Sem código</span>
           </div>
           <div class="nvAuthLogoBox">${logo(false)}</div>
-          <span class="nvAuthEyebrow isCorpEyebrow">ACESSO EMPRESARIAL NOMINAL · CPF</span>
+          <span class="nvAuthEyebrow isCorpEyebrow">ACESSO EMPRESARIAL · EMPRESA + CPF</span>
           <h2>Acesso do Colaborador</h2>
-          <p>Informe o CPF cadastrado pelo RH e seu código individual de uso único. Ele é intransferível e queima após a ativação.</p>
+          <p>Escolha sua empresa, digite o CPF e o e-mail cadastrados pelo RH e crie sua senha. Nos próximos acessos, é só entrar normal com e-mail e senha!</p>
         </div>
         <form class="acForm nvAuthBody" id="activateEmpGuestForm" autocomplete="on">
           ${stepsHtml}
@@ -816,15 +838,14 @@ const accountScreens = (() => {
             <button type="button" data-emp-auth-mode="existing" aria-pressed="${empAuthHasAccount}">Já tenho conta</button>
           </div>
           <p class="acAuthError" id="empActError" hidden role="alert"></p>
-          <div class="nvRow2">
-            <label class="nvField"><span>Seu CPF (do RH) *</span>
-              <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
-            </label>
-            <label class="nvField"><span>Código individual *</span>
-              <input type="text" name="inviteCode" class="nvCodeInput" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="NV-482910">
-            </label>
+          ${companyPickerHtml()}
+          <label class="nvField"><span>Seu CPF (cadastrado pelo RH) *</span>
+            <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
+          </label>
+          <div id="empFoundBadge" class="nvEmpFoundBox" ${empCpfVerified ? '' : 'hidden'}>
+            ✓ Vínculo encontrado! Confirme seu e-mail cadastrado pelo RH e ${empAuthHasAccount ? 'digite sua senha' : 'crie sua senha'}.
           </div>
-          <label class="nvField"><span>Seu e-mail de acesso *</span>
+          <label class="nvField"><span>Seu e-mail cadastrado pelo RH *</span>
             <input type="email" name="email" required placeholder="voce@email.com" autocomplete="email">
           </label>
           ${!empAuthHasAccount ? `
@@ -845,7 +866,7 @@ const accountScreens = (() => {
           `}
           <button type="submit" class="acMain nvAuthSubmit isCorpBtn">${empAuthHasAccount ? 'Entrar e ativar meu benefício' : 'Validar CPF e criar meu acesso'}</button>
           <div class="nvTrustRow">
-            <span>🔒 Dados protegidos LGPD</span>
+            <span>🔒 Protegido por CPF + E-mail</span>
             <span>⚡ Ativação imediata</span>
           </div>
           <div class="nvAuthLinks"><a href="#login">← Voltar ao login normal</a></div>
@@ -1573,8 +1594,38 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('input',e=>{
+    if (e.target.id === 'empCompanySearchInput') {
+      empCompanyQuery = e.target.value
+      const list = document.getElementById('empCompanyList')
+      if (list) {
+        const q = String(empCompanyQuery || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+        const matches = empCompanies.filter(c => !q || String(c.company_name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q)).slice(0, 12)
+        list.innerHTML = matches.length
+          ? matches.map(c => `<button type="button" class="nvCompOption" data-emp-pick-comp="${escapeHTML(c.id)}" data-emp-pick-name="${escapeHTML(c.company_name)}">🏢 <span>${escapeHTML(c.company_name)}</span></button>`).join('')
+          : '<small class="nvCompEmpty">Nenhuma empresa encontrada com esse nome.</small>'
+      }
+      return
+    }
     if (e.target.id === 'empActCpfInput') {
       e.target.value = formatCpfConsumer(e.target.value)
+      const digits = e.target.value.replace(/\D/g, '')
+      const badge = document.getElementById('empFoundBadge')
+      if (digits.length === 11 && isValidCpfConsumer(digits) && empSelectedCompanyId && typeof supabaseAdapter !== 'undefined' && supabaseAdapter.checkEmployeeByCompanyCpf) {
+        supabaseAdapter.checkEmployeeByCompanyCpf(empSelectedCompanyId, digits).then(res => {
+          empCpfVerified = !!res?.ok
+          if (badge) {
+            badge.hidden = !empCpfVerified
+            if (res?.ok && res?.already_active) {
+              badge.textContent = '✓ Vínculo já ativo nesta empresa! Entre com seu e-mail e senha.'
+            } else if (res?.ok) {
+              badge.textContent = `✓ Vínculo encontrado em ${res.company_name}! Confirme seu e-mail do RH e crie sua senha.`
+            }
+          }
+        }).catch(() => {})
+      } else {
+        empCpfVerified = false
+        if (badge) badge.hidden = true
+      }
       return
     }
     if (e.target.id === 'ckCpfInput') {
@@ -1649,33 +1700,33 @@ const accountScreens = (() => {
       const errBox = form.querySelector('#empActError')
       const showErr = msg => { if (errBox) { errBox.hidden = false; errBox.textContent = msg } else notice('Confira os dados', `<p>${escapeHTML(msg)}</p>`) }
       if (errBox) errBox.hidden = true
+      const companyId = String(form.elements.companyId?.value || '').trim()
       const cpf = form.elements.cpf.value.replace(/\D/g, '')
-      const inviteCode = form.elements.inviteCode.value.trim().toUpperCase()
+      if (!companyId) return showErr('Selecione sua empresa na lista.')
       if (!isValidCpfConsumer(cpf)) return showErr('CPF inválido. Confira os 11 dígitos informados.')
-      if (inviteCode.length < 5) return showErr('Informe o código individual enviado pelo RH (ex.: NV-482910).')
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando CPF e credencial individual…')
-      supabaseAdapter.activateEmployeeBenefit(cpf, inviteCode).then(res => {
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Validando empresa e CPF…')
+      supabaseAdapter.activateEmployeeByCompanyCpf(companyId, cpf, memberEmail).then(res => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
         if (res?.ok) {
-          setPendingEmpCode('')
+          empSelectedCompanyId = ''; empSelectedCompanyName = ''; empCpfVerified = false
           corpOwnedLoaded = false; billingLoaded = false; commercialLoaded = false
           Promise.all([syncMyCorporate(true), syncRealBilling(true), syncCommercialOffer(true)]).then(() => {
             go('carteira')
           })
           if (typeof novaesCelebrate !== 'undefined') {
             novaesCelebrate.fire({
-              eyebrow: res.discount ? 'CONVÊNIO NOMINAL ATIVO' : 'BENEFÍCIO CORPORATIVO ATIVO',
+              eyebrow: 'BENEFÍCIO CORPORATIVO ATIVO',
               title: res.company_name || 'Acesso liberado!',
-              subtitle: res.discount ? 'Sua mensalidade agora tem 20% de desconto.' : 'Sua carteirinha nominal já está liberada!'
+              subtitle: 'Sua carteirinha empresarial já está liberada!'
             })
           }
-          notice('Credencial validada! 🎉', `<p>${escapeHTML(res.message || 'Seu CPF foi confirmado e o benefício empresarial está ativo.')}</p>`)
+          notice('Acesso liberado! 🎉', `<p>${escapeHTML(res.message || 'Seu CPF foi confirmado e o benefício empresarial está ativo.')}</p>`)
         } else {
-          showErr(res?.error || 'Não foi possível validar o CPF e o código individual.')
+          showErr(res?.error || 'Não encontramos este CPF e e-mail nesta empresa.')
         }
       }).catch(err => {
         if (typeof pageLoader !== 'undefined') pageLoader.hide()
-        showErr(publicErrorText(err, 'Erro ao validar credencial. Tente novamente.'))
+        showErr(publicErrorText(err, 'Erro ao validar CPF. Tente novamente.'))
       })
       return
     }
@@ -1684,32 +1735,32 @@ const accountScreens = (() => {
       const errBox = form.querySelector('#empActError')
       const showErr = msg => { if (errBox) { errBox.hidden = false; errBox.textContent = msg } else notice('Confira os dados', `<p>${escapeHTML(msg)}</p>`) }
       if (errBox) errBox.hidden = true
+      const companyId = String(form.elements.companyId?.value || '').trim()
       const cpf = form.elements.cpf.value.replace(/\D/g, '')
-      const inviteCode = form.elements.inviteCode.value.trim().toUpperCase()
       const emailVal = form.elements.email.value.trim().toLowerCase()
       const passVal = form.elements.password.value
       const phoneVal = form.elements.phone?.value?.trim() || ''
 
+      if (!companyId) return showErr('Selecione sua empresa na lista.')
       if (!isValidCpfConsumer(cpf)) return showErr('CPF inválido. Digite os 11 números corretos do seu CPF.')
-      if (inviteCode.length < 5) return showErr('Informe o código individual enviado pelo RH.')
+      if (!emailVal || !emailVal.includes('@')) return showErr('Informe o e-mail cadastrado pelo RH.')
       if (!empAuthHasAccount && !strongPassword(passVal)) {
         return showErr('Crie uma senha com pelo menos 8 caracteres, letra e número.')
       }
 
-      if (typeof pageLoader !== 'undefined') pageLoader.show('Conferindo CPF e credencial individual…')
+      if (typeof pageLoader !== 'undefined') pageLoader.show('Conferindo vínculo na empresa…')
       ;(async () => {
         try {
-          const check = await supabaseAdapter.checkEmployeeInvite(cpf, inviteCode)
+          const check = await supabaseAdapter.checkEmployeeByCompanyCpf(companyId, cpf)
           if (!check?.ok) {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
-            if (check?.already_used) {
-              empAuthHasAccount = true
-              render()
-            }
-            showErr(check?.error || 'CPF ou código individual não conferem.')
+            showErr(check?.error || 'Não encontramos este CPF cadastrado por esta empresa.')
             return
           }
-          const empName = check.employee_name || emailVal.split('@')[0]
+          if (check.already_active && !empAuthHasAccount) {
+            empAuthHasAccount = true
+          }
+          const empName = emailVal.split('@')[0]
           if (typeof pageLoader !== 'undefined') pageLoader.show(empAuthHasAccount ? 'Entrando e vinculando CPF…' : 'Criando seu acesso empresarial…')
           let authRes = null
           if (empAuthHasAccount) {
@@ -1718,18 +1769,16 @@ const accountScreens = (() => {
             try {
               authRes = await supabaseAdapter.signUp(emailVal, passVal, {
                 full_name: empName,
-                phone: phoneVal || check.employee_phone || '',
+                phone: phoneVal,
                 city: city === 'Todo o Brasil' ? 'Nova Santa Rita, RS' : city
               })
             } catch (signUpErr) {
-              // Se o colaborador já tinha conta e esqueceu de marcar "Já tenho conta", tenta autenticar com a senha digitada
               authRes = await supabaseAdapter.signIn(emailVal, passVal).catch(() => { throw signUpErr })
             }
           }
           if (!authRes?.access_token) {
             if (typeof pageLoader !== 'undefined') pageLoader.hide()
-            setPendingEmpCode(inviteCode)
-            notice('Confirme seu e-mail', `<p>Enviamos um link de confirmação para <strong>${escapeHTML(emailVal)}</strong>. Após confirmar, volte em <strong>#ativar-empresa</strong> para concluir a ativação do seu CPF.</p>`)
+            notice('Confirme seu e-mail', `<p>Enviamos um link de confirmação para <strong>${escapeHTML(emailVal)}</strong>. Após confirmar, volte em <strong>#ativar-empresa</strong> para concluir seu acesso.</p>`)
             return
           }
           const uid = authRes?.user?.id || supabaseAdapter.getAuthSession?.()?.user?.id || ''
@@ -1742,21 +1791,21 @@ const accountScreens = (() => {
           if (uid && !empAuthHasAccount) {
             supabaseAdapter.recordTermsAcceptance?.(uid, ['terms', 'privacy', 'age_18_plus'], legalVer).catch(() => {})
           }
-          const act = await supabaseAdapter.activateEmployeeBenefit(cpf, inviteCode)
+          const act = await supabaseAdapter.activateEmployeeByCompanyCpf(companyId, cpf, emailVal)
           if (typeof pageLoader !== 'undefined') pageLoader.hide()
           if (!act?.ok) {
-            showErr(act?.error || 'Conta acessada, porém não foi possível ativar o código.')
+            showErr(act?.error || 'Não encontramos este CPF e e-mail juntos nesta empresa.')
             return
           }
-          setPendingEmpCode('')
+          empSelectedCompanyId = ''; empSelectedCompanyName = ''; empCpfVerified = false
           corpOwnedLoaded = false; billingLoaded = false; commercialLoaded = false
           await Promise.all([syncMyCorporate(true), syncRealBilling(true), syncCommercialOffer(true)])
           document.dispatchEvent(new Event('novaes-auth'))
           if (typeof novaesCelebrate !== 'undefined') {
             novaesCelebrate.fire({
-              eyebrow: act.discount ? 'CONVÊNIO NOMINAL ATIVO' : 'BENEFÍCIO CORPORATIVO',
+              eyebrow: 'BENEFÍCIO CORPORATIVO',
               title: act.company_name || check.company_name || 'Bem-vindo ao Clube!',
-              subtitle: act.discount ? 'Sua mensalidade tem 20% de desconto.' : 'Sua carteirinha nominal já está liberada!'
+              subtitle: 'Sua carteirinha empresarial já está liberada!'
             })
           }
           go('carteira')
@@ -2240,6 +2289,22 @@ const accountScreens = (() => {
     }
   })
   document.addEventListener('click', e => {
+    const pickCompBtn = e.target.closest('[data-emp-pick-comp]')
+    if (pickCompBtn) {
+      empSelectedCompanyId = pickCompBtn.dataset.empPickComp
+      empSelectedCompanyName = pickCompBtn.dataset.empPickName || ''
+      empCompanyQuery = ''
+      empCpfVerified = false
+      render()
+      return
+    }
+    if (e.target.closest('[data-emp-clear-comp]')) {
+      empSelectedCompanyId = ''
+      empSelectedCompanyName = ''
+      empCpfVerified = false
+      render()
+      return
+    }
     const empModeBtn = e.target.closest('[data-emp-auth-mode]')?.dataset.empAuthMode
     if (empModeBtn) {
       empAuthHasAccount = empModeBtn === 'existing'
