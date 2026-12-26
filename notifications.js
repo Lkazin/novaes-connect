@@ -322,6 +322,13 @@ const novaesNotify = (() => {
   function getClientGeo() {
     const rawCity = typeof city !== 'undefined' && city && city !== (typeof nationwide !== 'undefined' ? nationwide : 'Todo o Brasil') ? String(city) : ''
     const rawDistrict = typeof district !== 'undefined' && district ? String(district) : ''
+    if (rawDistrict.includes('||')) {
+      const [dNb, dCity] = rawDistrict.split('||')
+      return {
+        city: (dCity || rawCity || '').trim(),
+        neighborhood: (dNb || '').trim()
+      }
+    }
     return { city: rawCity.trim(), neighborhood: rawDistrict.trim() }
   }
 
