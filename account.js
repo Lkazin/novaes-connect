@@ -686,89 +686,172 @@ const accountScreens = (() => {
     const signup=mode==='cadastro', recovery=mode==='recuperar'
     if (signup && !publicCorpLoaded) setTimeout(() => syncPublicCorporate(false), 60)
     const title=signup?'Criar conta':recovery?'Recuperar senha':'Entrar'
-    const input=(label,type,extra='')=>`<label>${label}<input required type="${type}" ${extra}></label>`
+    const input=(label,type,extra='')=>`<label class="nvField"><span>${label}</span><input required type="${type}" ${extra}></label>`
     const passField = signup
-      ? input('Senha','password','name="password" minlength="8" placeholder="Mínimo 8 caracteres, com letra e número" autocomplete="new-password"')
-      : recovery ? '' : `<label>Senha<span class="acPassWrap"><input required type="password" name="password" minlength="6" placeholder="Sua senha" autocomplete="current-password"><button type="button" class="acPassToggle" data-toggle-pass aria-pressed="false">Mostrar</button></span></label>`
+      ? input('Senha','password','name="password" minlength="8" placeholder="Mín. 8 caracteres (letra e número)" autocomplete="new-password"')
+      : recovery ? '' : `<label class="nvField"><span>Senha</span><span class="acPassWrap"><input required type="password" name="password" minlength="6" placeholder="Digite sua senha" autocomplete="current-password"><button type="button" class="acPassToggle" data-toggle-pass aria-pressed="false">Mostrar</button></span></label>`
     const corpSignupBlock = ''
-    return wrap(title,`<form class="acPanel acForm" data-auth="${mode}" autocomplete="on">
-      ${logo(false)}<p>${signup?'Crie sua conta gratuita para testar seu 1º cupom e acompanhar sua economia.':recovery?'Informe seu e-mail para receber o link de redefinição de senha.':'Entre na sua conta Novaes Connect para acessar sua carteirinha e QR Code.'}</p>
-      <p class="acAuthError" id="acAuthError" hidden role="alert"></p>
-      ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
-      ${input('E-mail','email','name="email" placeholder="voce@email.com" autocomplete="email"')}
-      ${signup?input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')+input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)+input('Bairro','text','name="neighborhood" placeholder="Seu bairro"')+`<label>Código de indicação (opcional)<input type="text" name="refCode" maxlength="14" value="${escapeHTML(getPendingRef())}" placeholder="Ex.: NC-AB12CD" style="text-transform:uppercase"></label>`+corpSignupBlock:''}
-      ${passField}
-      ${signup?`<label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
-      <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a>.</label>
-      ${action('terms','Ler Termos de Uso completos')}<label class="acCheck"><input type="checkbox" name="acceptPrivacy" required> Li a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>${action('privacy','Ler Política de Privacidade completa')}`:''}
-      <button class="acMain" type="submit">${recovery?'Enviar link de recuperação':title}</button>
-      ${!recovery?`<a class="acLink empInviteCta" href="#ativar-empresa">🏢 Recebi convite da minha empresa (CPF + código)</a>`:''}
-      ${mode==='login'?link('recuperar','Esqueci minha senha')+link('cadastro','Criar conta')+link('ajuda','Central de ajuda'):link('login','Voltar para entrar')}
-      ${link('explorar','Continuar explorando')}</form>`)
+    return `<div class="nvAuthShell">
+      <div class="nvAuthCard">
+        <div class="nvAuthHero">
+          <div class="nvAuthTopBar">
+            <a class="nvAuthBackPill" href="#explorar">${icon('back')}<span>Explorar</span></a>
+            <span class="nvAuthSecure">🔒 Seguro</span>
+          </div>
+          <div class="nvAuthLogoBox">${logo(false)}</div>
+          <span class="nvAuthEyebrow">${signup?'NOVAES CONNECT · CADASTRO':recovery?'RECUPERAÇÃO DE CONTA':'CLUBE DE BENEFÍCIOS'}</span>
+          <h2>${signup?'Crie sua conta grátis':recovery?'Recupere seu acesso':'Bem-vindo de volta!'}</h2>
+          <p>${signup?'Teste seu 1º cupom grátis e acompanhe sua economia em tempo real.':recovery?'Enviaremos um link seguro no seu e-mail para você criar uma nova senha.':'Entre para acessar sua carteirinha digital, cupons e QR Code.'}</p>
+        </div>
+        <form class="acForm nvAuthBody" data-auth="${mode}" autocomplete="on">
+          ${!recovery ? `<div class="nvAuthSwitch" role="tablist" aria-label="Entrar ou criar conta">
+            <a href="#login" class="${!signup?'isOn':''}">Entrar</a>
+            <a href="#cadastro" class="${signup?'isOn':''}">Criar conta</a>
+          </div>` : ''}
+          <p class="acAuthError" id="acAuthError" hidden role="alert"></p>
+          ${signup?input('Nome completo','text','name="fullName" minlength="3" placeholder="Seu nome completo"'):''}
+          ${input('E-mail','email','name="email" placeholder="voce@email.com" autocomplete="email"')}
+          ${signup?`${input('Telefone / WhatsApp','tel','name="phone" minlength="8" placeholder="(51) 99999-9999"')}
+            <div class="nvRow2">
+              ${input('Cidade','text',`name="city" value="${city==='Todo o Brasil'?'Nova Santa Rita, RS':escapeHTML(city)}"`)}
+              ${input('Bairro','text','name="neighborhood" placeholder="Seu bairro"')}
+            </div>
+            <label class="nvField"><span>Código de indicação <em class="nvOpt">opcional</em></span><input type="text" name="refCode" maxlength="14" value="${escapeHTML(getPendingRef())}" placeholder="Ex.: NC-AB12CD" style="text-transform:uppercase;letter-spacing:.05em"></label>${corpSignupBlock}`:''}
+          ${passField}
+          ${signup?`<div class="nvChecksBox">
+            <label class="acCheck"><input type="checkbox" name="acceptAge" required><span>Declaro ter <strong>18 anos ou mais</strong>.</span></label>
+            <label class="acCheck"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos">Termos de Uso</a>.</span></label>
+            <label class="acCheck"><input type="checkbox" name="acceptPrivacy" required><span>Li a <a href="#privacidade">Política de Privacidade</a>.</span></label>
+          </div>`:''}
+          <button class="acMain nvAuthSubmit" type="submit">${recovery?'Enviar link de recuperação':signup?'Criar minha conta grátis':'Entrar na minha conta'}</button>
+          ${!recovery?`<div class="nvDivider"><span>ou</span></div>
+          <a class="nvCorpBannerCta" href="#ativar-empresa">
+            <span class="nvCorpIco" aria-hidden="true">🏢</span>
+            <span class="nvCorpTxt"><strong>Recebi convite da minha empresa</strong><small>Acesso empresarial nominal · CPF + código</small></span>
+            <span class="nvCorpArr" aria-hidden="true">${icon('right')}</span>
+          </a>`:''}
+          <div class="nvAuthLinks">
+            ${mode==='login'?`<a href="#recuperar">Esqueci minha senha</a><span>·</span><a href="#ajuda">Central de ajuda</a>`:`<a href="#login">← Voltar para entrar</a>`}
+          </div>
+        </form>
+      </div>
+    </div>`
   }
 
   function activateCorpScreen() {
     const savedCode = getPendingEmpCode()
+    const stepsHtml = `<div class="nvEmpSteps" aria-hidden="true">
+      <div class="nvEmpStep"><b>1</b><span>CPF do RH</span></div>
+      <i></i>
+      <div class="nvEmpStep"><b>2</b><span>Código único</span></div>
+      <i></i>
+      <div class="nvEmpStep isDone"><b>3</b><span>Liberado!</span></div>
+    </div>`
     if (signed && corpBenefit?.active) {
-      return wrap('Benefício Empresarial', `<section class="acPanel acHero">
-        ${logo(true)}
-        <h2>Benefício ativo por ${escapeHTML(corpBenefit.company_name)}</h2>
-        <p>Sua credencial nominal${corpBenefit.cpf_masked ? ` (CPF <strong>${escapeHTML(corpBenefit.cpf_masked)}</strong>)` : ''} já está vinculada e liberada.</p>
-      </section>
-      ${link('carteira', 'Abrir minha Carteirinha Digital', true)}
-      ${link('explorar', 'Explorar descontos agora')}`)
+      return `<div class="nvAuthShell">
+        <div class="nvAuthCard isCorp">
+          <div class="nvAuthHero isCorpHero">
+            <div class="nvAuthTopBar">
+              <a class="nvAuthBackPill" href="#carteira">${icon('back')}<span>Carteirinha</span></a>
+              <span class="nvAuthSecure isOk">✓ ATIVO</span>
+            </div>
+            <div class="nvAuthLogoBox">${logo(true)}</div>
+            <span class="nvAuthEyebrow isCorpEyebrow">BENEFÍCIO EMPRESARIAL ATIVO</span>
+            <h2>${escapeHTML(corpBenefit.company_name)}</h2>
+            <p>Sua credencial nominal${corpBenefit.cpf_masked ? ` (CPF <strong>${escapeHTML(corpBenefit.cpf_masked)}</strong>)` : ''} já está vinculada e liberada.</p>
+          </div>
+          <div class="nvAuthBody" style="display:grid;gap:10px">
+            <a class="acMain nvAuthSubmit isCorpBtn" href="#carteira">Abrir minha Carteirinha Digital</a>
+            <a class="acLink" href="#explorar">Explorar descontos agora</a>
+          </div>
+        </div>
+      </div>`
     }
     if (signed) {
-      return wrap('Ativar Benefício Empresarial', `<form class="acPanel acForm" id="activateEmpLoggedForm" autocomplete="off">
-        ${logo(false)}
-        <span class="empInviteBadge">CREDENCIAL NOMINAL · USO ÚNICO</span>
-        <p>Você está conectado como <strong>${escapeHTML(memberEmail)}</strong>. Informe seu <strong>CPF</strong> e o <strong>Código Individual</strong> enviado pelo RH da sua empresa:</p>
-        <p class="acAuthError" id="empActError" hidden role="alert"></p>
-        <label>Seu CPF (cadastrado pelo RH) *
-          <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
-        </label>
-        <label>Seu Código Individual de uso único *
-          <input type="text" name="inviteCode" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="Ex.: NV-482910" style="text-transform:uppercase;font-weight:800;letter-spacing:.08em">
-        </label>
-        <button type="submit" class="acMain">Validar CPF e liberar meu acesso</button>
-        ${link('carteira', 'Voltar para Carteirinha')}
-      </form>`)
+      return `<div class="nvAuthShell">
+        <div class="nvAuthCard isCorp">
+          <div class="nvAuthHero isCorpHero">
+            <div class="nvAuthTopBar">
+              <a class="nvAuthBackPill" href="#carteira">${icon('back')}<span>Voltar</span></a>
+              <span class="nvAuthSecure">🛡️ Antifraude</span>
+            </div>
+            <div class="nvAuthLogoBox">${logo(false)}</div>
+            <span class="nvAuthEyebrow isCorpEyebrow">CREDENCIAL NOMINAL · USO ÚNICO</span>
+            <h2>Ativar Benefício Empresarial</h2>
+            <p>Conectado como <strong>${escapeHTML(memberEmail)}</strong>. Informe seu CPF e o código enviado pelo RH.</p>
+          </div>
+          <form class="acForm nvAuthBody" id="activateEmpLoggedForm" autocomplete="off">
+            ${stepsHtml}
+            <p class="acAuthError" id="empActError" hidden role="alert"></p>
+            <div class="nvRow2">
+              <label class="nvField"><span>Seu CPF (do RH) *</span>
+                <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00">
+              </label>
+              <label class="nvField"><span>Código individual *</span>
+                <input type="text" name="inviteCode" class="nvCodeInput" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="NV-482910">
+              </label>
+            </div>
+            <button type="submit" class="acMain nvAuthSubmit isCorpBtn">Validar CPF e liberar meu acesso</button>
+            <div class="nvAuthLinks"><a href="#carteira">Voltar para Carteirinha</a></div>
+          </form>
+        </div>
+      </div>`
     }
-    return wrap('Acesso do Colaborador', `<form class="acPanel acForm" id="activateEmpGuestForm" autocomplete="on">
-      ${logo(false)}
-      <span class="empInviteBadge">ACESSO EMPRESARIAL NOMINAL · CPF</span>
-      <p>Informe o <strong>CPF</strong> que o RH da sua empresa cadastrou e o seu <strong>Código Individual de uso único</strong>. O código é intransferível e queima após esta ativação.</p>
-      <div class="empModeSwitch" role="tablist" aria-label="Modo de acesso do colaborador">
-        <button type="button" data-emp-auth-mode="new" aria-pressed="${!empAuthHasAccount}">Primeiro acesso</button>
-        <button type="button" data-emp-auth-mode="existing" aria-pressed="${empAuthHasAccount}">Já tenho conta</button>
+    return `<div class="nvAuthShell">
+      <div class="nvAuthCard isCorp">
+        <div class="nvAuthHero isCorpHero">
+          <div class="nvAuthTopBar">
+            <a class="nvAuthBackPill" href="#login">${icon('back')}<span>Login</span></a>
+            <span class="nvAuthSecure">🛡️ Antifraude</span>
+          </div>
+          <div class="nvAuthLogoBox">${logo(false)}</div>
+          <span class="nvAuthEyebrow isCorpEyebrow">ACESSO EMPRESARIAL NOMINAL · CPF</span>
+          <h2>Acesso do Colaborador</h2>
+          <p>Informe o CPF cadastrado pelo RH e seu código individual de uso único. Ele é intransferível e queima após a ativação.</p>
+        </div>
+        <form class="acForm nvAuthBody" id="activateEmpGuestForm" autocomplete="on">
+          ${stepsHtml}
+          <div class="empModeSwitch isCorpSwitch" role="tablist" aria-label="Modo de acesso do colaborador">
+            <button type="button" data-emp-auth-mode="new" aria-pressed="${!empAuthHasAccount}">Primeiro acesso</button>
+            <button type="button" data-emp-auth-mode="existing" aria-pressed="${empAuthHasAccount}">Já tenho conta</button>
+          </div>
+          <p class="acAuthError" id="empActError" hidden role="alert"></p>
+          <div class="nvRow2">
+            <label class="nvField"><span>Seu CPF (do RH) *</span>
+              <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
+            </label>
+            <label class="nvField"><span>Código individual *</span>
+              <input type="text" name="inviteCode" class="nvCodeInput" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="NV-482910">
+            </label>
+          </div>
+          <label class="nvField"><span>Seu e-mail de acesso *</span>
+            <input type="email" name="email" required placeholder="voce@email.com" autocomplete="email">
+          </label>
+          ${!empAuthHasAccount ? `
+            <label class="nvField"><span>Telefone / WhatsApp</span>
+              <input type="tel" name="phone" placeholder="(51) 99999-9999">
+            </label>
+            <label class="nvField"><span>Crie sua senha de acesso *</span>
+              <input type="password" name="password" required minlength="8" placeholder="Mín. 8 caracteres (letra e número)" autocomplete="new-password">
+            </label>
+            <div class="nvChecksBox">
+              <label class="acCheck"><input type="checkbox" name="acceptAge" required><span>Declaro ter <strong>18 anos ou mais</strong>.</span></label>
+              <label class="acCheck"><input type="checkbox" name="acceptTerms" required><span>Aceito os <a href="#termos">Termos de Uso</a> e a <a href="#privacidade">Política de Privacidade</a>.</span></label>
+            </div>
+          ` : `
+            <label class="nvField"><span>Sua senha atual *</span>
+              <input type="password" name="password" required minlength="6" placeholder="Digite sua senha" autocomplete="current-password">
+            </label>
+          `}
+          <button type="submit" class="acMain nvAuthSubmit isCorpBtn">${empAuthHasAccount ? 'Entrar e ativar meu benefício' : 'Validar CPF e criar meu acesso'}</button>
+          <div class="nvTrustRow">
+            <span>🔒 Dados protegidos LGPD</span>
+            <span>⚡ Ativação imediata</span>
+          </div>
+          <div class="nvAuthLinks"><a href="#login">← Voltar ao login normal</a></div>
+        </form>
       </div>
-      <p class="acAuthError" id="empActError" hidden role="alert"></p>
-      <label>Seu CPF (cadastrado pelo RH) *
-        <input type="text" name="cpf" id="empActCpfInput" inputmode="numeric" maxlength="14" required placeholder="000.000.000-00" autocomplete="off">
-      </label>
-      <label>Código Individual enviado pelo RH *
-        <input type="text" name="inviteCode" maxlength="14" required value="${escapeHTML(savedCode)}" placeholder="Ex.: NV-482910" style="text-transform:uppercase;font-weight:800;letter-spacing:.08em">
-      </label>
-      <label>Seu e-mail de acesso *
-        <input type="email" name="email" required placeholder="voce@email.com" autocomplete="email">
-      </label>
-      ${!empAuthHasAccount ? `
-        <label>Telefone / WhatsApp
-          <input type="tel" name="phone" placeholder="(51) 99999-9999">
-        </label>
-        <label>Crie sua senha de acesso *
-          <input type="password" name="password" required minlength="8" placeholder="Mínimo 8 caracteres, com letra e número" autocomplete="new-password">
-        </label>
-        <label class="acCheck"><input type="checkbox" name="acceptAge" required> Declaro ter <strong>18 anos ou mais</strong>.</label>
-        <label class="acCheck"><input type="checkbox" name="acceptTerms" required> Aceito os <a href="#termos" style="color:#7900ff;text-decoration:underline">Termos de Uso</a> e a <a href="#privacidade" style="color:#7900ff;text-decoration:underline">Política de Privacidade</a>.</label>
-      ` : `
-        <label>Sua senha atual *
-          <input type="password" name="password" required minlength="6" placeholder="Digite sua senha" autocomplete="current-password">
-        </label>
-      `}
-      <button type="submit" class="acMain">${empAuthHasAccount ? 'Entrar e ativar meu benefício' : 'Validar CPF e criar meu acesso'}</button>
-      ${link('login', 'Voltar ao login normal')}
-    </form>`)
+    </div>`
   }
   function join() {
     const freeNote = planConfig.freeCouponsLimit > 0
