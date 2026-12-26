@@ -518,40 +518,64 @@
 .nvField{display:block;margin-top:12px!important}
 .nvField>span{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:750;color:#334155;margin-bottom:5px}
 .nvOpt{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:#f1f5f9;color:#64748b}
-.accountPage .nvAuthBody input:not([type=checkbox]),
-.accountPage .nvAuthBody select{
+.nvAuthBody input:not([type=checkbox]),
+.nvAuthBody select,
+.accountPage .acForm.nvAuthBody input:not([type=checkbox]),
+.accountPage .acForm.nvAuthBody select{
+  display:block!important;width:100%!important;box-sizing:border-box!important;
   margin-top:0!important;padding:11px 13px!important;border-radius:13px!important;
-  background:#f8fafc!important;border:1.5px solid #e2e8f0!important;color:#0f172a!important;
-  font-size:14.5px!important;transition:border-color .15s,background .15s,box-shadow .15s
+  background:#f8fafc!important;border:1.5px solid #cbd5e1!important;color:#0f172a!important;
+  font-size:14.5px!important;line-height:1.35!important;min-height:44px!important;
+  transition:border-color .15s,background .15s,box-shadow .15s
 }
-.accountPage .nvAuthBody input:not([type=checkbox]):focus{
+.nvAuthBody input:not([type=checkbox]):focus,
+.accountPage .acForm.nvAuthBody input:not([type=checkbox]):focus{
   background:#fff!important;border-color:#7900ff!important;
   box-shadow:0 0 0 4px rgba(121,0,255,.12)!important;outline:0!important
 }
-.nvAuthCard.isCorp .nvAuthBody input:not([type=checkbox]):focus{
+.nvAuthCard.isCorp .nvAuthBody input:not([type=checkbox]):focus,
+.nvAuthCard.isCorp .acForm.nvAuthBody input:not([type=checkbox]):focus{
   border-color:#059669!important;box-shadow:0 0 0 4px rgba(5,150,105,.14)!important
 }
-.nvCodeInput{
+.nvAuthBody input.nvCodeInput,
+.accountPage .acForm.nvAuthBody input.nvCodeInput{
   text-transform:uppercase!important;font-weight:900!important;letter-spacing:.08em!important;
-  color:#065f46!important;background:#ecfdf5!important;border-color:#a7f3d0!important
+  color:#065f46!important;background:#ecfdf5!important;border-color:#6ee7b7!important
 }
 .nvRow2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .nvChecksBox{
-  margin-top:14px;padding:11px 13px;border-radius:14px;
-  background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:8px
+  margin-top:14px;padding:12px 14px;border-radius:14px;
+  background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:10px
 }
-.nvChecksBox .acCheck{margin:0!important;font-size:12.5px!important;color:#334155!important;align-items:flex-start!important}
-.nvChecksBox .acCheck input{margin-top:2px;accent-color:#7900ff}
-.nvAuthCard.isCorp .nvChecksBox .acCheck input{accent-color:#059669}
+.nvChecksBox label.acCheck,
+.accountPage .acForm.nvAuthBody .nvChecksBox label.acCheck{
+  display:flex!important;flex-direction:row!important;align-items:flex-start!important;
+  justify-content:flex-start!important;gap:10px!important;margin:0!important;
+  font-size:12.5px!important;line-height:1.4!important;color:#334155!important;
+  font-weight:500!important;cursor:pointer;text-align:left!important
+}
+.nvChecksBox label.acCheck input[type=checkbox]{
+  width:18px!important;height:18px!important;min-width:18px!important;min-height:18px!important;
+  margin:1px 0 0!important;flex:none!important;accent-color:#7900ff
+}
+.nvAuthCard.isCorp .nvChecksBox label.acCheck input[type=checkbox]{accent-color:#059669}
+.nvChecksBox label.acCheck span{flex:1;min-width:0}
 .nvChecksBox a{color:#7900ff;font-weight:700;text-decoration:underline}
 .nvAuthCard.isCorp .nvChecksBox a{color:#047857}
-.nvAuthSubmit{
-  margin-top:16px!important;min-height:48px!important;border-radius:14px!important;
+.nvAuthBody .acMain.nvAuthSubmit,
+button.acMain.nvAuthSubmit,
+a.acMain.nvAuthSubmit{
+  display:flex!important;align-items:center!important;justify-content:center!important;
+  width:100%!important;margin-top:16px!important;min-height:48px!important;padding:12px 18px!important;
+  border:0!important;border-radius:14px!important;cursor:pointer;text-decoration:none!important;
+  background:linear-gradient(110deg,#6d00f5 0%,#c6008e 100%)!important;color:#fff!important;
   font-size:15px!important;font-weight:850!important;letter-spacing:-.01em;
-  box-shadow:0 10px 24px rgba(121,0,255,.24)!important
+  box-shadow:0 10px 24px rgba(121,0,255,.26)!important
 }
-.nvAuthSubmit.isCorpBtn{
-  background:linear-gradient(120deg,#059669 0%,#047857 100%)!important;
+.nvAuthBody .acMain.nvAuthSubmit.isCorpBtn,
+button.acMain.nvAuthSubmit.isCorpBtn,
+a.acMain.nvAuthSubmit.isCorpBtn{
+  background:linear-gradient(120deg,#059669 0%,#047857 100%)!important;color:#fff!important;
   box-shadow:0 10px 24px rgba(5,150,105,.28)!important
 }
 .nvDivider{
